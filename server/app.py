@@ -32,6 +32,7 @@ from server.tools import ToolStream, normalize_messages, parse_calls
 from server import vision
 from server.truss_ctypes import TrussError
 from server.engine import Engine
+from server.loop_guard import LoopGuard
 from server.reasoning import ThinkSplitter, split_reasoning
 from fastapi import HTTPException  # noqa: F401  (re-exported: tests use app.HTTPException)
 from server.seq import FairGate, raw_ids  # noqa: F401  (re-exported: tests use app.FairGate, app.raw_ids)
@@ -47,6 +48,8 @@ def make_app(engine: Engine) -> FastAPI:
     # reasoning, 10-21); min_p drops what is under 5% of the top token and keeps the diversity
     dflt = (dict(temperature=1.0, top_p=1.0, top_k=0, min_p=0.05) if getattr(engine, "ds41", None)
             else dict(temperature=0.8, top_p=0.95, top_k=40, min_p=0.05))
+
+    guard = LoopGuard()   # server/loop_guard.py: a repeating agent gets one cold prompt read
 
     def params(body):
         stop = body.get("stop") or []
@@ -64,6 +67,8 @@ def make_app(engine: Engine) -> FastAPI:
                  # llama-server's ignore_eos: keep generating to max_tokens. Used by the decode-speed benches so that
                  # two streams decode at the same time instead of one ending its turn early.
                  ignore_eos=bool(body.get("ignore_eos", False)),
+                 # llama-server's cache_prompt: false reads the whole prompt cold (no reused sequence, no checkpoint)
+                 cache_prompt=bool(body.get("cache_prompt", True)),
                  stop_strings=[stop] if isinstance(stop, str) else list(stop))
         # A repetition_penalty of 0 (or less) makes the engine's penalty divide by it, and it throws from inside the
         # first decode round - after the engine opened a verify window on this slot, which is the state review C2
@@ -192,6 +197,11 @@ def make_app(engine: Engine) -> FastAPI:
         if (r := too_long(ids)) is not None:
             return r
         p = params(body)
+        why, cold = guard.check(msgs) if raw is None else (None, False)
+        if why is not None:
+            p["cache_prompt"] = p["cache_prompt"] and not cold
+            engine.log(f"{engine.log_tag}: loop guard: {why[:80]!r} repeats across turns"
+                       f"{': cold prompt read' if cold else ' (TRUSS_LOOP_FLUSH=1 reads it cold)'}")
         p["think_open"] = thinking   # the generation prompt opens <think>: no end of turn before </think>
         pen = "".join(f" {k} {p[k]}" for k, off in (("presence_penalty", 0.0), ("frequency_penalty", 0.0),
                                                      ("repetition_penalty", 1.0)) if p[k] != off)

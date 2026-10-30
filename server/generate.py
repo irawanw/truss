@@ -48,7 +48,7 @@ class EngineGenerate:
 
     def generate(self, prompt_ids, max_tokens, temperature, top_p, top_k, seed, stop_strings, min_p=0.0,
                  presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, penalty_last_n=64,
-                 think_open=False, note="", ignore_eos=False, image=None):
+                 think_open=False, note="", ignore_eos=False, image=None, cache_prompt=True):
         """Yields (token id, text delta, finish reason or None); the last item has the finish reason.
         Penalties (sampled requests only; greedy ignores them): llama.cpp's formulas over the last penalty_last_n
         tokens of the sequence (prompt included, as llama-server and Strata count), or with penalty_last_n -1 over
@@ -77,10 +77,12 @@ class EngineGenerate:
                 return inside(span) == inside(held) and (span is None or span[0] + span[1] <= n)
 
             c = len(slot.cached)
-            reuse = c if 0 < c < n_prompt and prompt_ids[:c] == slot.cached and fits(c, slot.img) else 0
+            # cache_prompt False (a client's request, or the loop guard): no reuse and no checkpoint restore, the slot
+            # starts over and the whole prompt is read cold
+            reuse = c if cache_prompt and 0 < c < n_prompt and prompt_ids[:c] == slot.cached and fits(c, slot.img) else 0
             ck = len(slot.ck_tokens)
             back = (self.call(slot, self.model.restore)
-                    if not reuse and 0 < ck < n_prompt and prompt_ids[:ck] == slot.ck_tokens and fits(ck, slot.ck_img)
+                    if cache_prompt and not reuse and 0 < ck < n_prompt and prompt_ids[:ck] == slot.ck_tokens and fits(ck, slot.ck_img)
                     else None)
             if back is not None and back != ck:
                 self.log(f"{self.log_tag}: slot {slot.idx} checkpoint restore gave {back}, expected {ck}: full read")
