@@ -1,6 +1,7 @@
 """Image input for Flash-Next: fetch an OpenAI `image_url` part, preprocess it (server/vision_pre.py), run the ViT
 (truss_vision, host pixel_values -> host f32 text rows) and expand the template's single <|image_pad|> into the image
-token grid. One image per request (multi-image is out of scope). A prompt may reuse a slot's sequence (or checkpoint)
+token grid. One image per request (multi-image is out of scope): a conversation that holds several keeps its newest
+and the older ones become a text note (keep_last_image), so the model is told what it can no longer see. A prompt may reuse a slot's sequence (or checkpoint)
 only where that sequence holds the same image (ImageIn.span: place, rows and pixel hash) at the same place.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ MAX_BYTES = 20 << 20          # 20 MB fetch cap
 TIMEOUT = 10.0                # seconds
 MAX_PIXELS = 40_000_000       # decoded image cap (a decompression-bomb guard on top of the byte cap)
 IMAGE_PARTS = ("image", "image_url", "input_image")
+DROPPED_NOTE = "[image removed: this server shows only the newest image in a conversation. Open images one at a time]"
 
 
 @dataclass
@@ -54,6 +56,19 @@ def pixels_key(image) -> str:
     return h.hexdigest()
 
 
+def part_url(part):
+    """An image content part's URL (or local path); None for any other part."""
+    if not isinstance(part, dict):
+        return None
+    kind = str(part.get("type") or "")
+    if kind not in IMAGE_PARTS and not (kind == "" and ("image_url" in part or "image" in part or "url" in part)):
+        return None
+    v = part.get("image_url", part.get("image", part.get("url")))
+    if isinstance(v, dict):
+        v = v.get("url")
+    return v if isinstance(v, str) and v else None
+
+
 def image_url(messages):
     """The first image part's URL (or local path) in the messages, or None."""
     for m in messages or []:
@@ -61,17 +76,25 @@ def image_url(messages):
         if not isinstance(content, list):
             continue
         for part in content:
-            if not isinstance(part, dict):
-                continue
-            kind = str(part.get("type") or "")
-            if kind not in IMAGE_PARTS and not (kind == "" and ("image_url" in part or "image" in part or "url" in part)):
-                continue
-            v = part.get("image_url", part.get("image", part.get("url")))
-            if isinstance(v, dict):
-                v = v.get("url")
-            if isinstance(v, str) and v:
+            if (v := part_url(part)) is not None:
                 return v
     return None
+
+
+def keep_last_image(messages):
+    """The engine reads one image per prompt, and an agent's history collects them. Keep the newest image part and turn
+    every older one into DROPPED_NOTE, the same text each time so a later turn's prefix stays equal. The caller's
+    messages are not changed; a conversation with at most one image comes back as it is."""
+    at = [(i, j) for i, m in enumerate(messages or []) if isinstance(m, dict) and isinstance(m.get("content"), list)
+          for j, part in enumerate(m["content"]) if part_url(part) is not None]
+    if len(at) < 2:
+        return messages
+    out = list(messages)
+    for i, j in at[:-1]:
+        content = list(out[i]["content"])
+        content[j] = {"type": "text", "text": DROPPED_NOTE}
+        out[i] = {**out[i], "content": content}
+    return out
 
 
 class Tower:

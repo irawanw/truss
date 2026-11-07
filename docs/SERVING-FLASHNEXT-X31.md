@@ -94,7 +94,9 @@ MODEL_DIR=/nvme/flashnext TOKENIZER=/nvme/flashnext/tokenizer.json GPUS=0,1 PORT
 ```
 
 `VIT_GPU` is an index into `CUDA_VISIBLE_DEVICES` (default: the last card). The ViT needs about 1.5 GiB. An image goes in
-as an `image_url` part, a data URI or an http(s) URL (local paths need `IMAGES=1`), one image per request:
+as an `image_url` part, a data URI or an http(s) URL (local paths need `IMAGES=1`), one image per request. A conversation holding several keeps the newest and the older
+ones become a text note telling the model to open images one at a time (`vision.keep_last_image`), so an agent's history
+never fails on them; as before, each new image makes the whole prompt read again:
 
 ```sh
 curl localhost:8080/v1/chat/completions -H 'Content-Type: application/json' -d "{

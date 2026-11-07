@@ -47,6 +47,20 @@ check("url/legacy image", vision.image_url([{"role": "user", "content": [{"type"
 check("url/plain url key", vision.image_url([{"role": "user", "content": [{"url": "http://h/i.png"}]}])
       == "http://h/i.png")
 
+pic = lambda u: {"type": "image_url", "image_url": {"url": u}}
+one = [{"role": "user", "content": [pic("a")]}, {"role": "user", "content": "hi"}]
+check("keep/one image untouched", vision.keep_last_image(one) is one)
+check("keep/none", vision.keep_last_image([{"role": "user", "content": "hi"}])[0]["content"] == "hi")
+hist = [{"role": "user", "content": [{"type": "text", "text": "x"}, pic("a")]},
+        {"role": "assistant", "content": "seen"},
+        {"role": "user", "content": [pic("b"), pic("c")]}]
+kept = vision.keep_last_image(hist)
+check("keep/newest stays", vision.image_url(kept) == "c" and kept[2]["content"][1] == pic("c"))
+check("keep/older become the note", kept[0]["content"][1]["text"] == vision.DROPPED_NOTE
+      and kept[2]["content"][0]["text"] == vision.DROPPED_NOTE)
+check("keep/other parts stay", kept[0]["content"][0]["text"] == "x" and kept[1]["content"] == "seen")
+check("keep/caller unchanged", vision.image_url(hist) == "a" and hist[2]["content"][0] == pic("b"))
+
 ids = [1, 2, PAD, 3]
 emb = np.zeros((6, 8), np.float32)          # 3x2 grid = 6 rows
 out, img = vision.expand(Chat(), ids, emb, 3, 2)

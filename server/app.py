@@ -173,6 +173,8 @@ def make_app(engine: Engine) -> FastAPI:
             ids = await anyio.to_thread.run_sync(engine.chat.encode, raw)
         else:
             msgs = normalize_messages(body["messages"])
+            if getattr(engine, "vision", None) is not None:
+                msgs = vision.keep_last_image(msgs)
             if engine.ds41 is not None:   # the official DeepSeek-V4.1 encoder, not a GGUF template
                 prompt, thinking = await anyio.to_thread.run_sync(
                     lambda: engine.ds41.prompt(msgs, tools=tools, template_kwargs=kw))
