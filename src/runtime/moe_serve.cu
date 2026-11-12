@@ -3,6 +3,10 @@
 #include "runtime/moe_exec_state.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace truss::runtime {
 
@@ -117,6 +121,40 @@ void MoeExec::serve(const Job & j, Bell & b)
     // behind its copies
     dbg_phase_ = 5;
     const bool copied = store_->fetch(l, gpu_ids.data(), (int) gpu_ids.size(), nullptr);
+    // TRUSS_MOE_AUDIT=1 (I7b): per (layer, pass) every routed expert must be applied exactly once, with its weight -
+    // by the GPU (the plan's mids) or by the CPU tier (a slot) - and the plan must not be raised over a meta table
+    // whose upload is not yet ordered ahead of the compute side (the gemm reads it: a stale entry is a zero/garbage
+    // term). The first violations print; the window greps "MOE_AUDIT".
+    static const bool s_audit = [] {
+        const char * v = std::getenv("TRUSS_MOE_AUDIT");
+        return v && v[0] == '1';
+    }();
+    if (s_audit) {
+        static std::atomic<long> s_viol{0}, s_checks{0};
+        const long chk = s_checks.fetch_add(1) + 1;
+        auto viol = [&](const char * kind, int i) {
+            const long k = s_viol.fetch_add(1) + 1;
+            if (k <= 8)
+                std::fprintf(stderr, "MOE_AUDIT: layer %d seq %d row %d entry %d expert %d w %.5f: %s\n", l, j.seq,
+                             i / K, i, b.ids[i], b.w[i], kind);
+        };
+        double want = 0, got = 0;
+        for (int i = 0; i < n; ++i) {
+            if (skip[i]) continue;
+            const bool g = b.mids[i] == b.ids[i], c = to_cpu[i] != 0;
+            want += b.w[i], got += (g | c) ? b.w[i] : 0.f;
+            if (g && c) viol("applied TWICE (in the GPU plan and a CPU slot)", i);
+            else if (!g && !c) viol("applied ZERO times", i);
+            else if (b.mids[i] != -1 && b.mids[i] != b.ids[i]) viol("GPU plan row holds a different expert", i);
+        }
+        if (std::fabs(want - got) > 1e-5 * std::fmax(1.0, std::fabs(want)))
+            std::fprintf(stderr, "MOE_AUDIT: layer %d seq %d weight sum %.6f vs applied %.6f\n", l, j.seq, want, got);
+        if (!copied && !gpu_ids.empty() && store_->meta_pending(l))
+            std::fprintf(stderr, "MOE_AUDIT: layer %d seq %d plan raised over an unordered meta table (%zu GPU experts,"
+                         " sum %.4f) - the gemm can read stale offsets\n", l, j.seq, gpu_ids.size(), want);
+        if (chk % 2048 == 0)
+            std::fprintf(stderr, "MOE_AUDIT: checks %ld violations %ld\n", chk, s_viol.load());
+    }
     if (copied) store_->signal(l, b.go, j.seq);   // go before the hints: this layer must not wait for the next one's
     *(volatile int *) b.need_copy = copied ? j.seq : 0;
     std::atomic_thread_fence(std::memory_order_release);

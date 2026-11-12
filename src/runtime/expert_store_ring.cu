@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace truss::runtime {
@@ -192,6 +193,7 @@ void ExpertStore::admit(const std::vector<std::pair<int, int>> & le, cudaStream_
                 TRUSS_CUDA(cudaMemcpyAsync(layers_[l].ring_meta[p], layers_[l].ring_meta_host + (size_t) p * 2 * layers_[l].n_expert,
                                            sizeof(int32_t) * 2 * layers_[l].n_expert, cudaMemcpyHostToDevice, copy_));
                 layers_[l].meta_dirty = false;
+                layers_[l].meta_up = true;   // I7b: unordered until the next fetch() of this layer reports it
             }
     // a ring_put of a later admission may have evicted an earlier one of this batch: keep only the resident
     adm_.erase(std::remove_if(adm_.begin(), adm_.end(), [&](const auto & x) { return layers_[x.first].ring_at[x.second] < 0; }),
@@ -311,17 +313,30 @@ bool ExpertStore::fetch(int l, const int * ids, int n, cudaStream_t compute)
     }
     if (Y.meta_dirty)   // the table goes up once here, behind every copy queued so far (1.A)
     {
-        for (int p = 0; p < 3; ++p)
+        for (int p = 0; p != 3; ++p)
             TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
+        Y.meta_up = true;
     }
     TRUSS_CUDA(cudaEventRecord(copied_[l % 2], copy_));
     if (changed) {   // admit_step() holds back while these demand copies run
         TRUSS_CUDA(cudaEventRecord(demand_ev_, copy_));
         demand_out_ = true;
     }
-    return changed || hinted_needed;
+    // I7b (docs/lanes/i7b-notes.md): any meta-table upload queued since this layer's last fetch - here or by
+    // claim_issue/admit/prefetch_hint - sits on the copy stream, and the doorbell path orders the compute side
+    // behind copy_ ONLY when this call reports a copy. A claimed-and-landed expert is on_device, and the dynamic
+    // split sends it to the GPU: with the stale table the gemm reads its old (absent) entry - the term is
+    // zero/garbage, a 7-20 logit jump. So an upload counts as a copy the compute side must wait for.
+    // TRUSS_META_ORDER=0 restores the old answer (the window's audit arm reproduces the bug).
+    static const bool s_order = [] {
+        const char * v = std::getenv("TRUSS_META_ORDER");
+        return !v || v[0] != '0';
+    }();
+    const bool must_wait = changed || hinted_needed || Y.meta_up;
+    Y.meta_up = false;
+    return s_order ? must_wait : (changed || hinted_needed);
 }
 
 bool ExpertStore::claim(int l, int e)
@@ -353,6 +368,7 @@ void ExpertStore::claim_issue(Claim & c, size_t upto)
             TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
+        Y.meta_up = true;   // I7b: unordered until the next fetch() of this layer reports it
     }
     if (ev_pool_.empty()) {   // every landing event in flight (never in practice): the newest batch takes this claim
         landing_.back().second.push_back({ c.layer * 65536 + c.expert, c.off });
@@ -441,6 +457,7 @@ void ExpertStore::prefetch_hint(int l, const int * ids, int n)
             TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
+        Y.meta_up = true;   // I7b: unordered until the next fetch() of this layer reports it
     }
 }
 

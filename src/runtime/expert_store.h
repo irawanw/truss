@@ -125,6 +125,11 @@ public:
         return Y.cold_off[e] < 0 || (Y.ring_at[e] >= 0 && !Y.pend[e]);
     }
 
+    // I7b audit (TRUSS_MOE_AUDIT): this layer's table has changes that are on the copy stream but not yet known to
+    // order ahead of the compute side (dirty = not uploaded, up = uploaded unordered) - a gemm reading the table now
+    // can see stale offsets
+    bool meta_pending(int l) const { return layers_[l].meta_dirty || layers_[l].meta_up; }
+
     // Strata's adaptive tier (TRACKER #78), between decode passes: copy the cold experts `le` (layer, expert) into the
     // ring (FIFO eviction) on the copy stream, after the compute queued on `compute` so far (no kernel can read a
     // slot being overwritten). Evicted experts stop being on the device at once; admitted ones count only once
@@ -205,6 +210,9 @@ private:
         int32_t * stream_meta[3] = {}, * ring_meta[3] = {};         // device (K, offset in 32-byte units)
         int32_t * ring_meta_host = nullptr;                         // pinned mirror of ring_meta, [3][n_expert][2]
         bool meta_dirty = false;                                    // ring_meta_host changed; uploaded by the next fetch/hint/acquire (1.A)
+        bool meta_up = false;                                       // I7b: a meta upload sits on the copy stream since the last
+                                                                    // fetch() of this layer reported it - a fetch() that finds this
+                                                                    // must report a copy (the compute side reads the table)
         std::vector<int64_t> ring_at;                               // [expert] byte offset in the ring, -1: absent
         std::vector<uint8_t> pend;                                  // [expert] admitted, copy not known to have landed
         std::vector<uint8_t> ref;                                   // [expert] ring entry used since it was copied in
