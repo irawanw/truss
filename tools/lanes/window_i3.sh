@@ -12,6 +12,8 @@
 #     MODE=I7 timeout 1800 bash tools/lanes/window_i3.sh      I7: the CPU-tier join FIX gate - three arms, SIZES=8,
 #     MODE=I7b timeout 2100 bash tools/lanes/window_i3.sh      I7b: golden FIRST (GPU 1) + the DYNAMIC-split fix gate
 #                                                              (a1 audit on the old meta ordering, fix, fix2), SIZES=8,
+#     MODE=I7c timeout 2600 bash tools/lanes/window_i3.sh      I7c: golden FIRST + the DATA A/B (h0 HINT_K=0,
+#                                                              p0 PCIE_FRAC=0, d0p DYNAMIC=0, ck AUDIT=2), SIZES=8,
 #         d0 (CPU_DYNAMIC=0 control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2
 #         max_logit_diff < 0.1; then golden 7 configs twice + byte-compare on build-i7g/engine_golden (GOLDEN=1
 #         default; its OWN libtruss.so - build-dsv41's live one is never touched). report docs/lanes/i7-results.md.
@@ -75,7 +77,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2 max_logit_diff < 0.1; golden 7/7
 # (GOLDEN=1 default, engine_golden from build-i7g - its OWN libtruss.so, build-dsv41's live one is never touched).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -88,7 +90,7 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
 # I7b: the mtp slice for the 3 mtp configs. The original at 20261014_engine_refactor/data/ is gone (TRACKER #180);
@@ -234,6 +236,16 @@ elif [ "$MODE" = I7b ]; then
     #   fix2 the fix again - both solo2 max_logit_diff < 0.1 (the gate), ms/pass reported
     ARMS=${ARMS:-"a1:1:none:1:cur:1:1:0:1 fix:1:none:1:cur:1:1:1:0 fix2:1:none:1:cur:1:1:1:0"}
     ARM_MIN_FIRST=480; ARM_MIN_LATER=300; ARM_TOFF=40
+elif [ "$MODE" = I7c ]; then
+    # I7c = the A/B that localizes the DATA bug (the plan is provably right - audit 0 violations - yet solo2 is 20):
+    # spec fields 10/11 = TRUSS_HINT_K / TRUSS_PCIE_FRAC (empty: the served 3 / 0.2).
+    #   h0   HINT_K=0, DYNAMIC=1 - kills hint/prefetch allocations and their evictions: gone => the hints did it
+    #   p0   PCIE_FRAC=0, DYNAMIC=1 - no PCIe copies at all (demand copies die too, the store runs copy-free)
+    #   d0p  DYNAMIC=0 - re-confirm EXACT on this exact binary (the control)
+    #   ck   TRUSS_MOE_AUDIT=2 - before the plan: first+last 4 KiB of every routed slot vs the host copy (sampled
+    #        one layer per stage per pass); a mismatch prints slot/expert/seq/how the slot was filled
+    ARMS=${ARMS:-"h0:1:none:1:cur:1:1:1:0:0: p0:1:none:1:cur:1:1:1:0::0 d0p:1:none:1:cur:1:0:1:0:: ck:1:none:1:cur:1:1:1:2::"}
+    ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
 else
     _CT=${CPU_TRELLIS:-1}
     ARMS=""
@@ -253,12 +265,15 @@ if [ "$MODE" = I6 ] && [ ! -x "$BENCH_I4" ]; then
     BUILD_I4_PID=$!
 fi
 
-# ---- I7b: golden FIRST, while pm2 is stopped and the GPUs are ours: GPU 1 ONLY, twice, byte-compare ----------
+# ---- I7b/I7c: golden FIRST, while pm2 is stopped and the GPUs are ours: GPU 1 ONLY, twice, byte-compare --------
 # (I7 ran it last, on GPUs 1,2, and it read 20.78 GiB already in use -> invalid. Same build-i7g binary.)
+# I7b ran it with GT floored at 120s: one run.sh pass over all 10 configs needs ~6-8 min, so only the first four
+# (base q8 cold cold_q8) finished before the timeout killed the pass - cpu kv8_slots split and the three mtp
+# configs never ran. Budget fixed here: floor 240, cap 540.
 GOLDEN_LINE="n/a"
-if [ "$MODE" = I7b ] && [ "$GOLDEN" = 1 ]; then
+if { [ "$MODE" = I7b ] || [ "$MODE" = I7c ]; } && [ "$GOLDEN" = 1 ]; then
     if [ -x "$BENCH_GOLDEN" ]; then
-        GT=$(( ($(remain) - 1200) / 2 )); if [ "$GT" -gt 600 ]; then GT=600; elif [ "$GT" -lt 120 ]; then GT=120; fi
+        GT=$(( ($(remain) - 1500) / 2 )); if [ "$GT" -gt 540 ]; then GT=540; elif [ "$GT" -lt 240 ]; then GT=240; fi
         say "I7b golden FIRST: run.sh on $REPO/build-i7g twice + byte-compare (GPU 1 only, <=${GT}s each, MTP=${MTP_SLICE#$REPO/})"
         env CUDA_VISIBLE_DEVICES=1 CUDA_DEVICE_ORDER=PCI_BUS_ID MTP="$MTP_SLICE" timeout "$GT" \
             bash "$REPO/tests/golden/run.sh" "$REPO/build-i7g" "$LOGD/golden-a" > "$LOGD/golden-a.log" 2>&1 || true
@@ -278,11 +293,13 @@ fi
 
 : > "$LOGD/arms.txt"           # "<arm> <status> <logdir>" per arm, read by the report step
 for SPEC in $ARMS; do
-    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT <<< "$SPEC"
+    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT AHINTK AFRAC <<< "$SPEC"
     ADYN=${ADYN:-${CPU_DYNAMIC:-1}}   # I7: per-arm CPU_DYNAMIC (the 7th spec field); other modes keep the global default
-    AEXTRA=()                        # I7b: per-arm TRUSS_META_ORDER (8th) / TRUSS_MOE_AUDIT (9th), empty elsewhere
+    AEXTRA=()                        # I7b/I7c per-arm switches: 8 META_ORDER, 9 MOE_AUDIT, 10 HINT_K, 11 PCIE_FRAC
     [ -n "${AORDER:-}" ] && AEXTRA+=("TRUSS_META_ORDER=$AORDER")
     [ -n "${AAUDIT:-}" ] && AEXTRA+=("TRUSS_MOE_AUDIT=$AAUDIT")
+    [ -n "${AHINTK:-}" ] && AEXTRA+=("TRUSS_HINT_K=$AHINTK")
+    [ -n "${AFRAC:-}" ] && AEXTRA+=("TRUSS_PCIE_FRAC=$AFRAC")
     [ "$ABENCH" = i4 ] && ABENCH="$BENCH_I4" || ABENCH="$BENCH"
     if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then         # join the background build before this arm
         [ -n "$BUILD_I4_PID" ] && { say "i4 arm: waiting for the background build (pid $BUILD_I4_PID)";
@@ -319,10 +336,10 @@ for SPEC in $ARMS; do
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
         TRUSS_CPU_TRELLIS="$ACT" TRUSS_CPU_DYNAMIC="$ADYN" TRUSS_PCIE_FRAC=0.2 \
-        ${AEXTRA[@]+"${AEXTRA[@]}"} \
         TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
         TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
+        ${AEXTRA[@]+"${AEXTRA[@]}"} \
         TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$AD/sect.csv" \
         "TRUSS_XSLOT_DUMP=$ADUMP" "TRUSS_XSLOT_DUMP_DIR=$AD/dump" \
         ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) / NARM - ARM_TOFF ))" "$ABENCH" \
@@ -374,6 +391,10 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         cp0) ALABEL="I6 arm cp0 (current build, CPU_TRELLIS=0: the CPU-tier expert-serving A/B)" ;;
         d0) ALABEL="I7 arm d0 (fixed build, CPU_DYNAMIC=0: the suspect-(c) control - static split, same join)" ;;
         a1) ALABEL="I7b arm a1 (TRUSS_MOE_AUDIT=1 + TRUSS_META_ORDER=0: the unfixed meta ordering with the exactly-once audit - find the violation)" ;;
+        h0) ALABEL="I7c arm h0 (HINT_K=0, DYNAMIC=1: no hint/prefetch allocations or their evictions - gone => the hint path corrupts the data)" ;;
+        p0) ALABEL="I7c arm p0 (PCIE_FRAC=0, DYNAMIC=1: no PCIe copies at all - what the GPU reads is only ever what a copy-free store holds)" ;;
+        d0p) ALABEL="I7c arm d0p (DYNAMIC=0: re-confirm EXACT on this exact binary - the control)" ;;
+        ck) ALABEL="I7c arm ck (TRUSS_MOE_AUDIT=2, DYNAMIC=1: first+last 4 KiB of every routed slot vs the host copy before the plan - prints the first bad slot with how it was filled)" ;;
         fix) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix (meta_up fix: fetch() reports an unordered meta-table upload as a copy, CPU_DYNAMIC=1)"; else ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)"; fi ;;
         fix2) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; else ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; fi ;;
         *) ALABEL="$TAG arm $ARM" ;;
@@ -770,9 +791,54 @@ if [ "$MODE" = I7b ]; then
     fi
 fi
 
+# ---- I7c: the A/B numbers + the ck checksum tally -------------------------------------------------------------
+CK_BAD=0; CK_FIRST=""
+if [ "$MODE" = I7c ]; then
+    S2_H0=$(solo2_max h0); S2_P0=$(solo2_max p0); S2_D0P=$(solo2_max d0p); S2_CK=$(solo2_max ck)
+    PM_H0=$(pass_ms_x h0); PM_P0=$(pass_ms_x p0); PM_D0P=$(pass_ms_x d0p); PM_CK=$(pass_ms_x ck)
+    CK_BAD=$( { grep -c "^MOE_AUDIT2: layer" "$LOGD/ck/xslot.err" 2>/dev/null; } || true); CK_BAD=${CK_BAD:-0}
+    CK_FIRST=$( { grep "^MOE_AUDIT2: layer" "$LOGD/ck/xslot.err" 2>/dev/null | head -3 | tr '\n' ';'; } || true)
+    if [ -n "$S2_D0P" ] && awk -v a="$S2_D0P" 'BEGIN{exit !(a+0 == 0)}'; then GATE_LINE="d0p EXACT (A/B window - no fix arm yet)"; else GATE_LINE="d0p NOT exact ($S2_D0P) - control broken, re-check the binary"; fi
+fi
+
 # ---- the merged report: one section per arm, both measured in this one window ------------------------------
 {
-    if [ "$MODE" = I7b ]; then
+    if [ "$MODE" = I7c ]; then
+        echo "# I7c - the DATA A/B: the plan is provably right (audit 0 violations), the bytes fed to the gemm are not"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. I7b measured: exactly-once + right weight + right"
+        echo "plan everywhere (20480 checks, 0 violations) yet solo2 max logit diff ~20 with CPU_DYNAMIC=1, and EXACT"
+        echo "with DYNAMIC=0. So a correctly-planned expert is applied over wrong BYTES (or the gemm reads the wrong"
+        echo "slot): a slot refilled under the reader, a claim whose copy this pass's \`go\` does not cover, or a CPU"
+        echo "worker reading x before publish. A/B first, theory after:"
+        echo ""
+        echo "| arm | HINT_K | PCIE_FRAC | DYNAMIC | AUDIT | solo2 max_logit_diff | pass_ms mean xrows | margin>0.5 mismatches | status |"
+        echo "|---|---|---|---|---|---|---|---|---|"
+        for A in h0 p0 d0p ck; do
+            AST=$(awk -v a="$A" '$1 == a { print $2 }' "$LOGD/arms.txt" 2>/dev/null)
+            ABIG=$( { awk -F, '$11=="0" && $7+0>0.5' "$LOGD/$A/xslot-gate.csv" 2>/dev/null | wc -l; } || true)
+            case "$A" in
+                h0) HK=0; PF=0.2; DY=1; AU=0 ;;
+                p0) HK=3; PF=0; DY=1; AU=0 ;;
+                d0p) HK=3; PF=0.2; DY=0; AU=0 ;;
+                ck) HK=3; PF=0.2; DY=1; AU=2 ;;
+            esac
+            case "$A" in
+                h0) V=$(solo2_max h0); M=$(pass_ms_x h0) ;;
+                p0) V=$(solo2_max p0); M=$(pass_ms_x p0) ;;
+                d0p) V=$(solo2_max d0p); M=$(pass_ms_x d0p) ;;
+                ck) V=$(solo2_max ck); M=$(pass_ms_x ck) ;;
+            esac
+            echo "| $A | $HK | $PF | $DY | $AU | ${V:--} | ${M:--} | ${ABIG:-0} | ${AST:-no-arm} |"
+        done
+        echo ""
+        echo "**Reading: $GATE_LINE.** h0 clean + ck clean => the hint/prefetch allocations evict a slot a later gemm"
+        echo "still reads; p0 clean => the copy path itself; ck bad => WHICH slot and how it was filled:"
+        echo ""
+        echo "ck checksum audit (\`TRUSS_MOE_AUDIT=2\`): $CK_BAD bad-slot lines; first: \`${CK_FIRST:-none}\`"
+        echo ""
+        echo "golden FIRST on GPU 1 (twice + byte compare, mtp slice regenerated): $GOLDEN_LINE"
+    elif [ "$MODE" = I7b ]; then
         echo "# I7b - the DYNAMIC-split fix: an unordered meta-table upload now counts as a copy the GPU waits for"
         echo ""
         echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. The bug (docs/lanes/i7b-notes.md): \`claim()/\`admit_step()\`"
@@ -922,7 +988,32 @@ if [ "$MODE" = I7b ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I7b ]; then
+if [ "$MODE" = I7c ] && [ -n "$PARTS" ]; then
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I7c: the DATA A/B - HINT_K=0 / PCIE_FRAC=0 / DYNAMIC=0 control / slot-checksum audit (measured) | "
+        echo -n "$ST_BENCH at S=8 x$STEPS teacher gate + teacher-fed solo2; solo2 max_logit_diff h0=${S2_H0:-n/a} "
+        echo -n "p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}; pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} "
+        echo -n "d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}; ck audit bad slots: $CK_BAD ${CK_FIRST:+[first: $CK_FIRST]}; "
+        echo -n "control: $GATE_LINE; golden FIRST on GPU 1: $GOLDEN_LINE; "
+        echo "table docs/lanes/i7c-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I7c window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
+        echo -n "solo2 max_logit_diff h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}; "
+        echo -n "pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}; "
+        echo -n "ck bad slots $CK_BAD ${CK_FIRST:+(first: $CK_FIRST)}; $GATE_LINE; golden $GOLDEN_LINE; "
+        echo "table docs/lanes/i7c-results.md; raw $LOGD."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "TRACKER row $NROW + LOG line written"
+fi
+
+if [ "$MODE" = I7c ]; then
+    echo "I7c DONE bench=$ST_BENCH control=[$GATE_LINE] solo2max=[h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}] pass_ms=[h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}] ck_bad=${CK_BAD} ck_first=[${CK_FIRST:-none}] golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I7b ]; then
     echo "I7b DONE bench=$ST_BENCH gate=$GATE_LINE solo2max=[a1=${S2_A1:-n/a} fix=${S2_FIX:-n/a} fix2=${S2_FIX2:-n/a}] pass_ms=[a1=${PM_A1:-n/a} fix=${PM_FIX:-n/a} fix2=${PM_FIX2:-n/a}] det_fix_pair=$DET_LINE audit_a1=${AUD_A1:-0} golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I7 ]; then

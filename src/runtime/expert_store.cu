@@ -135,6 +135,7 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
         smeta.assign(3 * 2 * E, 0);
         Y.cold_off.assign(E, -1);
         Y.ring_at.assign(E, -1);
+        Y.fill.assign(E, -1);
         Y.pend.assign(E, 0);
         Y.ref.assign(E, 0);
         uint8_t * slot_dst = base_ + (l % 2) * slot_;

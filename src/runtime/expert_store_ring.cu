@@ -4,6 +4,7 @@
 #include "runtime/expert_store_util.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -46,6 +47,52 @@ void ExpertStore::drop(const RingEntry & r)
     }
     Y.ring_at[r.expert] = -1;
     Y.pend[r.expert] = 0;
+    Y.fill[r.expert] = -1;
+}
+
+void ExpertStore::audit_checksum(int l, const int * ids, int n, int seq)
+{
+    // I7c (TRUSS_MOE_AUDIT=2): the bookkeeping says the plan is right - are the BYTES right? The first and last
+    // 4 KiB of every routed cold expert's ring slot are read ON THE COPY STREAM (behind every copy issued so far,
+    // including this pass's demand/claim/admit copies) and compared with the pinned host copy after a sync. A
+    // slot that still differs after that was refilled under the reader, or never held these bytes. The first
+    // mismatch prints with how the slot was filled (claim/hint/adapt/fetch); the window greps "MOE_AUDIT2".
+    Layer & Y = layers_[l];
+    static uint8_t * hs = nullptr;   // 8 KiB pinned scratch: head chunk, then tail chunk
+    if (!hs && cudaHostAlloc(reinterpret_cast<void **>(&hs), 8192, cudaHostAllocDefault) != cudaSuccess) return;
+    static std::atomic<long> s_checks{0}, s_bad{0};
+    static std::atomic<bool> s_printed{false};
+    static const char * const kfill[4] = { "claim", "hint", "adapt", "fetch" };
+    for (int i = 0; i < n; ++i) {
+        const int e = ids[i];
+        bool dup = false;
+        for (int k = 0; k < i; ++k) if (ids[k] == e) { dup = true; break; }
+        if (dup || Y.cold_off[e] < 0 || Y.ring_at[e] < 0) continue;   // hot: device-resident, no host copy to match
+        const size_t bz = Y.bytes[e], k = std::min<size_t>(4096, bz);
+        const int64_t off = Y.ring_at[e];
+        if (cudaMemcpyAsync(hs, real(off), k, cudaMemcpyDeviceToHost, copy_) != cudaSuccess ||
+            cudaMemcpyAsync(hs + 4096, real(off + (int64_t) bz - (int64_t) k), k, cudaMemcpyDeviceToHost,
+                            copy_) != cudaSuccess ||
+            cudaStreamSynchronize(copy_) != cudaSuccess) return;
+        const long chk = s_checks.fetch_add(1) + 1;
+        const uint8_t * hc = Y.host + Y.cold_off[e];
+        size_t d = 0;
+        while (d < k && hs[d] == hc[d]) ++d;
+        const bool tail = d == k;
+        if (tail) { d = 0; while (d < k && hs[4096 + d] == hc[bz - k + d]) ++d; }
+        if (d < k) {
+            const long bad = s_bad.fetch_add(1) + 1;
+            const size_t pos = tail ? bz - k + d : d;
+            const uint8_t dv = tail ? hs[4096 + d] : hs[d];
+            if (!s_printed.exchange(true))
+                std::fprintf(stderr, "MOE_AUDIT2: layer %d seq %d expert %d slot %lld bytes %zu fill=%s: %s chunk "
+                                     "mismatch at +%zu dev %02x host %02x (bad %ld)\n", l, seq, e,
+                             (long long) off, bz, Y.fill[e] >= 0 ? kfill[Y.fill[e]] : "none",
+                             tail ? "tail" : "head", pos, dv, hc[pos], bad);
+        }
+        if (chk % 2048 == 0)
+            std::fprintf(stderr, "MOE_AUDIT2: checks %ld bad %ld\n", chk, s_bad.load());
+    }
 }
 
 int ExpertStore::add_segment(uint8_t * ptr, size_t bytes)
@@ -142,11 +189,13 @@ bool ExpertStore::ring_put(int l, int e, bool hint, bool copy, bool adapt)
         }
         F.ring_at[f.expert] = -1;
         F.pend[f.expert] = 0;
+        F.fill[f.expert] = -1;
     }
     const int64_t off = head_;
     head_ += need;
     fifo_.push_back({ l, e, off });
     Y.ring_at[e] = off;
+    Y.fill[e] = copy ? (adapt ? 2 : hint ? 1 : 3) : 0;   // 0 claim, 1 hint, 2 adapt, 3 demand fetch (I7c audit)
     Y.ref[e] = 0;
     uint8_t * at = real(off);
     if (copy) TRUSS_CUDA(cudaMemcpyAsync(at, Y.host + Y.cold_off[e], Y.bytes[e], cudaMemcpyHostToDevice, copy_));

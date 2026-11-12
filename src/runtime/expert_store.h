@@ -129,6 +129,8 @@ public:
     // order ahead of the compute side (dirty = not uploaded, up = uploaded unordered) - a gemm reading the table now
     // can see stale offsets
     bool meta_pending(int l) const { return layers_[l].meta_dirty || layers_[l].meta_up; }
+    // I7c (TRUSS_MOE_AUDIT=2): do the ring slots this pass's GPU gemm reads hold the routed experts' bytes?
+    void audit_checksum(int l, const int * ids, int n, int seq);
 
     // Strata's adaptive tier (TRACKER #78), between decode passes: copy the cold experts `le` (layer, expert) into the
     // ring (FIFO eviction) on the copy stream, after the compute queued on `compute` so far (no kernel can read a
@@ -214,6 +216,8 @@ private:
                                                                     // fetch() of this layer reported it - a fetch() that finds this
                                                                     // must report a copy (the compute side reads the table)
         std::vector<int64_t> ring_at;                               // [expert] byte offset in the ring, -1: absent
+        std::vector<int8_t> fill;                                   // [expert] I7c audit: how the slot was filled -
+                                                                    // 0 claim, 1 hint, 2 adapt, 3 demand fetch, -1 absent
         std::vector<uint8_t> pend;                                  // [expert] admitted, copy not known to have landed
         std::vector<uint8_t> ref;                                   // [expert] ring entry used since it was copied in
         std::vector<uint32_t> adapt_hits;                           // [expert] the adaptive tier's admission: the reuses

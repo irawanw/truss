@@ -125,10 +125,12 @@ void MoeExec::serve(const Job & j, Bell & b)
     // by the GPU (the plan's mids) or by the CPU tier (a slot) - and the plan must not be raised over a meta table
     // whose upload is not yet ordered ahead of the compute side (the gemm reads it: a stale entry is a zero/garbage
     // term). The first violations print; the window greps "MOE_AUDIT".
-    static const bool s_audit = [] {
+    static const int s_audit = [] {   // 1 = the exactly-once audit, 2 = + the slot-bytes checksum (I7c)
         const char * v = std::getenv("TRUSS_MOE_AUDIT");
-        return v && v[0] == '1';
+        return v ? std::atoi(v) : 0;
     }();
+    if (s_audit >= 2 && !gpu_ids.empty() && l % 24 == (int) (j.seq % 24))   // sampled: one layer per stage per pass
+        store_->audit_checksum(l, gpu_ids.data(), (int) gpu_ids.size(), j.seq);
     if (s_audit) {
         static std::atomic<long> s_viol{0}, s_checks{0};
         const long chk = s_checks.fetch_add(1) + 1;
