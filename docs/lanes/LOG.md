@@ -102,3 +102,12 @@
   dense_gemv 29.9 / wait_spin 27.9 / expert_window 23.0%, wait_plan_kernel 5269 ms over 37051 launches = GPU waits
   on-GPU. bash -n ok. Doorbell: correction of the 20:35 W2 DONE + W2 READY. Launch: W2_ONLY=prof8 timeout 1800
   bash tools/lanes/window_w2.sh.
+- 21:12 I1 (script only; window NOT run; pm2 truss-x31-2gpu untouched - online): `tools/lanes/window_i1.sh` -
+  served-config sweep at 8 slots, real speed, no nsys. Arms a0 196608 base / a1 split 20 / a2 split 28 /
+  a3 pcie 0.1 / a4 pcie 0.4 / a5 262144 (NEED + no retry if load fails); one server load per arm; per arm
+  C=1 1500 tok temp 0 + C=8 8 plain (4 code + 4 prose) 2048 tok straight to :8113; record C1 tok/s, C8
+  per-slot (server lines) + agg (sum/first-send..last-finish), dmon -s ut during C=8, load lines. W2 safety
+  frame (24G canary, ${CAP_GB}G, trap restores pm2 + 275 W, 1800 s self timeout, GPUs 1,2, budget guard).
+  Window writes I1-results.md + TRACKER + LOG at run end (measured only). bash -n ok; analyzer smoke-tested
+  on synthetic arms; load driver live-tested vs fake threaded server. dmon -s ut has no rx col (flagged).
+  Launch: timeout 1800 bash tools/lanes/window_i1.sh.
