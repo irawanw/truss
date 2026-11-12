@@ -10,6 +10,10 @@
 
 namespace truss::runtime {
 
+namespace {   // I7g: the TRUSS_MOE_AUDIT=3 SPLIT line budget (the bench resets it between the two solo runs)
+std::atomic<long> g_split_lines{ 0 };
+}
+
 void MoeExec::serve(const Job & j, Bell & b)
 {
     const int K = K_, l = j.sl, n = j.T * K;
@@ -58,6 +62,10 @@ void MoeExec::serve(const Job & j, Bell & b)
             for (int i2 = i; i2 < n; ++i2) skip[i2] |= b.ids[i2] == e;
             tail_skipped_.fetch_add(1, std::memory_order_relaxed);
         }
+    static const int s_audit = [] {   // 1 = exactly-once audit, 2 = + slot-bytes checksum (I7c), 3 = + SPLIT line (I7g)
+        const char * v = std::getenv("TRUSS_MOE_AUDIT");
+        return v ? std::atoi(v) : 0;
+    }();
     std::vector<cpu::Slot> slots;
     std::vector<int> gpu_ids;
     gpu_ids.reserve(n);
@@ -110,6 +118,28 @@ void MoeExec::serve(const Job & j, Bell & b)
         if (to_cpu[i]) slots.push_back(ct->slot(i / K, l, e, b.w[i]));
         else gpu_ids.push_back(e);
     }
+    // TRUSS_MOE_AUDIT=3 (I7g): after the split, one line per call: the per-layer call counter, the layer, n_cpu, the
+    // to_cpu mask, and a FNV-1a hash over (to_cpu, gpu_ids). Two teacher-fed solo runs must print the same lines;
+    // the bench keeps each run's stderr in its own file (xslot.cu) and resets the budget between them. seq counts
+    // every publish of this layer since the process start (the phases between the runs shift it), so aligning the
+    // two runs is by the per-layer ordinal, not by seq. At most TRUSS_MOE_AUDIT_LINES (4096) lines per reset.
+    if (s_audit >= 3) {
+        static const long s_split_max = [] {
+            const char * v = std::getenv("TRUSS_MOE_AUDIT_LINES");
+            return v ? std::atol(v) : 4096L;
+        }();
+        if (g_split_lines.fetch_add(1, std::memory_order_relaxed) < s_split_max) {
+            uint64_t m0 = 0, m1 = 0, h = 14695981039346656037ull;   // FNV-1a over (to_cpu, gpu_ids)
+            for (int i = 0; i < n; ++i) {
+                if (to_cpu[i]) { if (i < 64) m0 |= 1ull << i; else m1 |= 1ull << (i - 64); }
+                h = (h ^ to_cpu[i]) * 1099511628211ull;
+            }
+            for (int e : gpu_ids)
+                for (int q = 0; q < 4; ++q) h = (h ^ (((uint64_t) (uint32_t) e >> (8 * q)) & 0xffu)) * 1099511628211ull;
+            std::fprintf(stderr, "SPLIT %d %d %d %016llx %016llx %016llx\n", j.seq, l, n_cpu,
+                         (unsigned long long) m0, (unsigned long long) m1, (unsigned long long) h);
+        }
+    }
     drv_t_[1] = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> pool_lock;   // a split's stages share the pool (pipelined windows overlap)
     if (ct && ct->pool_mu) pool_lock = std::unique_lock<std::mutex>(*ct->pool_mu);
@@ -124,11 +154,7 @@ void MoeExec::serve(const Job & j, Bell & b)
     // TRUSS_MOE_AUDIT=1 (I7b): per (layer, pass) every routed expert must be applied exactly once, with its weight -
     // by the GPU (the plan's mids) or by the CPU tier (a slot) - and the plan must not be raised over a meta table
     // whose upload is not yet ordered ahead of the compute side (the gemm reads it: a stale entry is a zero/garbage
-    // term). The first violations print; the window greps "MOE_AUDIT".
-    static const int s_audit = [] {   // 1 = the exactly-once audit, 2 = + the slot-bytes checksum (I7c)
-        const char * v = std::getenv("TRUSS_MOE_AUDIT");
-        return v ? std::atoi(v) : 0;
-    }();
+    // term). The first violations print; the window greps "MOE_AUDIT". (s_audit is declared above the split, for AUDIT=3.)
     if (s_audit >= 2 && !gpu_ids.empty() && l % 24 == (int) (j.seq % 24))   // sampled: one layer per stage per pass
         store_->audit_checksum(l, gpu_ids.data(), (int) gpu_ids.size(), j.seq);
     if (s_audit) {
@@ -257,3 +283,6 @@ void MoeExec::fit_cpu_cost(int n, double t)
 }
 
 }  // namespace truss::runtime
+
+// I7g: xslot.cu resets the SPLIT line budget before each solo run, so each run gets its own TRUSS_MOE_AUDIT_LINES.
+extern "C" void truss_moe_split_audit_reset() { truss::runtime::g_split_lines.store(0); }

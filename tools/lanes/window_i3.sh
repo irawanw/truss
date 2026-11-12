@@ -13,6 +13,7 @@
 #     MODE=I7b timeout 2100 bash tools/lanes/window_i3.sh      I7b: golden FIRST (GPU 1) + the DYNAMIC-split fix gate
 #                                                              (a1 audit on the old meta ordering, fix, fix2), SIZES=8,
 #     MODE=I7c timeout 2600 bash tools/lanes/window_i3.sh      I7c: golden FIRST + the DATA A/B (h0 HINT_K=0,
+#     MODE=I7g GOLDEN=0 timeout 900 bash tools/lanes/window_i3.sh  I7g: the SPLIT A/B - ONE arm (hpa env + TRUSS_MOE_AUDIT=3): do the two solo runs' SPLIT lines differ?
 #                                                              p0 PCIE_FRAC=0, d0p DYNAMIC=0, ck AUDIT=2), SIZES=8,
 #         d0 (CPU_DYNAMIC=0 control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2
 #         max_logit_diff < 0.1; then golden 7 configs twice + byte-compare on build-i7g/engine_golden (GOLDEN=1
@@ -77,7 +78,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2 max_logit_diff < 0.1; golden 7/7
 # (GOLDEN=1 default, engine_golden from build-i7g - its OWN libtruss.so, build-dsv41's live one is never touched).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -90,7 +91,7 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
 # I7b: the mtp slice for the 3 mtp configs. The original at 20261014_engine_refactor/data/ is gone (TRACKER #180);
@@ -247,6 +248,14 @@ elif [ "$MODE" = I7c ]; then
     #        one layer per stage per pass); a mismatch prints slot/expert/seq/how the slot was filled
     ARMS=${ARMS:-"h0:1:none:1:cur:1:1:1:0:0: p0:1:none:1:cur:1:1:1:0::0 d0p:1:none:1:cur:1:0:1:0:: a0:1:none:1:cur:1:1:1:0:::0 ck:1:none:1:cur:1:1:1:2::"}
     ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
+elif [ "$MODE" = I7g ]; then
+    # I7g = the SPLIT A/B: does the per-call CPU/GPU split itself differ between the two teacher-fed solo runs?
+    # ONE arm, the hpa env (HINT_K=0 PCIE_FRAC=0 ADMIT_IDLE=0, DYNAMIC=1 - the copy/claim paths off) +
+    # TRUSS_MOE_AUDIT=3: every MoE call prints "SPLIT seq l n_cpu mask0 mask1 hash(to_cpu,gpu_ids)" after the split
+    # (at most TRUSS_MOE_AUDIT_LINES=4096 per run); the bench writes run 1's lines to $AD/solo-a.stderr and run 2's
+    # to $AD/solo-b.stderr; the report diffs them per layer and finds the first step whose logits moved.
+    ARMS=${ARMS:-"hpa:1:none:1:cur:1:1:3:0:0:0"}
+    ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
 else
     _CT=${CPU_TRELLIS:-1}
     ARMS=""
@@ -398,6 +407,7 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         d0p) ALABEL="I7c arm d0p (DYNAMIC=0: re-confirm EXACT on this exact binary - the control)" ;;
         a0) ALABEL="I7c arm a0 (DYNAMIC=1, ADMIT_IDLE=0: the claim/admit path OFF - planner hint: it is the only dynamic-only code; exact => the bug is in claim/admit_step)" ;;
         ck) ALABEL="I7c arm ck (TRUSS_MOE_AUDIT=2, DYNAMIC=1: first+last 4 KiB of every routed slot vs the host copy before the plan - prints the first bad slot with how it was filled)" ;;
+        hpa) ALABEL="I7g arm hpa (hpa env + TRUSS_MOE_AUDIT=3: every MoE call prints its SPLIT line; the two solo runs' lines are diffed per layer)" ;;
         fix) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix (meta_up fix: fetch() reports an unordered meta-table upload as a copy, CPU_DYNAMIC=1)"; else ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)"; fi ;;
         fix2) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; else ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; fi ;;
         *) ALABEL="$TAG arm $ARM" ;;
@@ -804,6 +814,68 @@ if [ "$MODE" = I7c ]; then
     if [ -n "$S2_D0P" ] && awk -v a="$S2_D0P" 'BEGIN{exit !(a+0 == 0)}'; then GATE_LINE="d0p EXACT (A/B window - no fix arm yet)"; else GATE_LINE="d0p NOT exact ($S2_D0P) - control broken, re-check the binary"; fi
 fi
 
+# ---- I7g: diff the two solo runs' SPLIT lines + the first step whose logits moved -----------------------------
+SPLIT_LINE="n/a"; SPLIT_FIRST=""; LOGIT_STEP="n/a"; S2_HPA=""
+if [ "$MODE" = I7g ]; then
+    S2_HPA=$(solo2_max hpa)
+    python3 - "$LOGD/hpa" <<'PY' || true
+import sys
+ad = sys.argv[1]
+def load(p):
+    # seq is a per-layer call counter shifted by the phases between the two runs, so align the runs by the
+    # PER-LAYER ORDINAL: lines arrive per call; the k-th line of layer l is that layer's k-th call in the run.
+    per, out = {}, {}
+    try:
+        for ln in open(p):
+            f = ln.split()
+            if len(f) != 7 or f[0] != "SPLIT":
+                continue
+            l = int(f[2])
+            k = per[l] = per.get(l, 0) + 1
+            out[(l, k)] = (int(f[1]), int(f[3]), f[4], f[5], f[6])   # seq, n_cpu, mask0, mask1, hash
+    except OSError:
+        return None
+    return out
+a, b = load(ad + "/solo-a.stderr"), load(ad + "/solo-b.stderr")
+md = ["## I7g - the SPLIT lines of the two teacher-fed solo runs (hpa env + TRUSS_MOE_AUDIT=3)", ""]
+if a is None or b is None:
+    md.append("NOT COMPARABLE: solo-a.stderr %s, solo-b.stderr %s (did the arm run --solo2 with TRUSS_MOE_AUDIT=3?)"
+              % ("ok" if a is not None else "MISSING", "ok" if b is not None else "MISSING"))
+    md += ["", "VERDICT_TOKEN: NOT_COMPARABLE"]
+else:
+    ka, kb = set(a), set(b)
+    diffs = sorted(k for k in ka | kb if a.get(k, (0,))[1:] != b.get(k, (0,))[1:])   # seq (field 0) is display only -
+    # it legitimately differs between the runs; only n_cpu / mask / hash decide
+    if not diffs:
+        tok = "SPLIT_IDENTICAL"
+        md.append("**The SPLIT is IDENTICAL in both runs** (%d calls aligned per layer by call order): same n_cpu, "
+                  "same to_cpu mask, same hash for every call. The split does not move - the logit noise is GPU-side, "
+                  "downstream of the split (fetch()/wait_compute ordering is the prime suspect)." % len(ka))
+    else:
+        tok = "SPLIT_MOVED"
+        l0, k0 = diffs[0]
+        va = ("seq %d n_cpu %d mask %s %s hash %s" % a[(l0, k0)]) if (l0, k0) in a else "MISSING"
+        vb = ("seq %d n_cpu %d mask %s %s hash %s" % b[(l0, k0)]) if (l0, k0) in b else "MISSING"
+        md.append("**The SPLIT DIFFERS in %d of %d calls. FIRST differing call: layer %d, its %d-th call** - "
+                  "run A [%s] vs run B [%s]." % (len(diffs), max(len(ka), len(kb)), l0, k0, va, vb))
+        md.append("FIRST_DIFF: layer %d call#%d" % (l0, k0))
+        md += ["", "| layer | call# | A: seq n_cpu mask0 mask1 hash | B: seq n_cpu mask0 mask1 hash |",
+               "|---|---|---|---|"]
+        for k in diffs[:12]:
+            fa = " ".join(map(str, a[k])) if k in a else "-"
+            fb = " ".join(map(str, b[k])) if k in b else "-"
+            md.append(f"| {k[0]} | {k[1]} | {fa} | {fb} |")
+    md += ["", f"VERDICT_TOKEN: {tok}"]
+open(ad + "/split-diff.md", "w").write("\n".join(md) + "\n")
+PY
+    SPLIT_LINE=$(awk -F': ' '/^VERDICT_TOKEN:/ {print $2}' "$LOGD/hpa/split-diff.md" 2>/dev/null | tail -1)
+    SPLIT_LINE=${SPLIT_LINE:-NOT_COMPARABLE}
+    SPLIT_FIRST=$(awk -F': ' '/^FIRST_DIFF:/ {print $2}' "$LOGD/hpa/split-diff.md" 2>/dev/null | tail -1)
+    LOGIT_STEP=$(awk -F, 'NR > 1 && $10+0 != 0 {print "S" $1 " row " $2 " step " $3 " maxdiff " $10; exit}' "$LOGD/hpa/xslot-solo2.csv" 2>/dev/null)
+    LOGIT_STEP=${LOGIT_STEP:-none}
+    say "I7g: SPLIT verdict $SPLIT_LINE ${SPLIT_FIRST:+(first: $SPLIT_FIRST)}; first logit-moving step: $LOGIT_STEP; solo2 max=${S2_HPA:-n/a}"
+fi
+
 # ---- the merged report: one section per arm, both measured in this one window ------------------------------
 {
     if [ "$MODE" = I7c ]; then
@@ -844,6 +916,20 @@ fi
         echo "ck checksum audit (\`TRUSS_MOE_AUDIT=2\`): $CK_BAD bad-slot lines; first: \`${CK_FIRST:-none}\`"
         echo ""
         echo "golden FIRST on GPU 1 (twice + byte compare, mtp slice regenerated): $GOLDEN_LINE"
+    elif [ "$MODE" = I7g ]; then
+        echo "# I7g - does the CPU/GPU SPLIT itself differ between the two teacher-fed solo runs? (hpa env + TRUSS_MOE_AUDIT=3)"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. I7f measured the CPU tier HEALTHY (worst rel 5.2e-5)"
+        echo "and the hpa window still showed solo2 max 8.46 with HINT_K=0 PCIE_FRAC=0 ADMIT_IDLE=0 - every CPU->GPU copy"
+        echo "path off. One question before the GPU-side race theory: does the per-call SPLIT itself move? With"
+        echo "\`TRUSS_MOE_AUDIT=3\` every MoE call prints \`SPLIT seq l n_cpu mask0 mask1 hash(to_cpu,gpu_ids)\`; the bench"
+        echo "writes solo run 1 to \`solo-a.stderr\` and run 2 to \`solo-b.stderr\` (seq is a per-layer counter shifted by"
+        echo "the phases in between, so the diff aligns the runs by the per-layer ordinal). One arm: hpa (DYNAMIC=1)."
+        echo ""
+        echo "solo2 max_logit_diff hpa=${S2_HPA:--}; **SPLIT verdict: $SPLIT_LINE** ${SPLIT_FIRST:+(first: $SPLIT_FIRST)};"
+        echo "first step whose logits moved: ${LOGIT_STEP:-n/a}."
+        echo ""
+        if [ -f "$LOGD/hpa/split-diff.md" ]; then cat "$LOGD/hpa/split-diff.md"; echo ""; fi
     elif [ "$MODE" = I7b ]; then
         echo "# I7b - the DYNAMIC-split fix: an unordered meta-table upload now counts as a copy the GPU waits for"
         echo ""
@@ -1016,7 +1102,30 @@ if [ "$MODE" = I7c ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I7c ]; then
+# ---- I7g: TRACKER row + LOG line - append only, measured values ----------------------------------------------
+if [ "$MODE" = I7g ] && [ -n "$PARTS" ]; then
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I7g: does the per-call CPU/GPU SPLIT differ between the two solo runs? (hpa env + MOE_AUDIT=3, measured) | "
+        echo -n "$ST_BENCH at S=8 x$STEPS teacher gate + teacher-fed solo2; solo2 max_logit_diff hpa=${S2_HPA:-n/a}; "
+        echo -n "SPLIT diff verdict: $SPLIT_LINE ${SPLIT_FIRST:+[first: $SPLIT_FIRST]}; "
+        echo -n "first step whose logits moved: ${LOGIT_STEP:-n/a}; golden: n/a (GOLDEN=0); "
+        echo "table docs/lanes/i7g-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I7g window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
+        echo -n "solo2 max_logit_diff hpa=${S2_HPA:-n/a}; SPLIT verdict $SPLIT_LINE ${SPLIT_FIRST:+(first: $SPLIT_FIRST)}; "
+        echo -n "first logit-moving step ${LOGIT_STEP:-n/a}; raw $LOGD/hpa/split-diff.md; table docs/lanes/i7g-results.md."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "TRACKER row $NROW + LOG line written"
+fi
+
+if [ "$MODE" = I7g ]; then
+    echo "I7g DONE bench=$ST_BENCH solo2max=[hpa=${S2_HPA:-n/a}] split=$SPLIT_LINE split_first=[${SPLIT_FIRST:-none}] first_logit_step=[${LOGIT_STEP:-n/a}] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I7c ]; then
     echo "I7c DONE bench=$ST_BENCH control=[$GATE_LINE] solo2max=[h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} a0=${S2_A0:-n/a} ck=${S2_CK:-n/a}] pass_ms=[h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} a0=${PM_A0:-n/a} ck=${PM_CK:-n/a}] ck_bad=${CK_BAD} ck_first=[${CK_FIRST:-none}] golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I7b ]; then

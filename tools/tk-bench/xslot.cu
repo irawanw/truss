@@ -53,6 +53,9 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>    // I7g: stderr_to() - the per-run SPLIT audit files
+#include <unistd.h>
+
 using namespace truss;
 
 namespace {
@@ -167,6 +170,27 @@ std::vector<int> parse_layers(const char * s, int n_layer)
 
 }  // namespace
 
+// I7g: with TRUSS_MOE_AUDIT=3 the engine prints one SPLIT line per MoE call to stderr; the two solo runs of the
+// noise floor need their lines apart, so the bench points fd 2 at its own file per run and resets the engine's
+// per-run line budget (moe_serve.cu) at each swap.
+extern "C" void truss_moe_split_audit_reset();
+int stderr_to(const std::string & path)   // fd 2 -> path; returns the saved fd (-1 if the open failed)
+{
+    std::fflush(stderr);
+    const int save = ::dup(2);
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    ::dup2(fd, 2);
+    ::close(fd);
+    return save;
+}
+void stderr_back(int save)
+{
+    std::fflush(stderr);
+    ::dup2(save, 2);
+    ::close(save);
+}
+
 int main(int argc, char ** argv)
 {
     if (argc < 3) {
@@ -275,11 +299,14 @@ int main(int argc, char ** argv)
                                "diff,match\n");
         // I5: the noise-floor log, same columns, next to the gate log
         FILE * s2log = nullptr;
+        std::string s2dir;   // I7g: where the two solo runs' SPLIT stderr files go (the solo2 CSV's directory)
         if (solo2 && !gate_log.empty()) {
             std::string p2 = gate_log;
             const size_t at = p2.find("xslot-gate.csv");
             if (at != std::string::npos) p2.replace(at, 14, "xslot-solo2.csv");   // <dir>/xslot-solo2.csv
             else p2 += ".solo2.csv";
+            const size_t sl = p2.find_last_of('/');
+            s2dir = sl == std::string::npos ? "." : p2.substr(0, sl);
             s2log = std::fopen(p2.c_str(), "w");
             std::printf("xslot: solo2 (noise floor) ON, per-row per-step log %s (%s)\n", p2.c_str(),
                         s2log ? "open" : "CANNOT OPEN");
@@ -298,6 +325,12 @@ int main(int argc, char ** argv)
             const size_t step_vocab = (size_t) S * n_vocab;
             std::vector<float> solo_h(teacher ? (size_t) steps * step_vocab : 0);
             phase("reference-solo", S);
+            // I7g: solo run 1's SPLIT audit lines get their own file, so the two runs can be diffed
+            int save_a = -1;
+            if (solo2 && !s2dir.empty()) {
+                truss_moe_split_audit_reset();
+                save_a = stderr_to(s2dir + "/solo-a.stderr");
+            }
             for (int r = 0; r < S; ++r) {
                 f.reset(r);
                 f.prompt(r, p[r]->data(), (int) p[r]->size(), chunk, nullptr, nullptr);
@@ -322,6 +355,7 @@ int main(int argc, char ** argv)
                     ref[r].push_back(t);
                 }
             }
+            if (save_a >= 0) stderr_back(save_a);   // I7g: run 1's SPLIT lines end with the file
 
             // --- the batched arm: one pass per step, one row per slot; every row checked against its own reference
             const auto restart = [&](void) {
@@ -559,6 +593,11 @@ int main(int argc, char ** argv)
             //     solo_tok(t-1)) and the max diff prices the cascade, not the noise.
             if (solo2) {
                 phase("reference-solo2", S);
+                int save_b = -1;   // I7g: solo run 2's SPLIT lines get their own file
+                if (!s2dir.empty()) {
+                    truss_moe_split_audit_reset();
+                    save_b = stderr_to(s2dir + "/solo-b.stderr");
+                }
                 long n_bad = 0;
                 double n_max = 0, n_max_bad = 0;
                 std::vector<float> one((size_t) n_vocab);
@@ -595,6 +634,7 @@ int main(int argc, char ** argv)
                                          st.margin(), xt.i1, xt.margin(), md, mismatch ? 0 : 1);
                     }
                 }
+                if (save_b >= 0) stderr_back(save_b);   // I7g: run 2's SPLIT lines end with the file
                 if (s2log) std::fflush(s2log);
                 std::printf("xslot: S=%d arm=solo2 (noise floor, teacher-fed) rows=%d mismatches=%ld max_logit_diff=%"
                             ".6g max_logit_diff_of_mismatch=%.6g\n",
