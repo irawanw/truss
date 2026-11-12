@@ -68,6 +68,22 @@ Build: `cmake -S . -B build -G Ninja && cmake --build build`. A new file is one 
 - Host entry points check their limits and fail loudly. They never clamp.
 - A comment says why, not what. Each file starts with what it is and why it is shaped that way.
 
+## Bench budget (HARD RULE, user 2026-11-13)
+
+The old way was the "tk-bench window": golden 7/7, then every arm, a model reload per arm, then the
+teacher, solo, solo2 and xslot passes over 512 tokens. That took 30-60 min per round. Later projects copied
+it from these docs and spent 30-60 min every round again. It is retired. Older plans and handovers that
+describe it are superseded by this section.
+
+- **One window answers one question.** Run only the 1-3 arms that answer it. Do not add arms "while we're at it".
+- **One model load per window.** Pass every arm in one process (`--arms "a:ENV=..;b:ENV=.."`). Never reload per arm.
+- **Smallest run that reproduces.** Use the fewest tokens, lanes and passes that still show the effect (for
+  example 64 steps, not 512). Run the full teacher/solo/xslot suite only for the one final gate number.
+- **Run golden 7/7 only before a commit that touches shared code.** Do not run it at the start of every window.
+- **Target 6 min or less. Hard cap 10 min.** Write the expected minutes in the brief before launching. If a test
+  needs more than 10 min, ask the user first.
+- **Give the measured result in a few lines.** The verdict comes first, then the one number that decides the next step.
+
 ## Tests
 
 - Compare against an independent reference (llama-paw ggml ops), same device buffers.
