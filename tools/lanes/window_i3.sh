@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# I3 GPU window (docs/LANES-EXECUTOR.md Stage I3): does ONE decode pass carrying a row per sequence slot beat one
-# pass per slot? THE EXECUTOR ONLY WRITES THIS; the planner launches it:
-#     timeout 1800 bash tools/lanes/window_i3.sh
+# I3/I4 GPU window (docs/LANES-EXECUTOR.md Stages I3, I4). THE EXECUTOR ONLY WRITES THIS; the planner launches it:
+#     timeout 1800 bash tools/lanes/window_i3.sh              I4 (default): the TEACHER gate + the layer dump
+#     TEACHER=0 timeout 1800 bash tools/lanes/window_i3.sh    the I3 rerun (free gate only)
+#
+# I4 (the default here): the bench runs the NON-CASCADING gate - every step feeds BOTH arms the solo arm's token - and
+#   logs per row and step both argmax ids, the solo top1-top2 margin and the max |logit diff| ($LOGD/xslot-gate.csv).
+#   DUMP=all then replays BOTH arms to the gate's first mismatching step k (and k-1 as the control) and captures each
+#   row's residual after EVERY layer: the bench prints max |solo - batched| per layer (the first layer over 1e-2 names
+#   the block) and writes the raw rows to $LOGD/dump/. Raw data /tmp/lanes/i4, report docs/lanes/I4-results.md, so the
+#   I3 run in /tmp/lanes/i3 is never overwritten (the W2-fix lesson).
 #
 # IT BUILDS NOTHING AND ONLY RUNS THE BENCH. Build first, on CPU, while the server is live:
 #     cmake --build build-dsv41 --target tk-bench-xslot -j 8      (check `nproc` load; leave cores for the server)
@@ -46,7 +53,12 @@
 
 set -euo pipefail
 REPO=/home/green-gpu/trellis-kernel
-LOGD=${LOGD:-/tmp/lanes/i3}
+TEACHER=${TEACHER:-1}                    # I4: the non-cascading teacher gate + the layer dump (0 reruns the I3 gate)
+DUMP=${DUMP:-all}                        # TRUSS_XSLOT_DUMP: all | none | a comma list of GLOBAL layer indices
+if [ "$TEACHER" = 1 ]; then TAG=I4; LOWER=i4; else TAG=I3; LOWER=i3; fi
+LOGD=${LOGD:-/tmp/lanes/$LOWER}          # the I3 run lives in /tmp/lanes/i3; the I4 run gets its own directory
+RESULTS=${RESULTS:-$REPO/docs/lanes/$LOWER-results.md}
+export TEACHER DUMP LOGD RESULTS
 DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
 D=$HOME/ML_projects/flashnext
 MODEL=$D/20261003_x31/data/flashnext-x31-00001-of-00002.gguf
@@ -117,7 +129,7 @@ finish() {
     sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
     if [ "$RANG" = 0 ]; then
         RANG=1
-        ring "I3 BLOCKED rc=$rc see $LOGD (window aborted; server restored)"
+        ring "$TAG BLOCKED rc=$rc see $LOGD (window aborted; server restored)"
     fi
 }
 trap finish EXIT
@@ -128,21 +140,21 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 
 # ---- preflight ------------------------------------------------------------------------------------------
-nvidia-smi -L | grep -q "GPU 1" && nvidia-smi -L | grep -q "GPU 2" || { ring "I3 BLOCKED nvidia-smi cannot see GPUs 1,2"; exit 1; }
-test -x "$HOME/bin/job-capped" || { ring "I3 BLOCKED ~/bin/job-capped missing"; exit 1; }
-~/bin/job-capped 24G /bin/true || { ring "I3 BLOCKED job-capped canary rc=$? (75 = not enough RAM free; 137 = cap unit; 1/75 = no systemd user bus)"; exit 1; }
+nvidia-smi -L | grep -q "GPU 1" && nvidia-smi -L | grep -q "GPU 2" || { ring "$TAG BLOCKED nvidia-smi cannot see GPUs 1,2"; exit 1; }
+test -x "$HOME/bin/job-capped" || { ring "$TAG BLOCKED ~/bin/job-capped missing"; exit 1; }
+~/bin/job-capped 24G /bin/true || { ring "$TAG BLOCKED job-capped canary rc=$? (75 = not enough RAM free; 137 = cap unit; 1/75 = no systemd user bus)"; exit 1; }
 say "job-capped canary ok"
-test -f "$MODEL" || { ring "I3 BLOCKED model $MODEL missing"; exit 1; }
-test -f "$USAGE" || { ring "I3 BLOCKED usage file $USAGE missing"; exit 1; }
-test -x "$BENCH" || { ring "I3 NEED tk-bench-xslot is not built (run: cmake --build build-dsv41 --target tk-bench-xslot -j 8) - this window builds nothing"; exit 1; }
+test -f "$MODEL" || { ring "$TAG BLOCKED model $MODEL missing"; exit 1; }
+test -f "$USAGE" || { ring "$TAG BLOCKED usage file $USAGE missing"; exit 1; }
+test -x "$BENCH" || { ring "$TAG NEED tk-bench-xslot is not built (run: cmake --build build-dsv41 --target tk-bench-xslot -j 8) - this window builds nothing"; exit 1; }
 PROMPTS=""
 for i in 1 2 3 4 5 6 7 8; do
     f=$PIND/P1_lane_$i.i32
-    test -f "$f" || { ring "I3 BLOCKED prompt $f missing"; exit 1; }
+    test -f "$f" || { ring "$TAG BLOCKED prompt $f missing"; exit 1; }
     PROMPTS="$PROMPTS${PROMPTS:+,}@$f"
 done
-pm2 list | grep -q "truss-x31-2gpu" || { ring "I3 BLOCKED pm2 app truss-x31-2gpu not listed"; exit 1; }
-pgrep -f "tk-bench-xslot" >/dev/null 2>&1 && { ring "I3 BLOCKED a stale tk-bench-xslot is still running"; exit 1; }
+pm2 list | grep -q "truss-x31-2gpu" || { ring "$TAG BLOCKED pm2 app truss-x31-2gpu not listed"; exit 1; }
+pgrep -f "tk-bench-xslot" >/dev/null 2>&1 && { ring "$TAG BLOCKED a stale tk-bench-xslot is still running"; exit 1; }
 curl -s -m 3 http://127.0.0.1:8113/health | grep -q '"status": *"ok"' && say "live server healthy before the window" \
     || say "WARNING: :8113 not healthy before the window (proceeding; finish() still restores via pm2)"
 sudo -n nvidia-smi -i 1 -pl 250 | tail -1
@@ -165,17 +177,23 @@ elif [ "$CAP_GB" -lt 56 ]; then
     say "bench SKIP_RAM (cap ${CAP_GB}G < 56G)"
 else
     # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
+    # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
+    BARGS=("$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM")
+    [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
-        TRUSS_CPU_TRELLIS=1 TRUSS_CPU_DYNAMIC=1 TRUSS_PCIE_FRAC=0.2 TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
+        TRUSS_CPU_TRELLIS="${CPU_TRELLIS:-1}" TRUSS_CPU_DYNAMIC="${CPU_DYNAMIC:-1}" TRUSS_PCIE_FRAC=0.2 \
+        TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
         TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
         TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$LOGD/sect.csv" \
+        "TRUSS_XSLOT_DUMP=$DUMP" "TRUSS_XSLOT_DUMP_DIR=$LOGD/dump" \
         ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) - 90 ))" "$BENCH" \
-        "$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM" \
+        "${BARGS[@]}" \
         > "$LOGD/xslot.log" 2> "$LOGD/xslot.err" &
     BENCH_PID=$!
-    say "bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN sizes=$SIZES)"
+    say "bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN sizes=$SIZES \
+teacher=$TEACHER dump=$DUMP)"
     BENCH_RC=0
     wait "$BENCH_PID" || BENCH_RC=$?
     BENCH_PID=""
@@ -197,9 +215,9 @@ sudo -n nvidia-smi -i 1 -pl 275 >/dev/null 2>&1 || true
 sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
 
 # ---- OFFLINE (CPU only): parse the bench output + the per-stage CSV ranges ------------------------------
-python3 - "$REPO" "$LOGD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" <<'PY'
+python3 - "$REPO" "$LOGD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" "$TAG" "$RESULTS" "$TEACHER" <<'PY'
 import datetime, re, sys
-REPO, LOGD, ST, STEPS, NCTX, CHUNK, PLEN = sys.argv[1:8]
+REPO, LOGD, ST, STEPS, NCTX, CHUNK, PLEN, TAG, RESULTS, TEACHER = sys.argv[1:11]
 DOOR = ["route_publish", "wait_plan", "wait_copies", "window", "cpu_join", "helper_join", "tail"]
 LAYER = ["ple_attn_mix", "mixer", "hc_mix", "moe_total", "shared", "combine"]
 DEV = [("d0", "GPU 1 (stage 0, x16, layers 0-23)"), ("d1", "GPU 2 (stage 1, x8, rest + head)")]
@@ -240,6 +258,33 @@ for ln in txt.splitlines():
     m = re.match(r"xslot: phase (\S+) S=(\d+) csv_lines d0=(-?\d+) d1=(-?\d+)", ln)
     if m:
         marks.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+
+# ---- I4: the teacher gate + the layer dump
+teacher, tfm, dump, dump_hdr = {}, {}, {}, []
+for ln in txt.splitlines():
+    m = re.match(r"xslot: S=(\d+) teacher rows=(\d+) mismatches=(\d+) margin_lt_0\.05=(\d+) margin_gt_0\.5=(\d+) "
+                 r"host_argmax_agree=(\d+) max_solo_margin_of_mismatch=([\d.eE+-]+) max_logit_diff_all=([\d.eE+-]+) "
+                 r"max_logit_diff_of_mismatch=([\d.eE+-]+)", ln)
+    if m:
+        teacher[int(m.group(1))] = [int(g) for g in m.groups()[:6]] + [float(g) for g in m.groups()[6:]]
+    m = re.match(r"xslot: S=(\d+) teacher verdict (.*)$", ln)
+    if m:
+        teacher.setdefault(int(m.group(1)), [0] * 9).append(m.group(2))
+    m = re.match(r"xslot: S=(\d+) teacher first mismatch row=(\d+) step=(\d+) batched=(-?\d+) alone=(-?\d+) "
+                 r"solo_margin=([\d.]+) max_logit_diff=([\d.eE+-]+)", ln)
+    if m:
+        tfm[int(m.group(1))] = (m.group(2), m.group(3), m.group(4), m.group(5), float(m.group(6)), float(m.group(7)))
+    m = re.match(r"xslot: S=(\d+) dump steps (\d+)\.\.(\d+) \(first mismatch step=(\d+)\), (\d+) layers", ln)
+    if m:
+        dump_hdr.append(ln)
+    m = re.match(r"xslot: S=(\d+) dump step=(\d+) layer=(\d+) max_abs_diff=([\d.eE+-]+) worst_row=(\d+)", ln)
+    if m:
+        dump.setdefault((int(m.group(1)), int(m.group(2))), []).append(
+            (int(m.group(3)), float(m.group(4)), int(m.group(5))))
+    m = re.match(r"xslot: S=(\d+) dump step=(\d+) FIRST LAYER OVER 1e-2: layer=(\d+) row=(\d+) diff=([\d.eE+-]+)", ln)
+    if m:
+        dump.setdefault((int(m.group(1)), int(m.group(2))), []).append(
+            ("OVER", int(m.group(3)), int(m.group(4)), float(m.group(5))))
 
 # ---- per-stage, per-phase section means from the CSV line ranges the bench marked
 def parse(dev, lo, hi):
@@ -287,8 +332,10 @@ for k in range(1, len(marks)):
             sec[(dev, S, arm)] = (s, n)
 
 # ---- the report
-md = ["# I3 - cross-slot batched decode passes (measured)", "",
-      f"Run {datetime.datetime.now():%Y-%m-%d %H:%M}, bench status **{ST}**. Stage I3, docs/LANES-EXECUTOR.md.",
+md = [f"# {TAG} - cross-slot batched decode passes (measured)", "",
+      f"Run {datetime.datetime.now():%Y-%m-%d %H:%M}, bench status **{ST}**. Stage {TAG}, docs/LANES-EXECUTOR.md."
+      + (" The gate here is the TEACHER gate: every step feeds both arms the solo arm's token." if teacher == "1"
+         else ""),
       "One decode pass carries one row of each of S sequence slots (Pipeline::xrows, Options::xslot / TRUSS_XSLOT,",
       "default off, golden unchanged). Greedy argmax, no drafts, no MTP, 8 DIFFERENT real prompts (E2/W1 stage-1 ids,",
       f"{PLEN} ids each, {STEPS} steps, n_ctx {NCTX}, chunk {CHUNK}, served split 24 on GPU 2, TRUSS_SLOTS=8).",
@@ -320,6 +367,40 @@ for S in sorted(gate):
     md.append(f"| {S} | {g[0]} | {g[1]} | {g[2]} |")
     if len(g) > 3:
         md.append(f"| | | | first mismatch row={g[3]} step={g[4]} batched={g[5]} alone={g[6]} |")
+if teacher:
+    md += ["", "## I4 teacher gate - BOTH arms fed the solo arm's token every step, so a mismatch cannot cascade", "",
+           "| S | rows | mismatches | solo margin < 0.05 | solo margin > 0.5 (BUG) | host argmax agrees | max solo "
+           "margin of a mismatch | max logit diff, all rows | max logit diff, mismatches | verdict |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
+    for S in sorted(teacher):
+        t = teacher[S]                      # t[0] is the S the line repeated, so the values start at t[1]
+        v = t[9] if len(t) > 9 else "-"
+        md.append(f"| {S} | {t[1]} | {t[2]} | {t[3]} | {t[4]} | {t[5]} | {t[6]:.4f} | {t[7]:.3g} | {t[8]:.3g} | {v} |")
+    md += ["", "Per row and step (both argmax ids, the solo top1-top2 margin and the max |logit diff|): "
+           "`xslot-gate.csv` next to sect.csv in the raw directory.", ""]
+    for S in sorted(tfm):
+        f6 = tfm[S]
+        md.append(f"- S={S}: first mismatch row={f6[0]} step={f6[1]} batched={f6[2]} alone={f6[3]} "
+                  f"solo margin={f6[4]:.4f}, max |logit diff|={f6[5]:.3g}.")
+    md.append("")
+if dump:
+    md += ["## I4 layer bisect - max |solo - batched| of each row's residual after each layer", ""]
+    if dump_hdr:
+        md += [dump_hdr[0], ""]
+    for (S, step) in sorted(dump):
+        rows = dump[(S, step)]
+        over = [r for r in rows if r[0] == "OVER"]
+        md += [f"S={S}, step {step} (the teacher-fed replay; the step before the first mismatch is the control):", ""]
+        if over:
+            o = over[0]
+            md.append(f"**first layer over 1e-2: layer {o[1]}, row {o[2]}, max |diff| {o[3]:.3g}**.")
+        else:
+            md.append("no layer reaches 1e-2 - the residual stays within the fp16-activation floor, so the token flip "
+                      "is reduction order, not a block reading the wrong row.")
+        md += ["", "| layer | max abs diff | worst row |", "|---|---|---|"]
+        for r in [x for x in rows if x[0] != "OVER"]:
+            md.append(f"| {r[0]} | {r[1]:.3g} | {r[2]} |")
+        md.append("")
 md += ["", "## Section split the bench printed (ms per pass, summed over both stages)", "",
        "| S | arm | " + " | ".join(["ple_attn_mix", "mixer", "hc_mix", "moe_total", "shared", "combine",
                                     "router", "wait_plan", "wait_copies", "expert"]) + " |",
@@ -350,7 +431,7 @@ md += ["", "## How to read the mixer section", "",
        "as a pessimistic bound on the mixer, not as the batched mixer's cost. Batching those kernels per row (grid.z=T",
        "with a per-row state offset, plus coalesced per-slot state allocs) is the follow-up this measurement prices.",
        ""]
-open(f"{REPO}/docs/lanes/I3-results.md", "w").write("\n".join(md) + "\n")
+open(RESULTS, "w").write("\n".join(md) + "\n")
 
 # ---- TRACKER row (next free number) + docs/lanes/LOG.md line - append only
 txt = open(f"{REPO}/TRACKER.md", errors="replace").read()
@@ -364,23 +445,27 @@ sp = f"{A['mean'] / X['mean']:.2f}x" if X and A else "-"
 gsum = ", ".join(f"S{S}:{gate[S][2]}({gate[S][1]})" for S in sorted(gate)) or "none"
 agg = f"{X['agg']:.1f} vs {A['agg']:.1f} tok/s" if X and A else "n/a"
 per = f"{X['per']:.1f} vs {A['per']:.1f} tok/s" if X and A else "n/a"
-row = (f"| {n} | 11-12 | Lanes I3: one decode pass carrying a row per sequence slot (measured) | "
-       f"TRUSS_XSLOT (Options::xslot, default off, golden unchanged) + Pipeline::xrows + per-row slot/pos in "
-       f"attn_dsa/gdn/ple; {ST} at n_ctx {NCTX} split24 S=1,2,4,8 real prompts x{STEPS} steps; "
+tsum = ", ".join(f"S{S}:{teacher[S][2]}bad/{teacher[S][3]}lt.05/{teacher[S][4]}gt.5" for S in sorted(teacher)) or "none"
+over = [f"S{S}step{st}:layer{r[1]}" for (S, st), rows in sorted(dump.items()) for r in rows if r[0] == "OVER"]
+tline = f"; teacher {tsum}" + (f"; first layer over 1e-2 {', '.join(over)}" if over
+                              else "; NO layer over 1e-2" if dump else "")
+row = (f"| {n} | 11-12 | Lanes {TAG}: one decode pass carrying a row per sequence slot (teacher gate + layer bisect) | "
+       f"{ST} at n_ctx {NCTX} split24 S=1,2,4,8 real prompts x{STEPS} steps, TEACHER gate (both arms fed the solo "
+       f"token) + TRUSS_XSLOT_DUMP layer dump; "
        f"S=1 solo {fmt(one['mean']) if one else '-'} ms/pass; S={best} xrows {fmt(X['mean']) if X else '-'} "
-       f"vs solo {fmt(A['mean']) if A else '-'} ms = {sp}, agg {agg}; gate {gsum}; "
-       f"table docs/lanes/I3-results.md; raw {LOGD} |")
+       f"vs solo {fmt(A['mean']) if A else '-'} ms = {sp}, agg {agg}; free gate {gsum}{tline}; "
+       f"table {RESULTS.replace(REPO + '/', '')}; raw {LOGD} |")
 open(f"{REPO}/TRACKER.md", "a").write(row + "\n")
 now = datetime.datetime.now().strftime("%H:%M")
 open(f"{REPO}/docs/lanes/LOG.md", "a").write(
-    f"- {now} I3 window run (planner launched): bench={ST}; one cross-slot pass vs S solo passes at S=1,2,4,8, "
-    f"S={best} speedup {sp} (agg {agg}, per slot {per}); gate {gsum}; "
-    f"sections per stage in docs/lanes/I3-results.md; raw {LOGD}.\n")
+    f"- {now} {TAG} window run (planner launched): bench={ST}; one cross-slot pass vs S solo passes at S=1,2,4,8, "
+    f"S={best} speedup {sp} (agg {agg}, per slot {per}); free gate {gsum}{tline}; "
+    f"sections per stage in {RESULTS.replace(REPO + '/', '')}; raw {LOGD}.\n")
 with open(f"{LOGD}/done_line.txt", "w") as f:
-    f.write(f"I3 DONE bench={ST} S1={fmt(one['mean']) if one else '-'}ms S{best}x={fmt(X['mean']) if X else '-'} "
-            f"vs solo={fmt(A['mean']) if A else '-'} speedup={sp} agg={agg} gate={gsum}; "
-            f"table docs/lanes/I3-results.md\n")
-print("I3-results.md + TRACKER row", n, "written")
+    f.write(f"{TAG} DONE bench={ST} S1={fmt(one['mean']) if one else '-'}ms S{best}x={fmt(X['mean']) if X else '-'} "
+            f"vs solo={fmt(A['mean']) if A else '-'} speedup={sp} agg={agg} gate={gsum}{tline}; "
+            f"table {RESULTS.replace(REPO + '/', '')}\n")
+print(f"{RESULTS} + TRACKER row {n} written")
 PY
 
 DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "I3 DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")

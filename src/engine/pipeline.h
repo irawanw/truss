@@ -35,7 +35,10 @@ public:
     // row_slot[t] at that slot's current position; every row's position advances by one and, with logits, all T rows'
     // logits [T][n_vocab] come back. Decode-size (T <= fetch_rows()), slots must be distinct, and no verify window,
     // drafter or lookahead is involved. Measured by tk-bench-xslot; nothing else calls it.
-    void xrows(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr);
+    // I4: hook = run()'s LayerHook (the residual after every layer, device rows, called per stage thread) - only the
+    // bench's layer bisect uses it; every timed pass passes nullptr.
+    void xrows(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr,
+               const LayerHook & hook = nullptr);
     void verify(const int32_t * tokens, int T);     // a tentative window (accept() commits its first n rows)
     void accept(int n);
     int draft(int32_t next, int n, int32_t * out);

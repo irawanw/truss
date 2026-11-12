@@ -72,7 +72,10 @@ public:
     // I3 (Options::xslot): a cross-slot batched pass - T rows, row t is one step of sequence slot row_slot[t] at
     // position row_pos[t]. Decode-size (fetch) only: no verify window, no lookahead, no drafter, no 3-D positions.
     // The last pass's row count is what head() may read (as with run_chunk).
-    void run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T);
+    // I4: hook is run_chunk's LayerHook (residual after every layer, device rows, g.sync() before it) - only the
+    // xslot bench uses it, to dump a row's hidden state after a layer and bisect a cross-slot pass by layer.
+    void run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T,
+                  const LayerHook & hook = nullptr);
     void head(int first, int n, float * logits);
     void accept(int n);
     void checkpoint(int pos);

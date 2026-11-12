@@ -104,7 +104,9 @@ void Stage::run_chunk(const int32_t * tokens, int pos0, int T, const LayerHook &
 // MoE ring mode and the hand-off are exactly run_chunk's decode path; what differs is that the chunk names a slot and
 // a position per row (Chunk.row_slot / row_pos, model.h) instead of one for the chunk, each row's token commits to
 // its own slot, and no verify window / drafter / 3-D position exists on this path.
-void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T)
+// I4: `hook` is run_chunk's LayerHook (residual after each layer, device rows, with a g.sync() before it) - only the
+// xslot bench passes one, to dump a row's hidden state after a layer and bisect a cross-slot pass by layer.
+void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T, const LayerHook & hook)
 {
     require(o_.xslot, "run_rows() needs Options::xslot (TRUSS_XSLOT=1)");
     require(T > 0 && T <= max_chunk_, "cross-slot pass of " + std::to_string(T) + " rows (max " +
@@ -141,7 +143,7 @@ void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * r
         TRUSS_CUDA(cudaEventRecord(in_taken_, g_.s));
         taken.fetch_add(1, std::memory_order_release);
     }
-    model_->layers(*this, c, cur_.res, nullptr);
+    model_->layers(*this, c, cur_.res, hook);
     if (!last_) {
         if (next) {
             spin_until("run_rows: the next stage taking the hand-off", *next,

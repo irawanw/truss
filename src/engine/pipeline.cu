@@ -122,7 +122,7 @@ void Pipeline::head(int first, int n, float * logits)
     m_->head(first, n, logits);
 }
 
-void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float * logits)
+void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float * logits, const LayerHook & hook)
 {
     require(m_->opts().xslot, "xrows() needs Options::xslot (TRUSS_XSLOT=1)");
     require(T > 0 && T <= FETCH_ROWS, "xrows(): a cross-slot pass is decode-size (T <= " +
@@ -141,7 +141,7 @@ void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float 
         Held<Stage> h(m, ticket);
         m.select(row_slot[0]);   // the pass belongs to no single slot; the stage's selection only carries head()/state
         m.settle();
-        m.run_rows(tokens, row_slot, pos.data(), T);
+        m.run_rows(tokens, row_slot, pos.data(), T, hook);   // hook: I4's per-layer dump, nullptr on every timed pass
         ticket = m.handed.load();
     });
     for (int t = 0; t < T; ++t) seq_pos_[row_slot[t]] += 1;

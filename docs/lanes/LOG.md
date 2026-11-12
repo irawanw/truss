@@ -111,3 +111,31 @@
   Window writes I1-results.md + TRACKER + LOG at run end (measured only). bash -n ok; analyzer smoke-tested
   on synthetic arms; load driver live-tested vs fake threaded server. dmon -s ut has no rx col (flagged).
   Launch: timeout 1800 bash tools/lanes/window_i1.sh.
+- 21:35 I1 window run (planner launched): a0, a3 measured (C1 a0=121.4 a3=117.8 / C8 agg a0=147.9 a3=141.3 tok/s); a5 (--n-ctx 262144) failed to load, not retried (brief); a0-a4 kept; table docs/lanes/I1-results.md.
+- 22:20 I1 window run (planner launched): a1, a2, a4, a5 measured (C1 a1=89.5 a2=110.9 a4=91.0 a5=91.1 / C8 agg a1=132.2 a2=124.9 a4=144.0 a5=149.6 tok/s); rows a0,a3 kept from /tmp/lanes/i1; table docs/lanes/I1-results.md.
+- 22:3x I2 (script only; window NOT run; pm2 truss-x31-2gpu untouched - online, :8113 health ok):
+  `tools/lanes/window_i2.sh` - engine section profile at C=8. One server, a5 settings (262144/8 slots/
+  split 24/pcie 0.2) + TRUSS_PROFILE_SECTIONS=1 TRUSS_SECT_CSV=$LOGD/sect.csv (profile.cc -> sect.csv.d0/.d1,
+  dev0=GPU 1, dev1=GPU 2). Load: C=1 x3 (1500 tok, temp 0, three different prompts) then the I1 C=8 mix
+  (2048 tok); wc -l marks of both CSVs at every phase start/end. Arm l524: 524288 load-only (hot GiB +
+  sequence slots; FAIL_LOAD only if the server exits). I1b frame (wait_ram + per-arm cap + restore trap,
+  24G canary, 1800 s self timeout). Offline after restore: ms/pass summed over layers for sections 7..12
+  and 0..6 per GPU per phase, mean host t[] + ncpu, passes/s, C=1 mean/min/max, C=8 per-slot + agg ->
+  docs/lanes/I2-results.md (measured only). Doorbell now via docs/lanes/doorbell.txt (brief line 194).
+  bash -n ok; analyzer smoke-tested on synthetic data (exact phase ranges); load driver live-tested.
+  Launch: timeout 1800 bash tools/lanes/window_i2.sh.
+- 22:33 I2 window run (planner launched): main=OK l524=OK; C=1 x3 tok/s 86.9 / 85.5 / 88.5, C=8 agg 145.4 tok/s (per-slot 18.5/20.2/23.3); section split per phase/GPU in docs/lanes/I2-results.md; raw /tmp/lanes/i2.
+- 23:2x I3 (engine change + bench + window; window NOT run; pm2 truss-x31-2gpu untouched - online, :8113 health ok):
+  cross-slot batched pass behind `TRUSS_XSLOT` (Options::xslot, default off). `Pipeline::xrows` + `Stage::run_rows`
+  (one pass, row t = one step of slot row_slot[t] at that slot's position; per-row commit; T<=32, distinct slots,
+  no verify window / drafter / pos3 - require()d). Chunk.row_slot/row_pos + engine::RowMap; attn_dsa / gdn / ple
+  batch the stateless half and call the existing kernels per row (T=1) against that row's slot + position, so the
+  correctness gate is exact and the mixer section reads as a pessimistic bound. `tk-bench-xslot` (target built OK;
+  libtruss.so NOT relinked - truss_engine is static, so the served .so is unchanged) measures S=1,2,4,8 with 8
+  different real prompts (lanes-e2/w1/in/P1_lane_*.i32, 1024 ids), gate = row r vs slot r alone x64 steps, ms/pass +
+  aggregate AND per-slot tok/s + section split per stage. `tools/lanes/window_i3.sh` (I2 frame: pm2 stop/start pair,
+  restore trap, wait_ram, job-capped cap, 24G canary, 1800 s self timeout) BUILDS NOTHING and only runs the bench;
+  bash -n ok, analyzer py_compile ok. Doorbell via docs/lanes/doorbell.txt. Launch: cmake --build build-dsv41
+  --target tk-bench-xslot -j 8 (CPU, done 23:19) then timeout 1800 bash tools/lanes/window_i3.sh.
+- 23:27 I3 window run (planner launched): bench=OK; one cross-slot pass vs S solo passes at S=1,2,4,8, S=8 speedup 2.85x (agg 132.6 vs 46.5 tok/s, per slot 16.6 vs 46.5 tok/s); gate S1:OK(0), S2:FIRST(1), S4:FIRST(1), S8:FIRST(29); sections per stage in docs/lanes/I3-results.md; raw /tmp/lanes/i3.
+- 00:33 I4 executor: teacher gate + layer bisect in place, no numbers (no window run). `tk-bench-xslot --teacher` feeds both arms the solo token every step and logs per row/step both argmax ids, the solo top1-top2 margin and the max |logit diff| (mismatches, margin<0.05, margin>0.5 = BUG, host-argmax-agree, verdict EXACT/REDUCTION ORDER/MIXED/BUG); `TRUSS_XSLOT_DUMP=all|none|<layers>` replays both arms to the gate's first mismatch step k and k-1 and captures each row's residual after every layer through the new `LayerHook` on `Pipeline::xrows` -> `Stage::run_rows` -> `Model::layers` (engine-only, default nullptr, TRUSS_XSLOT still off, golden unchanged, libtruss.so not relinked) - the first layer over 1e-2 names the block. `tools/lanes/window_i3.sh` defaults to I4 (TEACHER=1 DUMP=all, raw /tmp/lanes/i4, report docs/lanes/I4-results.md so the I3 run survives) and gained CPU_TRELLIS/CPU_DYNAMIC for the tier A/B. Static findings from two read-only audits in docs/lanes/I4-results.md: the per-row slot/pos/state loops and the T<=8 dense/MoE math are ruled out with file:line evidence; the leading suspect is the whole-window CPU-tier/GPU expert split (moe_serve.cu:63-95, best_m = pcie_frac*ne over the T*K window; CPU vs GPU not bit-equal by design) - A/B with CPU_TRELLIS=0; off-path real bugs noted (row-0-only settle/open-guard, PLE single read-ahead ticket, route tail skip). Step 3 (batch the GDN/attention decode across rows) stays blocked until the gate reads EXACT or all-margin<0.05. Built OK 00:14; window NOT run.
