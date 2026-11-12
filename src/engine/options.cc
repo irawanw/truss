@@ -58,6 +58,8 @@ void apply_env(Options & o)
     if (const char * e = std::getenv("TRUSS_XSLOT"); e && std::atoi(e)) o.xslot = true;
     // I5: one batched launch per stateful mixer kernel inside a cross-slot pass; =0 reruns the I3 per-row calls (A/B)
     if (const char * e = std::getenv("TRUSS_XSLOT_MIXER"); e) o.xslot_mixer = std::atoi(e) != 0;
+    // I10: permit the two-group ping-pong (xrows(..., pp2): head inside the last stage's hold). Default off.
+    if (const char * e = std::getenv("TRUSS_XSLOT_PP2"); e) o.xslot_pp2 = std::atoi(e) != 0;
     if (const char * e = std::getenv("TRUSS_PLE_DIRECT"); e && !std::atoi(e)) o.direct_tables = false;   // A/B
     if (const char * e = std::getenv("TRUSS_RING_GB")) o.ring_bytes_override = (size_t) (std::atof(e) * (1ull << 30));
     // a fixed VRAM budget for the routed experts instead of "all free memory": a test beside another GPU job (#118)

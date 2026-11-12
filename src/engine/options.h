@@ -42,6 +42,11 @@ struct Options {
     // state on the device, instead of one call per row. Only read when xslot is on; TRUSS_XSLOT_MIXER=0 keeps the I3
     // per-row path for the A/B.
     bool xslot_mixer = true;
+    // I10 (docs/lanes/BRIEF-I10.md, TRUSS_XSLOT_PP2=1): two cross-slot groups ping-pong across the two stages from two
+    // threads. It permits Pipeline::xrows(..., pp2 = true), which keeps head() inside the last stage's hold: with two
+    // drivers the residual (small_.res) is the one buffer the next group's last-stage pass would rewrite before the
+    // first group's head ran. Only read when xslot is on; default off, so every existing path (and golden) is intact.
+    bool xslot_pp2 = false;
     // called once the weights are on the device: the owner drops the model file's pages (TRACKER #72)
     std::function<void()> after_upload;
 };

@@ -37,8 +37,15 @@ public:
     // drafter or lookahead is involved. Measured by tk-bench-xslot; nothing else calls it.
     // I4: hook = run()'s LayerHook (the residual after every layer, device rows, called per stage thread) - only the
     // bench's layer bisect uses it; every timed pass passes nullptr.
+    // I10 (Options::xslot_pp2, TRUSS_XSLOT_PP2=1): pp2 says this pass is ONE OF TWO groups ping-ponging across the two
+    // stages, driven from two threads (tk-bench-xslot --pp2). The stage lock, the hand-off ticket and the out_host_
+    // handshake already carry two threads (that is how prompt() runs its front thread); the one thing they do not
+    // cover is head(): its default call takes the last stage again AFTER the pass, and by then the other group's
+    // last-stage pass may be enqueued and have rewritten small_.res, the rows head reads. With pp2 the head is
+    // enqueued inside the same hold, right after the pass. The caller must also keep the last stage's device current
+    // on its thread (each_stage guards only the front stages). Default false: the single-thread path is byte-identical.
     void xrows(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr,
-               const LayerHook & hook = nullptr);
+               const LayerHook & hook = nullptr, bool pp2 = false);
     // I8 (tk-bench-xslot --drafts): a CROSS-SLOT verify pass - T <= fetch_rows() rows, grouped by slot in ascending
     // slot order (1 + drafts rows per slot at that slot's position, consecutive), each group a tentative verify
     // window (the stateful blocks snapshot each involved slot). With logits, all T rows come back [T][n_vocab].
@@ -81,6 +88,9 @@ public:
 
     // ---- diagnostics (sums over the stages)
     cudaStream_t stream() const { return m_->stream(); }
+    // I10: the device the LAST stage runs on - a thread that drives the stages (xrows pp2) must have it current, since
+    // each_stage guards only the front stages.
+    int last_device() const { return m_->device(); }
     int hot_experts() const;
     size_t cold_bytes() const;
     void wait_pinned();

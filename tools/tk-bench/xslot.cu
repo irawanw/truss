@@ -27,7 +27,7 @@
 // inside a timed phase.
 //
 // usage: tk-bench-xslot <model.gguf> <prompts> [steps=64] [n_ctx=196608] [chunk=8192] [usage|-] [sizes=1,2,4,8]
-//                       [plen=1024] [warm=8] [--teacher] [--gate-log=<path>]
+//                       [plen=1024] [warm=8] [--teacher] [--solo2] [--pp2] [--gate-log=<path>]
 // I8 flags:
 //   --mtp=<path>   the MTP drafter's gguf (enables drafts; needs --drafts with a nonzero entry).
 //   --drafts=<list>  per size (same length as sizes): drafts per slot per pass. A config with d > 0 runs ONE pass
@@ -41,6 +41,14 @@
 //   --teacher  the non-cascading gate above (implies the free gate is replaced by it).
 //   --gate-log=<path>  where the per-row per-step CSV goes (default: <dir of TRUSS_SECT_CSV>/xslot-gate.csv, else
 //              ./xslot-gate.csv, and it is only written with --teacher).
+// I10 flag (docs/lanes/BRIEF-I10.md):
+//   --pp2      an EXTRA arm next to arm=xrows: the S slots split into TWO groups of S/2 rows, each driven by its own
+//              thread, so stage 0 of group B runs while stage 1 of group A runs (A0 | (B0 || A1) | (A0' || B1) ...).
+//              Every group feeds ITS OWN next token (free-running) and its rows come back from one 4-row pass; the
+//              step's wall time (both groups) is arm=pp2 pass_ms, so it compares with arm=xrows pass_ms directly.
+//              Needs a layer split and an even S. With --teacher it also runs the same non-cascading gate on pp2
+//              (rows vs solo, fed the solo tokens), logged to xslot-pp2-gate.csv. Engine side: Pipeline::xrows's last
+//              arg pp2 keeps head() inside the last stage's hold (Options::xslot_pp2 / TRUSS_XSLOT_PP2=1).
 #include "core/cuda_check.h"
 #include "engine/model.h"
 #include "engine/options.h"
@@ -59,6 +67,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include <atomic>     // I10: the pp2 arm - two group threads, the step-pair counter
+#include <exception>
+#include <mutex>
+#include <thread>
 
 #include <fcntl.h>    // I7g: stderr_to() - the per-run SPLIT audit files
 #include <unistd.h>
@@ -203,18 +216,20 @@ int main(int argc, char ** argv)
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <model.gguf> <prompts> [steps] [n_ctx] [chunk] [usage|-] [sizes] [plen] [warm] "
-                     "[--teacher] [--gate-log=<path>]\n",
+                     "[--teacher] [--solo2] [--pp2] [--gate-log=<path>]\n",
                      argv[0]);
         return 2;
     }
     // ---- flags (anywhere in the line); everything else is positional, in the order above
     bool teacher = false, solo2 = false;   // solo2 (I5): the noise floor - the solo arm twice, compared with itself
+    bool pp2 = false;                      // I10: two groups of S/2 rows ping-pong across the two stages, 2 threads
     std::string gate_log_opt, mtp_path;    // I8: --mtp=<path> + --drafts=<list> (one entry per size)
     std::vector<int> drafts;
     std::vector<const char *> pos;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--teacher")) teacher = true;
         else if (!strcmp(argv[i], "--solo2")) solo2 = teacher = true;   // needs run 1's logits, so it implies teacher
+        else if (!strcmp(argv[i], "--pp2")) pp2 = true;   // I10
         else if (!strncmp(argv[i], "--gate-log=", 11)) gate_log_opt = argv[i] + 11;
         else if (!strcmp(argv[i], "--gate-log")) { /* the path is the next arg */ }
         else if (!strncmp(argv[i], "--mtp=", 6)) mtp_path = argv[i] + 6;
@@ -254,6 +269,10 @@ int main(int argc, char ** argv)
         engine::Options o;
         engine::apply_env(o);   // the served env: TRUSS_LAYER_SPLIT(+_DEVICE), TRUSS_ACT, TRUSS_PCIE_FRAC, ...
         o.xslot = true;         // this bench exists to measure the cross-slot pass; everything else keeps the default
+        if (pp2) {   // I10: permits Pipeline::xrows(..., pp2) - the head stays inside the last stage's hold
+            engine::require(maxd == 0, "--pp2 runs the plain cross-slot rows (no drafts)");
+            o.xslot_pp2 = true;
+        }
         if (maxd > 0) {
             o.spec_rows = 1 + maxd;   // the verify windows' raw-row buffers (1 token + d drafts per slot)
             o.xslot_mixer = false;    // a tentative cross-slot pass runs the per-row state path (I3)
@@ -695,6 +714,197 @@ int main(int argc, char ** argv)
                     else
                         std::printf("xslot: S=%d dump step=%d NO LAYER OVER 1e-2 (max stays under the fp16-act floor)\n",
                                     S, step);
+                }
+            }
+
+            // ============ I10: the pp2 arm - TWO groups of S/2 rows ping-pong across the two stages ================
+            // Group A = slots [0,S/2), group B = slots [S/2,S), each driven by its OWN thread:
+            //     A0 | (B0 || A1) | (A0' || B1) ...   (A0 = A's stage-0 pass, A1 = its stage-1 pass; | = in time)
+            // Stage 0 of B runs while stage 1 of A runs; each group feeds its own next token (free-running), so the
+            // 8 tokens of a step come back after ~2 * max(stage0, stage1) instead of one full serial pass.
+            // pass_ms here is the wall time of one STEP (all S tokens, both groups), same unit as arm=xrows.
+            double pp2_mean = 0;   // for the speed-up line against arm=xrows
+            if (pp2) {
+                engine::require(S % 2 == 0 && S >= 2, "--pp2 needs an even S >= 2 (two groups of S/2 rows)");
+                engine::require(f.split(), "--pp2 needs a layer split: two stages to ping-pong across");
+                const int G = S / 2;
+                const int dev1 = f.last_device();   // the threads must have the LAST stage's device current
+                float * plg[2] = { nullptr, nullptr };
+                int * pnd[2] = { nullptr, nullptr }, * pnh[2] = { nullptr, nullptr };
+                cudaStream_t pst[2] = { nullptr, nullptr };
+                cudaEvent_t pev[2] = { nullptr, nullptr };
+                for (int k = 0; k < 2; ++k) {   // per group: its own logits, its own tokens, its own wait path
+                    TRUSS_CUDA(cudaMalloc(&plg[k], sizeof(float) * (size_t) G * n_vocab));
+                    TRUSS_CUDA(cudaMalloc(&pnd[k], sizeof(int) * (size_t) G));
+                    TRUSS_CUDA(cudaMallocHost(&pnh[k], sizeof(int) * (size_t) G));
+                    TRUSS_CUDA(cudaStreamCreateWithFlags(&pst[k], cudaStreamNonBlocking));
+                    TRUSS_CUDA(cudaEventCreateWithFlags(&pev[k], cudaEventDisableTiming));
+                }
+                std::vector<int32_t> pcur[2], ptok[2];
+                std::vector<int> prslot[2];
+                for (int k = 0; k < 2; ++k) {
+                    prslot[k].resize((size_t) G);
+                    for (int r = 0; r < G; ++r) prslot[k][r] = k * G + r;
+                    pcur[k].assign((size_t) G, 0), ptok[k].assign((size_t) G, 0);
+                }
+                const auto pp_carry = [&](void) {   // the group cursors take the cursors restart() just re-prompted
+                    for (int k = 0; k < 2; ++k)
+                        for (int r = 0; r < G; ++r) pcur[k][r] = cur[(size_t) k * G + r];
+                };
+                // one STEP = both groups' passes, so the pair closes on the second group-pass to finish
+                std::atomic<long> npass{ 0 };
+                std::vector<double> pms;
+                std::mutex pmx;
+                auto t_pair = std::chrono::steady_clock::now();
+                const auto close_pass = [&] {
+                    if (++npass % 2) return;   // only the second of the pair times the step
+                    const auto now = std::chrono::steady_clock::now();
+                    std::lock_guard<std::mutex> g(pmx);
+                    pms.push_back(std::chrono::duration<double, std::milli>(now - t_pair).count());
+                    t_pair = now;
+                };
+                // the gate's counters (all under pmx)
+                long pb_bad = 0, pg_bad = 0, pg_small = 0, pg_big = 0, pg_tie = 0;
+                int pb_row = -1, pb_step = -1, pb_got = -1, pb_want = -1;
+                int pg_row = -1, pg_step = -1, pg_got = -1, pg_want = -1;
+                double pg_margin = 0, pg_diff = 0, pg_max_margin = 0, pg_max_diff = 0, pg_max_diff_bad = 0;
+                FILE * plog = nullptr;   // the pp2 teacher gate's CSV, opened just below
+                std::exception_ptr perr[2];
+                // mode 0 = free-running (a group feeds its own token); mode 1 = the teacher feeds ref[row][i-1] and
+                // this group's logits come back for the comparison with the solo reference. check = count mismatches.
+                const auto worker = [&](int k, int n_steps, int mode, bool check) {
+                    try {
+                        TRUSS_CUDA(cudaSetDevice(dev1));   // the last stage runs with the CALLER's device
+                        std::vector<float> hg(mode ? (size_t) G * n_vocab : 0);   // mode 1: this group's logits, host
+                        for (int i = 0; i < n_steps; ++i) {
+                            for (int r = 0; r < G; ++r)
+                                ptok[k][r] = mode && i > 0 ? ref[(size_t) k * G + r][(size_t) i - 1] : pcur[k][r];
+                            f.xrows(ptok[k].data(), prslot[k].data(), G, plg[k], nullptr, true);
+                            if (mode)
+                                TRUSS_CUDA(cudaMemcpyAsync(hg.data(), plg[k], sizeof(float) * hg.size(),
+                                                           cudaMemcpyDeviceToHost, f.stream()));
+                            // the last stage's stream carries BOTH groups: the event snapshots up to OUR pass, and
+                            // the argmax + D2H run on this group's own stream so the two threads do not queue on
+                            // each other's cudaStreamSynchronize.
+                            TRUSS_CUDA(cudaEventRecord(pev[k], f.stream()));
+                            TRUSS_CUDA(cudaStreamWaitEvent(pst[k], pev[k], 0));
+                            for (int r = 0; r < G; ++r)
+                                sampling::argmax(plg[k] + (size_t) r * n_vocab, n_vocab, pnd[k] + r, pst[k]);
+                            TRUSS_CUDA(cudaMemcpyAsync(pnh[k], pnd[k], sizeof(int) * (size_t) G,
+                                                       cudaMemcpyDeviceToHost, pst[k]));
+                            TRUSS_CUDA(cudaStreamSynchronize(pst[k]));
+                            for (int r = 0; r < G; ++r) pcur[k][r] = pnh[k][r];
+                            if (mode) {   // the teacher gate: row vs the solo run's row of the same step
+                                for (int r = 0; r < G; ++r) {
+                                    const int row = k * G + r;
+                                    const float * sl = &solo_h[(size_t) i * step_vocab + (size_t) row * n_vocab];
+                                    const float * xl = hg.data() + (size_t) r * n_vocab;
+                                    const Top2 st = top2(sl, n_vocab), xt = top2(xl, n_vocab);
+                                    double md = 0;
+                                    for (int v = 0; v < n_vocab; ++v)
+                                        md = std::max<double>(md, std::fabs(sl[v] - xl[v]));
+                                    const int want = ref[(size_t) row][i], got = pnh[k][r];
+                                    const bool miss = got != want;
+                                    std::lock_guard<std::mutex> g(pmx);
+                                    pg_max_diff = std::max(pg_max_diff, md);
+                                    if (plog)
+                                        std::fprintf(plog, "%d,%d,%d,%d,%d,%d,%.6g,%d,%.6g,%.6g,%d\n", S, row, i, want,
+                                                     got, st.i1, st.margin(), xt.i1, xt.margin(), md, miss ? 0 : 1);
+                                    if (!miss) continue;
+                                    ++pg_bad, pg_small += st.margin() < 0.05f, pg_big += st.margin() > 0.5f;
+                                    pg_tie += xt.i1 == st.i1;
+                                    pg_max_margin = std::max(pg_max_margin, (double) st.margin());
+                                    pg_max_diff_bad = std::max(pg_max_diff_bad, md);
+                                    if (pg_row < 0)
+                                        pg_row = row, pg_step = i, pg_got = got, pg_want = want,
+                                        pg_margin = st.margin(), pg_diff = md;
+                                }
+                            } else if (check) {   // free-running gate: every row against its own solo token
+                                for (int r = 0; r < G; ++r) {
+                                    const int row = k * G + r;
+                                    const bool miss = pnh[k][r] != ref[(size_t) row][i];
+                                    std::lock_guard<std::mutex> g(pmx);
+                                    pb_bad += miss;
+                                    if (miss && pb_row < 0)
+                                        pb_row = row, pb_step = i, pb_got = pnh[k][r], pb_want = ref[(size_t) row][i];
+                                }
+                            }
+                            close_pass();
+                        }
+                    } catch (...) { perr[k] = std::current_exception(); }
+                };
+                const auto both = [&](int n_steps, int mode, bool check) {
+                    engine::require(mode == 0 || teacher, "pp2's teacher-fed pass needs --teacher (the solo logits)");
+                    npass.store(0), pms.clear(), t_pair = std::chrono::steady_clock::now();
+                    perr[0] = perr[1] = nullptr;
+                    std::vector<std::thread> th;
+                    for (int k = 0; k < 2; ++k) th.emplace_back(worker, k, n_steps, mode, check);
+                    for (auto & t : th) t.join();
+                    for (auto & e : perr)
+                        if (e) std::rethrow_exception(e);
+                };
+                phase("pp2-warm", S);
+                restart(), pp_carry();
+                both(warm, 0, false);
+                phase("pp2-timed", S);
+                restart(), pp_carry();   // the timed run starts where the reference did, like every other arm
+                both(steps, 0, false);
+                Stat p2;
+                p2.feed(pms);
+                pp2_mean = p2.mean;
+                std::printf("xslot: S=%d arm=pp2 pass_ms mean=%.3f median=%.3f min=%.3f max=%.3f tok_s_agg=%.1f "
+                            "tok_s_per_slot=%.1f groups=2 rows_per_group=%d\n",
+                            S, p2.mean, p2.med, p2.lo, p2.hi, 1e3 * S / p2.mean, 1e3 / p2.mean, G);
+                restart(), pp_carry();   // the gate runs free-running again, from the prompt's end
+                both(steps, 0, true);
+                std::printf("xslot: S=%d pp2 gate rows=%d mismatches=%ld %s\n", S, S * steps, pb_bad,
+                            pb_bad ? "FIRST MISMATCH" : "OK (every row = that slot alone)");
+                if (pb_row >= 0)
+                    std::printf("xslot: S=%d pp2 gate first mismatch row=%d step=%d batched=%d alone=%d\n", S, pb_row,
+                                pb_step, pb_got, pb_want);
+                sections("pp2", S, steps);   // per STEP: both groups' passes, summed over the two stages
+                phase("pp2-end", S);
+                std::fflush(stdout);
+                if (teacher) {   // the SAME teacher gate as the xrows arm, on pp2 (rows vs solo, fed the same tokens)
+                    phase("pp2-teacher-gate", S);
+                    std::string p2log_path = gate_log;
+                    if (p2log_path == "xslot-gate.csv") p2log_path = "xslot-pp2-gate.csv";
+                    else if (const size_t at = p2log_path.find("xslot-gate.csv"); at != std::string::npos)
+                        p2log_path.replace(at, 14, "xslot-pp2-gate.csv");
+                    else p2log_path += ".pp2.csv";
+                    FILE * f2 = std::fopen(p2log_path.c_str(), "w");
+                    plog = f2;
+                    if (f2)
+                        std::fprintf(f2, "S,row,step,solo_tok,x_tok,solo_host_top1,solo_margin,x_host_top1,x_margin,"
+                                         "max_logit_diff,match\n");
+                    restart(), pp_carry();
+                    both(steps, 1, false);
+                    if (f2) std::fflush(f2);
+                    plog = nullptr;
+                    std::printf("xslot: S=%d pp2 teacher rows=%d mismatches=%ld margin_lt_0.05=%ld margin_gt_0.5=%ld "
+                                "host_argmax_agree=%ld max_solo_margin_of_mismatch=%.4f max_logit_diff_all=%.6g "
+                                "max_logit_diff_of_mismatch=%.6g log=%s\n",
+                                S, S * steps, pg_bad, pg_small, pg_big, pg_tie, pg_max_margin, pg_max_diff,
+                                pg_max_diff_bad, p2log_path.c_str());
+                    std::printf("xslot: S=%d pp2 teacher verdict %s\n", S,
+                                pg_bad == 0       ? "EXACT (every row = that slot alone, fed the same tokens)"
+                                : pg_big ?        "BUG (a mismatch with solo margin > 0.5)"
+                                : pg_bad == pg_small ? "REDUCTION ORDER (every mismatch has solo margin < 0.05)"
+                                         : "MIXED (mismatches between margin 0.05 and 0.5)");
+                    if (pg_row >= 0)
+                        std::printf("xslot: S=%d pp2 teacher first mismatch row=%d step=%d batched=%d alone=%d "
+                                    "solo_margin=%.4f max_logit_diff=%.6g\n",
+                                    S, pg_row, pg_step, pg_got, pg_want, pg_margin, pg_diff);
+                    if (f2) std::fclose(f2);
+                    phase("pp2-teacher-end", S);
+                }
+                if (x.mean > 0 && pp2_mean > 0)
+                    std::printf("xslot: S=%d pp2 vs xrows pass_ms %.3f -> %.3f speedup=%.3f (bound: 2 x max(stage0, "
+                                "stage1) instead of one serial 48-layer pass)\n",
+                                S, x.mean, pp2_mean, x.mean / pp2_mean);
+                for (int k = 0; k < 2; ++k) {
+                    cudaFree(plg[k]), cudaFree(pnd[k]), cudaFreeHost(pnh[k]);
+                    cudaStreamDestroy(pst[k]), cudaEventDestroy(pev[k]);
                 }
             }
 

@@ -122,9 +122,12 @@ void Pipeline::head(int first, int n, float * logits)
     m_->head(first, n, logits);
 }
 
-void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float * logits, const LayerHook & hook)
+void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float * logits, const LayerHook & hook,
+                     bool pp2)
 {
     require(m_->opts().xslot, "xrows() needs Options::xslot (TRUSS_XSLOT=1)");
+    require(!pp2 || m_->opts().xslot_pp2, "xrows(pp2) needs Options::xslot_pp2 (TRUSS_XSLOT_PP2=1)");
+    require(!pp2 || !hook, "xrows(pp2) takes no LayerHook (the I4 dump is single-threaded)");
     require(T > 0 && T <= FETCH_ROWS, "xrows(): a cross-slot pass is decode-size (T <= " +
                                           std::to_string(FETCH_ROWS) + ", got " + std::to_string(T) + ")");
     // one position per row: each row's slot's own cursor, and the rows' text positions are what the mixers rope with
@@ -137,15 +140,20 @@ void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float 
         pos[t] = seq_pos_[row_slot[t]];
     }
     long ticket = 0;
+    // I10 (pp2): the head goes under the SAME hold as the pass. small_.res is one buffer per stage (stage.cu:141-150)
+    // and the stage lock is what keeps the two groups' last-stage passes apart; a second hold would let the other
+    // group's pass be enqueued in between and rewrite the rows this head is about to read.
+    const bool head_in_hold = pp2 && logits != nullptr;
     each_stage([&](Stage & m) {
         Held<Stage> h(m, ticket);
         m.select(row_slot[0]);   // the pass belongs to no single slot; the stage's selection only carries head()/state
         m.settle();
         m.run_rows(tokens, row_slot, pos.data(), T, hook);   // hook: I4's per-layer dump, nullptr on every timed pass
+        if (head_in_hold && m.last()) m.head(0, T, logits);
         ticket = m.handed.load();
     });
     for (int t = 0; t < T; ++t) seq_pos_[row_slot[t]] += 1;
-    if (logits) {
+    if (logits && !head_in_hold) {
         Held<Stage> h(*m_, 0);
         m_->select(row_slot[0]);
         m_->head(0, T, logits);
