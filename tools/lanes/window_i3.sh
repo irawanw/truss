@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# I3/I4 GPU window (docs/LANES-EXECUTOR.md Stages I3, I4). THE EXECUTOR ONLY WRITES THIS; the planner launches it:
-#     timeout 1800 bash tools/lanes/window_i3.sh              I4 (default): the TEACHER gate + the layer dump
+# I3..I6 GPU window (docs/LANES-EXECUTOR.md Stages I3-I6). THE EXECUTOR ONLY WRITES THIS; the planner launches it:
+#     timeout 1800 bash tools/lanes/window_i3.sh              I5 (default): mixer A/B, teacher gate + solo2, per arm
 #     TEACHER=0 timeout 1800 bash tools/lanes/window_i3.sh    the I3 rerun (free gate only)
+#     MODE=I6 timeout 1800 bash tools/lanes/window_i3.sh      I6: the S=8 bug hunt - FIVE arms, SIZES=8 only:
+#         r1  current build teacher gate + teacher-fed solo2 (the true floor)      -> /tmp/lanes/i6/r1
+#         r2  the SAME build+env again - the determinism pair (r1 vs r2 gate CSVs) -> /tmp/lanes/i6/r2
+#         dmp TRUSS_XSLOT_DUMP=all: layer bisect at the first margin>0.5 step      -> /tmp/lanes/i6/dmp
+#         i4  the 6ea23c8 bench (build-dsv41-i4, executor-prebuilt; else built here, CPU, background) - same gate
+#         cp0 CPU_TRELLIS=0 - the I4-audit suspect (CPU-tier expert serving) A/B
+#     report docs/lanes/i6-results.md (determinism verdict + per-arm sections); TRACKER/LOG written by the window.
 #
 # I4 (the default here): the bench runs the NON-CASCADING gate - every step feeds BOTH arms the solo arm's token - and
 #   logs per row and step both argmax ids, the solo top1-top2 margin and the max |logit diff| ($LOGD/xslot-gate.csv).
@@ -55,14 +62,24 @@ set -euo pipefail
 REPO=/home/green-gpu/trellis-kernel
 TEACHER=${TEACHER:-1}                    # I4/I5: the non-cascading teacher gate (0 reruns the I3 free gate)
 DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) | all | a comma list of GLOBAL layers
-if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
-LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each mixer arm gets $LOGD/m<MIXER>
+# I6: MODE=I6 runs the S=8 bug hunt - the same gate TWICE (determinism or race), the layer dump at the first
+# margin>0.5 step, the SAME gate on a 6ea23c8 build (present there or not) and a CPU_TRELLIS=0 A/B. Everything
+# else (restore, budget, report machinery) is shared with I5 mode, which stays the default.
+MODE=${MODE:-I5}
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; else
+    if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
+fi
+LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
 RESULTS=${RESULTS:-$REPO/docs/lanes/$LOWER-results.md}
 # I5: the mixer A/B. TRUSS_XSLOT_MIXER=1 is the batched mixer (one launch per kernel for the whole chunk, each row
 # indexing its own slot's state on the device); 0 is the I3 path (one kernel call per row). Both arms run the SAME
 # bench, sizes and env, so the only difference between the two logs is the mixer. MIXERS="1" runs one arm only.
 MIXERS=${MIXERS:-"1 0"}
 SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time = the noise floor (needs --teacher)
+# I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
+# window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
+BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
+if [ "$MODE" = I6 ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 export TEACHER DUMP LOGD RESULTS
 DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
 D=$HOME/ML_projects/flashnext
@@ -75,7 +92,7 @@ NCTX=${NCTX:-196608}
 CHUNK=${CHUNK:-8192}
 PLEN=${PLEN:-1024}
 WARM=${WARM:-8}
-SIZES=${SIZES:-1,2,4,8}
+SIZES=${SIZES:-$SIZES_DEFAULT}
 SECT0=$LOGD/sect.csv.d0               # stage 0 = GPU 1 (x16): layers 0-23
 SECT1=$LOGD/sect.csv.d1               # stage 1 = GPU 2 (x8): layers 24.., head
 CAP_GB_MAX=84
@@ -116,12 +133,17 @@ remain() { echo $(( DEADLINE - $(date +%s) )); }
 RANG=0
 STOPPED=0
 BENCH_PID=""
+BUILD_I4_PID=""          # I6: the background 6ea23c8 CPU build (its own process group, killed on any exit path)
 finish() {
     local rc=$?
     if [ -n "$BENCH_PID" ]; then           # our own bench only; NEVER the pm2 server
         kill -TERM "$BENCH_PID" 2>/dev/null || true
         for _ in $(seq 1 20); do kill -0 "$BENCH_PID" 2>/dev/null || break; sleep 1; done
         BENCH_PID=""
+    fi
+    if [ -n "$BUILD_I4_PID" ]; then        # I6: the CPU-only cmake/ninja group, never anything on the GPU
+        kill -TERM -- "-$BUILD_I4_PID" 2>/dev/null || kill -TERM "$BUILD_I4_PID" 2>/dev/null || true
+        BUILD_I4_PID=""
     fi
     if [ "$STOPPED" = 1 ]; then
         pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1 || true
@@ -173,59 +195,100 @@ CAP_GB=$(cap_gib)
 say "ceiling right now ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
 
 ST_BENCH=NOT_RUN
-NARM=$(echo $MIXERS | wc -w)           # the per-arm timeout: the remaining budget split over the arms
-: > "$LOGD/arms.txt"           # "<mixer> <status> <logdir>" per arm, read by the report step
-for MIXER in $MIXERS; do
-    ARM_MIN=600                       # the first arm needs a full budget; a later arm may run on a smaller one
-    [ -s "$LOGD/arms.txt" ] && ARM_MIN=420
-    if [ "$(remain)" -lt "$ARM_MIN" ]; then
-        ST_BENCH="$ST_BENCH SKIPPED_m$MIXER"
-        echo "$MIXER SKIPPED $LOGD/m$MIXER" >> "$LOGD/arms.txt"
-        say "arm mixer=$MIXER SKIPPED (only $(remain)s left of the window budget, needs ${ARM_MIN}s)"
+# The arm list: "<name>:<mixer>:<dump>:<solo2>:<bench>:<cpu_trellis>". I5 = the mixer A/B (unchanged).
+# I6 = the S=8 bug hunt, five arms, all SIZES=8 (the bug is S=8-only):
+#   r1  current build, mixer=1, teacher gate + the teacher-fed solo2 floor      (gate log #1)
+#   r2  the SAME again - compare r1/r2 gate CSVs: same row/step/tokens = DETERMINISTIC, moved = RACE
+#   dmp current build, TRUSS_XSLOT_DUMP=all -> layer bisect at the first margin>0.5 step (row 5 step 4)
+#   i4  the 6ea23c8 bench, same prompts/steps/env -> present there or not (old bench: no --solo2 flag)
+#   cp0 CPU_TRELLIS=0 - the I4-audit suspect (CPU-tier expert serving): bug gone => localized to the CPU tier
+if [ "$MODE" = I6 ]; then
+    ARMS=${ARMS:-"r1:1:none:1:cur:1 r2:1:none:0:cur:1 dmp:1:all:0:cur:1 i4:1:all:0:i4:1 cp0:1:none:0:cur:0"}
+    ARM_MIN_FIRST=480; ARM_MIN_LATER=300; ARM_TOFF=40
+else
+    _CT=${CPU_TRELLIS:-1}
+    ARMS=""
+    for MIXER in $MIXERS; do ARMS="$ARMS${ARMS:+ }m$MIXER:$MIXER:$DUMP:$SOLO2:cur:$_CT"; done
+    ARM_MIN_FIRST=600; ARM_MIN_LATER=420; ARM_TOFF=60
+fi
+NARM=$(echo $ARMS | wc -w)
+
+# I6: the 6ea23c8 build for the i4 arm. Reuse the executor's prebuilt binary if present; else build it NOW in the
+# background (CPU only - no CUDA call), overlapping the first arms. Own process group so finish() can kill it.
+if [ "$MODE" = I6 ] && [ ! -x "$BENCH_I4" ]; then
+    say "i4 arm: $BENCH_I4 not prebuilt - building 6ea23c8 in the background (CPU only, log $LOGD/i4build.log)"
+    setsid bash -c "git -C '$REPO' worktree add '$LOGD/wt-i4' 6ea23c8 &&
+        cmake -S '$LOGD/wt-i4' -B '$LOGD/build-i4' -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 \
+            -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.6/bin/nvcc -DTRUSS_LLAMA_REF=OFF &&
+        cmake --build '$LOGD/build-i4' --target tk-bench-xslot -j 8" > "$LOGD/i4build.log" 2>&1 &
+    BUILD_I4_PID=$!
+fi
+
+: > "$LOGD/arms.txt"           # "<arm> <status> <logdir>" per arm, read by the report step
+for SPEC in $ARMS; do
+    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT <<< "$SPEC"
+    [ "$ABENCH" = i4 ] && ABENCH="$BENCH_I4" || ABENCH="$BENCH"
+    if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then         # join the background build before this arm
+        [ -n "$BUILD_I4_PID" ] && { say "i4 arm: waiting for the background build (pid $BUILD_I4_PID)";
+                                    wait "$BUILD_I4_PID" || true; BUILD_I4_PID=""; }
+    fi
+    if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then
+        ST_BENCH="$ST_BENCH NOBUILD_i4"
+        echo "i4 NOBUILD $LOGD/i4" >> "$LOGD/arms.txt"
+        say "i4 arm SKIP: the 6ea23c8 build is not there (see $LOGD/i4build.log)"
         continue
     fi
-    AD="$LOGD/m$MIXER"                       # one log + sect directory per arm: the bench's marks count from 0
+    if [ "$(remain)" -lt "$ARM_MIN_FIRST" ]; then
+        ST_BENCH="$ST_BENCH SKIPPED_$NAME"
+        echo "$NAME SKIPPED $LOGD/$NAME" >> "$LOGD/arms.txt"
+        say "arm $NAME SKIPPED (only $(remain)s left of the window budget, needs ${ARM_MIN_FIRST}s)"
+        continue
+    fi
+    AD="$LOGD/$NAME"                       # one log + sect directory per arm: the bench's marks count from 0
     mkdir -p "$AD"
     rm -f "$AD/sect.csv.d0" "$AD/sect.csv.d1" "$AD/sect.csv"
     CAP_GB=$(cap_gib)
-    say "arm mixer=$MIXER: ceiling ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
+    say "arm $NAME: ceiling ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
     if [ "$CAP_GB" -lt 56 ]; then
-        ST_BENCH="$ST_BENCH SKIP_RAM_m$MIXER"
-        echo "$MIXER SKIP_RAM $AD" >> "$LOGD/arms.txt"
-        say "arm mixer=$MIXER SKIP_RAM (cap ${CAP_GB}G < 56G)"
+        ST_BENCH="$ST_BENCH SKIP_RAM_$NAME"
+        echo "$NAME SKIP_RAM $AD" >> "$LOGD/arms.txt"
+        say "arm $NAME SKIP_RAM (cap ${CAP_GB}G < 56G)"
         continue
     fi
     # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
     BARGS=("$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM")
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
-    [ "$SOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # I5 step 2: the noise floor, same CSV columns
+    [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
-        TRUSS_CPU_TRELLIS="${CPU_TRELLIS:-1}" TRUSS_CPU_DYNAMIC="${CPU_DYNAMIC:-1}" TRUSS_PCIE_FRAC=0.2 \
+        TRUSS_CPU_TRELLIS="$ACT" TRUSS_CPU_DYNAMIC="${CPU_DYNAMIC:-1}" TRUSS_PCIE_FRAC=0.2 \
         TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
         TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
         TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$AD/sect.csv" \
-        "TRUSS_XSLOT_DUMP=$DUMP" "TRUSS_XSLOT_DUMP_DIR=$AD/dump" \
-        ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) / NARM - 60 ))" "$BENCH" \
+        "TRUSS_XSLOT_DUMP=$ADUMP" "TRUSS_XSLOT_DUMP_DIR=$AD/dump" \
+        ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) / NARM - ARM_TOFF ))" "$ABENCH" \
         "${BARGS[@]}" \
         > "$AD/xslot.log" 2> "$AD/xslot.err" &
     BENCH_PID=$!
-    say "arm mixer=$MIXER: bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN \
-sizes=$SIZES teacher=$TEACHER solo2=$SOLO2 dump=$DUMP)"
+    say "arm $NAME: bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN \
+sizes=$SIZES teacher=$TEACHER solo2=$ASOLO2 dump=$ADUMP mixer=$MIXER cpu_trellis=$ACT bench=${ABENCH#$REPO/})"
     BENCH_RC=0
     wait "$BENCH_PID" || BENCH_RC=$?
     BENCH_PID=""
-    say "arm mixer=$MIXER: bench rc=$BENCH_RC (log $AD/xslot.log)"
+    say "arm $NAME: bench rc=$BENCH_RC (log $AD/xslot.log)"
     grep -c "^xslot: " "$AD/xslot.log" > "$AD/xslot_lines.txt" 2>/dev/null || true
     if [ "$BENCH_RC" = 0 ]; then
         ST_BENCH=OK
-        echo "$MIXER OK $AD" >> "$LOGD/arms.txt"
+        echo "$NAME OK $AD" >> "$LOGD/arms.txt"
     else
-        ST_BENCH="$ST_BENCH FAIL_RC${BENCH_RC}_m$MIXER"
-        echo "$MIXER FAIL_RC$BENCH_RC $AD" >> "$LOGD/arms.txt"
+        ST_BENCH="$ST_BENCH FAIL_RC${BENCH_RC}_$NAME"
+        echo "$NAME FAIL_RC$BENCH_RC $AD" >> "$LOGD/arms.txt"
     fi
+    # the arm budget divides as arms finish; keep the first-arm minimum only for a never-started window
+    NARM=$(( NARM - 1 )); [ "$NARM" -lt 1 ] && NARM=1
+    ARM_MIN_FIRST=$ARM_MIN_LATER
 done
 
 # ---- restore NOW (finish() also does it on any exit path) -----------------------------------------------
@@ -245,9 +308,18 @@ sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
 PARTS=""
 for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
     AD=$(awk -v a="$ARM" '$1 == a { print $3 }' "$LOGD/arms.txt")
-    PART="$LOGD/part-m$ARM.md"
+    case "$ARM" in
+        m*) ALABEL="I5 arm mixer=${ARM#m} (TRUSS_XSLOT_MIXER=${ARM#m}: $([ "${ARM#m}" = 1 ] && echo batched || echo per-row))" ;;
+        r1) ALABEL="I6 arm r1 (current build, mixer=1, S=8 teacher gate + teacher-fed solo2 floor)" ;;
+        r2) ALABEL="I6 arm r2 (identical rerun of r1 - the determinism pair)" ;;
+        dmp) ALABEL="I6 arm dmp (current build, TRUSS_XSLOT_DUMP=all: layer bisect at the first margin>0.5 step)" ;;
+        i4) ALABEL="I6 arm i4 (the 6ea23c8 build, same S=8 teacher gate - present there or not)" ;;
+        cp0) ALABEL="I6 arm cp0 (current build, CPU_TRELLIS=0: the CPU-tier expert-serving A/B)" ;;
+        *) ALABEL="$TAG arm $ARM" ;;
+    esac
+    PART="$LOGD/part-$ARM.md"
     TRACK=0 python3 - "$REPO" "$AD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" \
-        "I5 arm mixer=$ARM (TRUSS_XSLOT_MIXER=$ARM: $([ "$ARM" = 1 ] && echo batched || echo per-row))" \
+        "$ALABEL" \
         "$PART" "$TEACHER" <<'PY'
 import datetime, re, sys
 REPO, LOGD, ST, STEPS, NCTX, CHUNK, PLEN, TAG, RESULTS, TEACHER = sys.argv[1:11]
@@ -292,7 +364,7 @@ for ln in txt.splitlines():
     if m:
         marks.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
     # I5 step 2: the noise floor - the solo arm a second time, compared with itself
-    m = re.match(r"xslot: S=(\d+) arm=solo2 \(noise floor\) rows=(\d+) mismatches=(\d+) max_logit_diff=([\d.eE+-]+) "
+    m = re.match(r"xslot: S=(\d+) arm=solo2 \(noise floor[^)]*\) rows=(\d+) mismatches=(\d+) max_logit_diff=([\d.eE+-]+) "
                  r"max_logit_diff_of_mismatch=([\d.eE+-]+)", ln)
     if m:
         noise[int(m.group(1))] = (int(m.group(2)), int(m.group(3)), float(m.group(4)), float(m.group(5)))
@@ -312,7 +384,7 @@ for ln in txt.splitlines():
                  r"solo_margin=([\d.]+) max_logit_diff=([\d.eE+-]+)", ln)
     if m:
         tfm[int(m.group(1))] = (m.group(2), m.group(3), m.group(4), m.group(5), float(m.group(6)), float(m.group(7)))
-    m = re.match(r"xslot: S=(\d+) dump steps (\d+)\.\.(\d+) \(first mismatch step=(\d+)\), (\d+) layers", ln)
+    m = re.match(r"xslot: S=(\d+) dump steps (\d+)\.\.(\d+) \(first mismatch step=(-?\d+)(?:, first margin>0\.5 step=(-?\d+))?\), (\d+) layers", ln)
     if m:
         dump_hdr.append(ln)
     m = re.match(r"xslot: S=(\d+) dump step=(\d+) layer=(\d+) max_abs_diff=([\d.eE+-]+) worst_row=(\d+)", ln)
@@ -519,28 +591,138 @@ with open(f"{LOGD}/done_line.txt", "w") as f:
 print(f"{RESULTS} + TRACKER row {n} written")
 PY
     PARTS="$PARTS $PART"
-    say "arm mixer=$ARM: report part $PART"
+    say "arm $ARM: report part $PART"
 done
 
-# ---- the merged I5 table: one section per mixer arm, both measured in this one window ----------------------
+# ---- I6 (offline, CPU only): the determinism pair - r1 vs r2, same build, same env, two processes -----------
+DET_LINE="n/a"
+if [ "$MODE" = I6 ]; then
+    python3 - "$LOGD" <<'PY' || true
+import sys
+LOGD = sys.argv[1]
+def load(p):
+    try:
+        out = {}
+        for r in (ln.strip().split(",") for ln in open(p)):
+            if len(r) < 11 or r[10] != "0":
+                continue
+            out[(int(r[0]), int(r[1]), int(r[2]))] = (int(r[3]), int(r[4]), float(r[6]), float(r[9]))
+        return out
+    except OSError:
+        return None
+a, b = load(f"{LOGD}/r1/xslot-gate.csv"), load(f"{LOGD}/r2/xslot-gate.csv")
+md = ["## I6 determinism pair - the SAME build, same env, same prompts, run twice in this window", ""]
+if a is None or b is None:
+    md.append("NOT COMPARABLE: one of the two gate logs is missing (r1 %s, r2 %s)."
+              % ("ok" if a is not None else "MISSING", "ok" if b is not None else "MISSING"))
+else:
+    ka, kb = set(a), set(b)
+    big_a = sorted(k for k in ka if a[k][2] > 0.5)
+    big_b = sorted(k for k in kb if b[k][2] > 0.5)
+    # the verdict is the BUG's, not the near-ties': only margin>0.5 mismatches decide (near-ties are the fp floor
+    # and legitimately move between processes)
+    same_big = big_a == big_b and all(a[k][:2] == b[k][:2] for k in big_a)
+    if big_a and big_b and same_big:
+        verdict = ("DETERMINISTIC - the margin>0.5 mismatches are the SAME rows/steps and SAME tokens in both "
+                   "processes: a RACE is ruled out, this is a reproducible data-dependent divergence")
+    elif not big_a and not big_b:
+        verdict = "NO BUG CLASS in either run - every mismatch in both runs is a near-tie (solo margin < 0.5)"
+    elif big_a and big_b:
+        verdict = ("MOVED - the two runs disagree on the margin>0.5 mismatches (r1 %s, r2 %s): timing-sensitive, "
+                   "points at a RACE" % (big_a, big_b))
+    else:
+        verdict = ("ONE-SIDED - a margin>0.5 mismatch appeared in only one run (r1 %s, r2 %s): timing-sensitive, "
+                   "points at a RACE" % (big_a or "none", big_b or "none"))
+    md += [f"**Verdict: {verdict}.**", ""]
+    md += ["| S | row | step | r1: want/got solo_margin maxdiff | r2: want/got solo_margin maxdiff |", "|---|---|---|---|---|"]
+    for k in sorted(ka | kb):
+        va = f"{a[k][0]}/{a[k][1]} {a[k][2]:.4f} {a[k][3]:.3g}" if k in a else "-"
+        vb = f"{b[k][0]}/{b[k][1]} {b[k][2]:.4f} {b[k][3]:.3g}" if k in b else "-"
+        md.append(f"| {k[0]} | {k[1]} | {k[2]} | {va} | {vb} |")
+    md += ["", f"- margin>0.5 (BUG-class) mismatches: r1 {big_a or 'none'}, r2 {big_b or 'none'}; "
+           f"all mismatches r1 {len(ka)}, r2 {len(kb)}."]
+try:
+    n = sum(1 for r in (ln.strip().split(",") for ln in open(f"{LOGD}/i4/xslot-gate.csv"))
+            if len(r) >= 11 and r[10] == "0" and float(r[6]) > 0.5)
+    md += ["", f"- 6ea23c8 (the i4 arm): {n} mismatches with solo margin > 0.5 -> the bug is "
+           + ("PRESENT there too (not a regression since I4)." if n else "ABSENT there (regression since I4).")]
+except OSError:
+    md += ["", "- 6ea23c8 (the i4 arm): no gate log - not comparable."]
+open(f"{LOGD}/determinism.md", "w").write("\n".join(md) + "\n")
+PY
+    DET_LINE=$(grep -o "Verdict: [A-Z]*" "$LOGD/determinism.md" 2>/dev/null | head -1 | cut -d" " -f2)
+    DET_LINE=${DET_LINE:-NOT_COMPARABLE}
+fi
+
+# ---- the merged report: one section per arm, both measured in this one window ------------------------------
 {
-    echo "# I5 - the batched cross-slot mixer (TRUSS_XSLOT_MIXER): one window, both arms"
-    echo ""
-    echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. One bench process per arm - same model, prompts,"
-    echo "steps, sizes and served env; the ONLY difference between the arms is \`TRUSS_XSLOT_MIXER\`:"
-    for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
-        echo "- mixer=$ARM = $([ "$ARM" = 1 ] && echo 'the BATCHED mixer: rope/prepare/select/attention, the GDN conv + delta-rule and the PLE conv + hist run ONCE per chunk, each row indexing its own slot state on the device' || echo 'the I3 PER-ROW mixer: the same kernels called once per row at T=1') - raw \`$LOGD/m$ARM/xslot.log\`"
-    done
-    echo ""
-    echo "Each arm's own report follows, unchanged (\`arm=xrows\` is the cross-slot pass under that arm's mixer,"
-    echo "\`arm=solo\` the S-separate-passes baseline, \`arm=solo2\` the noise floor: the solo arm run twice)."
+    if [ "$MODE" = I6 ]; then
+        echo "# I6 - the S=8 teacher-gate bug: determinism, layer bisect, and the 6ea23c8 A/B"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. All arms: S=8 only (the bug is S=8-only),"
+        echo "same prompts/steps/env; the arms differ only as listed. \`r1\`/\`r2\` are the SAME build twice - the"
+        echo "determinism pair; \`dmp\` layer-bisects the first margin>0.5 step; \`i4\` reruns the gate on the"
+        echo "6ea23c8 (I4) build; \`cp0\` reruns it with CPU_TRELLIS=0 (the I4-audit suspect: CPU-tier expert serving)."
+        echo "solo2 in r1 is now TEACHER-FED (run 2 fed run 1's token every step) - the true noise floor."
+        echo ""
+        [ -f "$LOGD/determinism.md" ] && cat "$LOGD/determinism.md" && echo ""
+        if [ ! -x "$BENCH_I4" ] && ! grep -q "^i4 OK" "$LOGD/arms.txt" 2>/dev/null; then
+            echo "_The i4 arm needs \`$BENCH_I4\` (or the in-window build, \`$LOGD/i4build.log\`)._"
+            echo ""
+        fi
+    else
+        echo "# I5 - the batched cross-slot mixer (TRUSS_XSLOT_MIXER): one window, both arms"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. One bench process per arm - same model, prompts,"
+        echo "steps, sizes and served env; the ONLY difference between the arms is \`TRUSS_XSLOT_MIXER\`:"
+        for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
+            echo "- mixer=$ARM = $([ "$ARM" = 1 ] && echo 'the BATCHED mixer: rope/prepare/select/attention, the GDN conv + delta-rule and the PLE conv + hist run ONCE per chunk, each row indexing its own slot state on the device' || echo 'the I3 PER-ROW mixer: the same kernels called once per row at T=1') - raw \`$LOGD/m$ARM/xslot.log\`"
+        done
+        echo ""
+        echo "Each arm's own report follows, unchanged (\`arm=xrows\` is the cross-slot pass under that arm's mixer,"
+        echo "\`arm=solo\` the S-separate-passes baseline, \`arm=solo2\` the noise floor: the solo arm run twice)."
+    fi
     for p in $PARTS; do echo; cat "$p"; done
     if [ -z "$PARTS" ]; then echo ""; echo "_No arm produced a report (status $ST_BENCH); raw data in $LOGD._"; fi
 } > "$RESULTS"
 say "merged report $RESULTS (arms: $PARTS)"
 
-echo "I5 DONE bench=$ST_BENCH arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
-    > "$LOGD/done_line.txt"
-DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "I5 DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")
+# ---- I6: TRACKER row (next free number) + docs/lanes/LOG.md line - append only, measured values ------------
+if [ "$MODE" = I6 ] && [ -n "$PARTS" ]; then
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    T1=$(grep -h "teacher rows" "$LOGD/r1/xslot.log" 2>/dev/null | tail -1 | sed 's/^xslot: //')
+    OVER=$(grep -h "FIRST LAYER OVER" "$LOGD"/*/xslot.log 2>/dev/null | sed 's/^xslot: //' | tr '\n' ';' | sed 's/;$//')
+    I4V=$(awk '$1 == "i4" { print $2 }' "$LOGD/arms.txt")
+    {
+        echo -n "| $NROW | 11-13 | Lanes I6: the S=8 gate bug - determinism pair, layer bisect, 6ea23c8 A/B (measured) | "
+        echo -n "$ST_BENCH at S=8 x$STEPS steps teacher gate, r1 vs r2 same build twice = **$DET_LINE**; "
+        echo -n "r1 ${T1:-no log}; dmp first layer over 1e-2: ${OVER:-none}; i4 arm (6ea23c8) status $I4V; "
+        echo -n "cp0 (CPU_TRELLIS=0) arm $(awk '$1 == "cp0" { print $2 }' "$LOGD/arms.txt"); "
+        echo "table docs/lanes/i6-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    # (the LOG line is one line - assembled then appended)
+    {
+        echo "- $(date +%H:%M) I6 window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
+        echo -n "r1 vs r2 (same build twice) = **$DET_LINE**; r1: ${T1:-no log}; dmp: ${OVER:-no layer over 1e-2}; "
+        echo -n "i4 (6ea23c8) $I4V; cp0 (CPU_TRELLIS=0) $(awk '$1 == "cp0" { print $2 }' "$LOGD/arms.txt"); "
+        echo "table docs/lanes/i6-results.md; raw $LOGD."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "TRACKER row $NROW + LOG line written"
+fi
+
+if [ "$MODE" = I6 ]; then
+    I4ST=$(awk '$1 == "i4" { print $2 }' "$LOGD/arms.txt")
+    I4N=$(awk -F, '$11=="0" && $7+0>0.5' "$LOGD/i4/xslot-gate.csv" 2>/dev/null | wc -l)
+    I4V="n/a"; [ "$I4ST" = OK ] && { [ "$I4N" -gt 0 ] && I4V=present || I4V=absent; }
+    OVER=$(grep -h "FIRST LAYER OVER" "$LOGD"/*/xslot.log 2>/dev/null | grep -o "layer=[0-9]* row=[0-9]*" | tr '\n' ',' | sed 's/,$//')
+    echo "I6 DONE bench=$ST_BENCH det=$DET_LINE i4_6ea23c8=$I4V first_over=${OVER:-none} arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+else
+    echo "I5 DONE bench=$ST_BENCH arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+fi
+DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "$TAG DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")
 ring "$DONE_LINE"
 trap - EXIT

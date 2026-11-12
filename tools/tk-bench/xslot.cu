@@ -383,6 +383,8 @@ int main(int argc, char ** argv)
 
             // ================= I4: the TEACHER gate - both arms fed the solo arm's token, so nothing cascades ====
             int first_bad_step = -1;
+            int first_big_step = -1;   // I6: first mismatch with solo margin > 0.5 - the BUG step; the dump prefers
+                                       // it, so an early near-tie cannot hide the big-margin step
             if (teacher && S >= 1) {
                 phase("teacher-gate", S);
                 restart();   // the batched arm starts where the reference did: same prompt, same position
@@ -416,6 +418,7 @@ int main(int argc, char ** argv)
                             max_margin_bad = std::max(max_margin_bad, (double) st.margin());
                             max_diff_bad = std::max(max_diff_bad, md);
                             if (first_bad_step < 0) first_bad_step = i;
+                            if (first_big_step < 0 && st.margin() > 0.5f) first_big_step = i;
                             if (b_row < 0)
                                 b_row = r, b_step = i, b_got = got, b_want = want, b_margin = st.margin(), b_diff = md;
                         }
@@ -444,10 +447,12 @@ int main(int argc, char ** argv)
 
             // ================= I4: the layer bisect - replay both arms and dump each row's residual ================
             if (teacher && !dump_layers.empty() && first_bad_step >= 0) {
-                const int st_lo = std::max(0, first_bad_step - 1), st_hi = first_bad_step;   // k-1 as the control
+                const int bad_k = first_big_step >= 0 ? first_big_step : first_bad_step;   // I6: dump the BUG step
+                const int st_lo = std::max(0, bad_k - 1), st_hi = bad_k;   // k-1 as the control
                 const int n_steps = st_hi - st_lo + 1;
-                std::printf("xslot: S=%d dump steps %d..%d (first mismatch step=%d), %d layers%s\n", S, st_lo, st_hi,
-                            first_bad_step, (int) dump_layers.size(),
+                std::printf("xslot: S=%d dump steps %d..%d (first mismatch step=%d, first margin>0.5 step=%d), %d "
+                            "layers%s\n",
+                            S, st_lo, st_hi, first_bad_step, first_big_step, (int) dump_layers.size(),
                             dump_dir.empty() ? "" : (", raw to " + dump_dir).c_str());
                 phase("dump-replay", S);
                 // one capture block per (step, layer, arm): [step - st_lo][layer][row][res_w]
@@ -544,10 +549,14 @@ int main(int argc, char ** argv)
 
             // --- the baseline: the same S slots as S solo passes of one row each. The teacher gate and the dump ran
             // real passes between the two arms, so their section time is dropped here, before the baseline starts.
-            // --- I5 step 2: the NOISE FLOOR. The solo arm runs a SECOND time, same slots, same prompt, self-fed, and
+            // --- I5 step 2 / I6 fix: the NOISE FLOOR. The solo arm runs a SECOND time, same slots, same prompt, and
             //     its logits are compared with the first run's - solo vs solo, no batched pass anywhere. Whatever this
             //     prints is what the bench's own nondeterminism is worth, so it is the floor the teacher gate has to
             //     beat. Same CSV columns as the gate (run 1 in the solo_* columns, run 2 in the x_* ones).
+            //     I6: run 2 is TEACHER-FED exactly like the gate - step i consumes run 1's token ref[r][i-1], never
+            //     its own. A self-fed run 2 is NOT a floor: one near-tie flip at step k changes what run 2 feeds
+            //     itself from k on, so the rows after k compare two DIFFERENT inputs (a cascade: x_tok(t) ==
+            //     solo_tok(t-1)) and the max diff prices the cascade, not the noise.
             if (solo2) {
                 phase("reference-solo2", S);
                 long n_bad = 0;
@@ -561,10 +570,11 @@ int main(int argc, char ** argv)
                     sampling::argmax(logits, n_vocab, next_d, f.stream());
                     TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
                     TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
-                    int32_t t = *next_h;
-                    for (int i = 0; i < steps; ++i) {   // run 2 feeds ITSELF, exactly as the reference arm does
+                    const int32_t t0 = *next_h;   // the prompt's next token = step 0's feed, exactly as the gate feeds
+                    for (int i = 0; i < steps; ++i) {   // run 2 fed RUN 1's token every step (teacher)
+                        const int32_t fed = i == 0 ? t0 : ref[r][i - 1];
                         f.select(r);
-                        f.run(&t, 1);
+                        f.run(&fed, 1);
                         f.head(0, 1, logits);
                         TRUSS_CUDA(cudaMemcpyAsync(one.data(), logits, sizeof(float) * n_vocab, cudaMemcpyDeviceToHost,
                                                    f.stream()));
@@ -575,7 +585,7 @@ int main(int argc, char ** argv)
                         const Top2 st = top2(sl, n_vocab), xt = top2(one.data(), n_vocab);
                         double md = 0;
                         for (int v = 0; v < n_vocab; ++v) md = std::max<double>(md, std::fabs(sl[v] - one[v]));
-                        const int want = ref[r][i], got = *next_h;   // run 1's token vs run 2's own
+                        const int want = ref[r][i], got = *next_h;   // run 1's token vs run 2's same-input argmax
                         const bool mismatch = got != want;
                         n_bad += mismatch;
                         n_max = std::max(n_max, md);
@@ -583,12 +593,11 @@ int main(int argc, char ** argv)
                         if (s2log)
                             std::fprintf(s2log, "%d,%d,%d,%d,%d,%d,%.6g,%d,%.6g,%.6g,%d\n", S, r, i, want, got, st.i1,
                                          st.margin(), xt.i1, xt.margin(), md, mismatch ? 0 : 1);
-                        t = got;
                     }
                 }
                 if (s2log) std::fflush(s2log);
-                std::printf("xslot: S=%d arm=solo2 (noise floor) rows=%d mismatches=%ld max_logit_diff=%.6g "
-                            "max_logit_diff_of_mismatch=%.6g\n",
+                std::printf("xslot: S=%d arm=solo2 (noise floor, teacher-fed) rows=%d mismatches=%ld max_logit_diff=%"
+                            ".6g max_logit_diff_of_mismatch=%.6g\n",
                             S, S * steps, n_bad, n_max, n_max_bad);
             }
 
