@@ -295,6 +295,8 @@ target_link_libraries(qwen4exp_forward PRIVATE truss_engine)
 add_executable(tk-bench-prefill tools/tk-bench/prefill.cu)
 target_link_libraries(tk-bench-prefill PRIVATE truss_engine)
 add_executable(tk-bench-decode tools/tk-bench/decode.cu)
+add_executable(tk-bench-xslot tools/tk-bench/xslot.cu)   # Stage I3: one pass carrying rows of several slots
+target_link_libraries(tk-bench-xslot PRIVATE truss_engine)
 add_executable(tk-bench-ds41-slice tools/tk-bench/ds41_slice.cu)
 target_link_libraries(tk-bench-ds41-slice PRIVATE truss_engine)
 target_link_libraries(tk-bench-decode PRIVATE truss_engine)

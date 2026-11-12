@@ -49,6 +49,10 @@ struct Chunk {
     const int32_t * next = nullptr;            // lookahead: the next chunk's tokens (prefetch of per-token tables)
     int next_T = 0;
     ChunkExtra x;                              // image rows / 3-D positions (text: defaults)
+    // cross-slot batched pass (Options::xslot, I3): row t of this chunk is one step of sequence slot row_slot[t] at
+    // position row_pos[t] (device int[T] + host mirrors). Null: every row is `slot` at pos0 + t - every existing path.
+    const int * row_slot = nullptr, * row_pos = nullptr;
+    const int * row_slot_h = nullptr, * row_pos_h = nullptr;
 };
 using LayerHook = std::function<void(int layer, const float * res, int T)>;   // parity tests: residual after a layer
 

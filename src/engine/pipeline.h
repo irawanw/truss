@@ -31,6 +31,11 @@ public:
              int next_T = 0);
     void run_prompt(const int32_t * tokens, int n, int step, const std::function<void(int)> & done = nullptr);
     void head(int first, int n, float * logits);   // logits [n][n_vocab] of rows first.. of the last run/verify
+    // I3 (Options::xslot, TRUSS_XSLOT): ONE pass carrying T rows, row t = one decode step of sequence slot
+    // row_slot[t] at that slot's current position; every row's position advances by one and, with logits, all T rows'
+    // logits [T][n_vocab] come back. Decode-size (T <= fetch_rows()), slots must be distinct, and no verify window,
+    // drafter or lookahead is involved. Measured by tk-bench-xslot; nothing else calls it.
+    void xrows(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr);
     void verify(const int32_t * tokens, int T);     // a tentative window (accept() commits its first n rows)
     void accept(int n);
     int draft(int32_t next, int n, int32_t * out);

@@ -33,6 +33,10 @@ struct Options {
     // Set, they replace layer_split / layer_split_device.
     std::vector<int> layer_splits, split_devices;
     int slots = 1;                    // independent sequences (n_ctx / slots positions each)
+    // I3 (Stage I3, docs/lanes/I3-results.md): cross-slot batched passes. Off (default): every pass runs one slot,
+    // exactly as before, and no Chunk.row_slot path is reachable. On: Pipeline::xrows() may run a pass whose rows each
+    // belong to a different slot; nothing else changes.
+    bool xslot = false;
     // called once the weights are on the device: the owner drops the model file's pages (TRACKER #72)
     std::function<void()> after_upload;
 };

@@ -32,7 +32,11 @@ class Gdn : public engine::Stateful {
 public:
     Gdn(Linear & lin, const GdnWeights & w, const GdnDims & d) : lin_(lin), w_(w), d_(d) {}
     static void add_tensors(Linear & lin, const GdnWeights & w);
-    void forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative);
+    // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t]. The
+    // projections and the gated output norm stay batched over the chunk; the conv rows and the delta-rule state run
+    // per row against that row's own slot. nullptr: the ordinary path (every row is `slot`).
+    void forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative,
+                 const engine::RowMap * rows = nullptr);
 
     void alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows) override;
     void reset(engine::Stage & st, int slot) override;

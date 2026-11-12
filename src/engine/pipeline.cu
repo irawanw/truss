@@ -122,6 +122,36 @@ void Pipeline::head(int first, int n, float * logits)
     m_->head(first, n, logits);
 }
 
+void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float * logits)
+{
+    require(m_->opts().xslot, "xrows() needs Options::xslot (TRUSS_XSLOT=1)");
+    require(T > 0 && T <= FETCH_ROWS, "xrows(): a cross-slot pass is decode-size (T <= " +
+                                          std::to_string(FETCH_ROWS) + ", got " + std::to_string(T) + ")");
+    // one position per row: each row's slot's own cursor, and the rows' text positions are what the mixers rope with
+    std::vector<int> pos(T);
+    for (int t = 0; t < T; ++t) {
+        require(row_slot[t] >= 0 && row_slot[t] < (int) seq_pos_.size(), "xrows(): no such slot");
+        for (int u = 0; u < t; ++u)
+            require(row_slot[u] != row_slot[t], "xrows(): two rows of one pass name the same slot");
+        require(rope_delta_[row_slot[t]] == 0, "xrows(): a multimodal slot has no per-row rope position yet");
+        pos[t] = seq_pos_[row_slot[t]];
+    }
+    long ticket = 0;
+    each_stage([&](Stage & m) {
+        Held<Stage> h(m, ticket);
+        m.select(row_slot[0]);   // the pass belongs to no single slot; the stage's selection only carries head()/state
+        m.settle();
+        m.run_rows(tokens, row_slot, pos.data(), T);
+        ticket = m.handed.load();
+    });
+    for (int t = 0; t < T; ++t) seq_pos_[row_slot[t]] += 1;
+    if (logits) {
+        Held<Stage> h(*m_, 0);
+        m_->select(row_slot[0]);
+        m_->head(0, T, logits);
+    }
+}
+
 void Pipeline::verify(const int32_t * tokens, int T)
 {
     require(m_->spec_rows() && T <= m_->spec_rows(),

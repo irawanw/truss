@@ -31,8 +31,11 @@ public:
     static size_t scratch_fixed(int T, int n_ctx);
     // rp: 3-D positions of a multimodal prompt (rp.pos3 / stride / row0) and the decode rope offset (rp.delta);
     // default = text (1-D, pos0 + t). rp.sec is filled from d_.rope_sec.
+    // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t] at position
+    // rows->pos_h[t]. The projections stay batched over the chunk; every kernel that touches a slot's K/V cache,
+    // indexer block cache or open block runs per row, on that row's slot and position. nullptr: the ordinary path.
     void forward(engine::Gpu & g, int slot, const half * in16, int pos0, int T, float * out, bool tentative,
-                 const dsa::RopePos & rp = {});
+                 const dsa::RopePos & rp = {}, const engine::RowMap * rows = nullptr);
 
     // the indexer's open block of a slot: a drafter's chain snapshots and restores it around its tentative rows
     float * partial(int slot) const { return s_[slot].idx_partial; }

@@ -21,6 +21,16 @@ struct Window {   // the open verify window of a slot on a stage
     const int32_t * tokens = nullptr;
 };
 
+// A cross-slot batched pass (Options::xslot, I3): the chunk's rows belong to DIFFERENT sequence slots - row t is one
+// step of slot slot_h[t] at position pos_h[t]. The device arrays are what the kernels index by; the host mirrors are
+// what a block needs to pick a per-slot buffer pointer (a recurrent state is one buffer per slot, block.h header).
+// nullptr anywhere = the ordinary path: every row of the chunk is the stage's selected slot at pos0 + t.
+struct RowMap {
+    const int * slot = nullptr, * pos = nullptr;   // device [T]
+    const int * slot_h = nullptr, * pos_h = nullptr;   // host [T]
+    int T = 0;
+};
+
 class Stateful {
 public:
     virtual ~Stateful() = default;

@@ -145,7 +145,8 @@ void Ple::alloc_slots(engine::Stage & st, int n_slots, int, int spec_rows)
     }
 }
 
-void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, float * res, bool tentative)
+void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, float * res, bool tentative,
+                  const engine::RowMap * rows)
 {
     const PleDims & d = t_.dims();
     Slot & L = s_[slot];
@@ -155,13 +156,27 @@ void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int 
     half * e16 = sc.alloc<half>((size_t) T * E);
     float * key = sc.alloc((size_t) T * d.hc_dim()), * value = sc.alloc((size_t) T * d.d_model);
     float * gate = sc.alloc((size_t) T * d.hc), * normed = sc.alloc((size_t) T * d.hc_dim());
-    t_.gather(g, slot, tokens, T, pos0, e16);
+    engine::require(!rows || !tentative, "Ple: a cross-slot pass is never tentative");
+    if (rows) {   // I3: row t's n-gram window is its OWN slot's tail (the window is host-side, one per slot), so the
+        engine::require(rows->T == T, "Ple: RowMap T does not match the chunk");   // gather runs one row at a time
+        for (int t = 0; t < T; ++t)
+            t_.gather(g, rows->slot_h[t], tokens + t, 1, rows->pos_h[t], e16 + (size_t) t * E);
+    } else {
+        t_.gather(g, slot, tokens, T, pos0, e16);
+    }
     const Linear::Act ea = lin_.quant(e16, T, E);
     lin_.lin_multi({ { w_.key, key }, { w_.value, value } }, ea, T);
     ple::gate(key, res, lin_.f32(w_.norm_key), lin_.f32(w_.norm_query), T, d.hc, d.d_model, d.eps, gate, g.s);
     if (tentative) g.copy(L.hist_snap, L.hist, hist_floats());
-    ple::apply(value, gate, lin_.f32(w_.norm_conv), lin_.d(w_.conv1d).as<half>(), L.hist, T, d.hc, d.d_model, d.conv,
-               d.ngram, d.eps, normed, res, g.s);
+    if (rows) {   // and the conv history is per slot: each row advances its own slot's hist by one row
+        for (int t = 0; t < T; ++t)
+            ple::apply(value + (size_t) t * d.d_model, gate + (size_t) t * d.hc, lin_.f32(w_.norm_conv),
+                       lin_.d(w_.conv1d).as<half>(), s_[rows->slot_h[t]].hist, 1, d.hc, d.d_model, d.conv, d.ngram,
+                       d.eps, normed + (size_t) t * d.hc_dim(), res + (size_t) t * d.hc_dim(), g.s);
+    } else {
+        ple::apply(value, gate, lin_.f32(w_.norm_conv), lin_.d(w_.conv1d).as<half>(), L.hist, T, d.hc, d.d_model, d.conv,
+                   d.ngram, d.eps, normed, res, g.s);
+    }
     if (tentative) g.copy(L.normed_rows, normed, (size_t) T * d.hc_dim());
     sc.release(m);
 }

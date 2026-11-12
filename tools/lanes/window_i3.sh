@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# I3 GPU window (docs/LANES-EXECUTOR.md Stage I3): does ONE decode pass carrying a row per sequence slot beat one
+# pass per slot? THE EXECUTOR ONLY WRITES THIS; the planner launches it:
+#     timeout 1800 bash tools/lanes/window_i3.sh
+#
+# IT BUILDS NOTHING AND ONLY RUNS THE BENCH. Build first, on CPU, while the server is live:
+#     cmake --build build-dsv41 --target tk-bench-xslot -j 8      (check `nproc` load; leave cores for the server)
+#
+# Never touches GPUs 0,3 (rented): CUDA_VISIBLE_DEVICES=1,2 and nothing else. The only pm2 action is the stop/start
+# pair for truss-x31-2gpu; finish() runs on EVERY exit path so the live server never stays down.
+#
+# DOORBELL CHANGE (as in I2): the executor's /tmp is private to its sandbox, so this window rings by appending to
+# $REPO/docs/lanes/doorbell.txt, NOT /tmp/lanes/doorbell.
+#
+# Why: I2 measured that at C=8 a slot's pass costs the same as at C=1 (GPU 2 over its 24 layers: rows=1 moe_total
+# 6.05 ms / mixer 2.95; rows=8 moe_total 14.88 / mixer 3.59) - rows are cheap, passes are expensive (6105 passes in
+# 112.7 s with only 2 in flight). So the engine change is: one pass carrying rows of SEVERAL slots. That is
+# Pipeline::xrows + Options::xslot (TRUSS_XSLOT, default off, golden unchanged) and the per-row slot/position path in
+# the three stateful blocks (attn_dsa.cu, gdn.cu, ple.cu). This window MEASURES it: S = 1, 2, 4, 8 slots, one real
+# prompt each, greedy argmax, NO drafts and no MTP.
+#
+# Flow: preflight (GPUs 1,2 visible; job-capped canary; model + 8 prompt .i32 files; the bench binary EXISTS - this
+#   window never compiles; pm2 app listed; no stale tk-bench-xslot) -> pm2 stop truss-x31-2gpu -> wait_ram +
+#   CAP_GB=cap_gib (abort the arm below 56) -> ONE bench process under job-capped ${CAP_GB}G with the SERVED env
+#   (split 24 on device 1, pcie 0.2, act fp16, kv int8, expert 13 GB, 22 CPU threads, n-ctx 196608, chunk 8192,
+#   TRUSS_SLOTS=8) plus TRUSS_XSLOT=1 and TRUSS_PROFILE_SECTIONS=1 TRUSS_SECT_CSV=$LOGD/sect.csv ->
+#   restore (pm2 start + health + 275 W) -> OFFLINE (CPU only): parse the bench's stdout and the per-stage CSV line
+#   ranges it marked -> docs/lanes/I3-results.md + TRACKER row + docs/lanes/LOG.md -> doorbell I3 DONE.
+#
+# READ THE MIXER NUMBER THIS WAY: the state-touching kernels (DSA rope/prepare/select/attention, GDN conv/delta-rule,
+# PLE gather/hist) run once PER ROW inside a cross-slot pass (existing kernels at T=1, bit-exact against the solo
+# path), so the mixer section at S=8 carries S x the launches of a solo pass. The batched half - quant, the dense
+# projections, the MoE, the HC mixes and the head - is where I2 put the cost, and that half is genuinely batched.
+#
+# DEVIATIONS from the brief (all flagged in the doorbell line):
+#  * The brief's data/prompt_code4k.i32 does not exist; the 8 DIFFERENT REAL prompts are the E2/W1 stage-1 ids
+#    /home/green-gpu/lanes-e2/w1/in/P1_lane_{1..8}.i32, truncated to the first 1024 ids each (plen).
+#  * The correctness gate is row r's token at each step vs the SAME SLOT decoding alone from the same prompt - 64
+#    steps per slot, printed as "gate rows=... mismatches=..." plus the first mismatch's row/step/tokens.
+#  * profile.cc writes ONE FILE PER STAGE: TRUSS_SECT_CSV=.../sect.csv becomes sect.csv.d0 = GPU 1 (x16, 24 layers)
+#    and sect.csv.d1 = GPU 2 (x8, the rest), same mapping as I2. The bench prints the line count of both at every
+#    phase boundary, which is what slices the per-stage, per-S, per-arm sections.
+#  * Every tok/s here is measured WITH TRUSS_PROFILE_SECTIONS=1 (event record + one sync + CSV per pass per stage);
+#    compare against I2's C=1/C=8 (profile ON) and I1b a5 (profile OFF), not against the live server.
+#  * The window itself writes I3-results.md + TRACKER + LOG after the restore (measured values only).
+
+set -euo pipefail
+REPO=/home/green-gpu/trellis-kernel
+LOGD=${LOGD:-/tmp/lanes/i3}
+DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
+D=$HOME/ML_projects/flashnext
+MODEL=$D/20261003_x31/data/flashnext-x31-00001-of-00002.gguf
+USAGE=$REPO/data/usage_strata_rank.f32
+PIND=/home/green-gpu/lanes-e2/w1/in
+BENCH=$REPO/build-dsv41/tk-bench-xslot
+STEPS=${STEPS:-64}
+NCTX=${NCTX:-196608}
+CHUNK=${CHUNK:-8192}
+PLEN=${PLEN:-1024}
+WARM=${WARM:-8}
+SIZES=${SIZES:-1,2,4,8}
+SECT0=$LOGD/sect.csv.d0               # stage 0 = GPU 1 (x16): layers 0-23
+SECT1=$LOGD/sect.csv.d1               # stage 1 = GPU 2 (x8): layers 24.., head
+CAP_GB_MAX=84
+
+mkdir -p "$LOGD"
+exec 2>&1
+say() { echo "[$(date +%H:%M:%S)] $*"; }
+ring() { RANG=1; mkdir -p "$(dirname "$DB")" 2>/dev/null || true; echo "$(date +%H:%M) $*" >> "$DB"; say "rang: $*"; }
+lines_of() { local f=$1; [ -f "$f" ] && wc -l < "$f" || echo 0; }
+
+cap_gib() {   # ceiling from the RAM free right now (job-capped refuses above MemAvailable - 12 GiB)
+    local av=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1048576 ))
+    local c=$(( av - 16 ))   # the guard margin (12 GiB) plus room for a renter
+    [ "$c" -gt "$CAP_GB_MAX" ] && c=$CAP_GB_MAX
+    echo "$c"
+}
+
+wait_ram() {   # I1b/I2: job-capped's preflight REFUSES (exit 75) while the PREVIOUS server's RAM is not back
+    local t0 av now
+    t0=$(date +%s)
+    while :; do
+        av=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1048576 ))
+        [ $(( av - 12 )) -ge 84 ] && { say "RAM ready: MemAvailable ${av} GiB (room $(( av - 12 )) GiB) after $(( $(date +%s) - t0 )) s"; return 0; }
+        now=$(date +%s)
+        [ $(( now - t0 )) -ge 180 ] && { say "RAM wait timed out (180 s): MemAvailable ${av} GiB, room $(( av - 12 )) GiB < 84"; return 1; }
+        sleep 2
+    done
+}
+
+# whole-window timeout (self re-exec once)
+if [ -z "${I3_NO_SELF_TIMEOUT:-}" ]; then
+    export I3_NO_SELF_TIMEOUT=1
+    exec timeout --preserve-status 1800 bash "$0" "$@"
+fi
+DEADLINE=$(( $(date +%s) + 1700 ))
+remain() { echo $(( DEADLINE - $(date +%s) )); }
+
+RANG=0
+STOPPED=0
+BENCH_PID=""
+finish() {
+    local rc=$?
+    if [ -n "$BENCH_PID" ]; then           # our own bench only; NEVER the pm2 server
+        kill -TERM "$BENCH_PID" 2>/dev/null || true
+        for _ in $(seq 1 20); do kill -0 "$BENCH_PID" 2>/dev/null || break; sleep 1; done
+        BENCH_PID=""
+    fi
+    if [ "$STOPPED" = 1 ]; then
+        pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1 || true
+        for _ in $(seq 1 90); do
+            curl -s -m 2 http://127.0.0.1:8113/health 2>/dev/null | grep -q '"status": *"ok"' && break
+            sleep 2
+        done
+    fi
+    sudo -n nvidia-smi -i 1 -pl 275 >/dev/null 2>&1 || true
+    sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
+    if [ "$RANG" = 0 ]; then
+        RANG=1
+        ring "I3 BLOCKED rc=$rc see $LOGD (window aborted; server restored)"
+    fi
+}
+trap finish EXIT
+trap 'exit 143' TERM INT
+
+# ---- W1-debug lesson: job-capped uses systemd-run --user; a bare shell has no bus ------------------------
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+# ---- preflight ------------------------------------------------------------------------------------------
+nvidia-smi -L | grep -q "GPU 1" && nvidia-smi -L | grep -q "GPU 2" || { ring "I3 BLOCKED nvidia-smi cannot see GPUs 1,2"; exit 1; }
+test -x "$HOME/bin/job-capped" || { ring "I3 BLOCKED ~/bin/job-capped missing"; exit 1; }
+~/bin/job-capped 24G /bin/true || { ring "I3 BLOCKED job-capped canary rc=$? (75 = not enough RAM free; 137 = cap unit; 1/75 = no systemd user bus)"; exit 1; }
+say "job-capped canary ok"
+test -f "$MODEL" || { ring "I3 BLOCKED model $MODEL missing"; exit 1; }
+test -f "$USAGE" || { ring "I3 BLOCKED usage file $USAGE missing"; exit 1; }
+test -x "$BENCH" || { ring "I3 NEED tk-bench-xslot is not built (run: cmake --build build-dsv41 --target tk-bench-xslot -j 8) - this window builds nothing"; exit 1; }
+PROMPTS=""
+for i in 1 2 3 4 5 6 7 8; do
+    f=$PIND/P1_lane_$i.i32
+    test -f "$f" || { ring "I3 BLOCKED prompt $f missing"; exit 1; }
+    PROMPTS="$PROMPTS${PROMPTS:+,}@$f"
+done
+pm2 list | grep -q "truss-x31-2gpu" || { ring "I3 BLOCKED pm2 app truss-x31-2gpu not listed"; exit 1; }
+pgrep -f "tk-bench-xslot" >/dev/null 2>&1 && { ring "I3 BLOCKED a stale tk-bench-xslot is still running"; exit 1; }
+curl -s -m 3 http://127.0.0.1:8113/health | grep -q '"status": *"ok"' && say "live server healthy before the window" \
+    || say "WARNING: :8113 not healthy before the window (proceeding; finish() still restores via pm2)"
+sudo -n nvidia-smi -i 1 -pl 250 | tail -1
+sudo -n nvidia-smi -pl 250 -i 2 | tail -1
+cd "$REPO"
+rm -f "$SECT0" "$SECT1"           # fresh per-stage CSVs: the bench's marks count from 0
+
+# ---- pm2 stop (the only window allowed to) + the RAM ceiling --------------------------------------------
+pm2 stop truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1; STOPPED=1
+sleep 5   # the server's ~33 GiB of anon goes back to the pool before the cap is read from MemAvailable
+CAP_GB=$(cap_gib)
+say "ceiling right now ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
+
+ST_BENCH=NOT_RUN
+if [ "$(remain)" -lt 600 ]; then
+    ST_BENCH=SKIPPED
+    say "bench SKIPPED (only $(remain)s left of the window budget)"
+elif [ "$CAP_GB" -lt 56 ]; then
+    ST_BENCH=SKIP_RAM
+    say "bench SKIP_RAM (cap ${CAP_GB}G < 56G)"
+else
+    # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
+    env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
+        TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
+        TRUSS_CPU_TRELLIS=1 TRUSS_CPU_DYNAMIC=1 TRUSS_PCIE_FRAC=0.2 TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
+        TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
+        TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
+        TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$LOGD/sect.csv" \
+        ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) - 90 ))" "$BENCH" \
+        "$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM" \
+        > "$LOGD/xslot.log" 2> "$LOGD/xslot.err" &
+    BENCH_PID=$!
+    say "bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN sizes=$SIZES)"
+    BENCH_RC=0
+    wait "$BENCH_PID" || BENCH_RC=$?
+    BENCH_PID=""
+    say "bench rc=$BENCH_RC (log $LOGD/xslot.log)"
+    [ "$BENCH_RC" = 0 ] && ST_BENCH=OK || ST_BENCH="FAIL_RC$BENCH_RC"
+    grep -c "^xslot: " "$LOGD/xslot.log" > "$LOGD/xslot_lines.txt" 2>/dev/null || true
+fi
+
+# ---- restore NOW (finish() also does it on any exit path) -----------------------------------------------
+pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1 || true
+STOPPED=0
+for _ in $(seq 1 90); do
+    curl -s -m 2 http://127.0.0.1:8113/health 2>/dev/null | grep -q '"status": *"ok"' && break
+    sleep 2
+done
+curl -s -m 3 http://127.0.0.1:8113/health | grep -q '"status": *"ok"' && say "live server healthy again" \
+    || say "WARNING: :8113 still not healthy after pm2 start"
+sudo -n nvidia-smi -i 1 -pl 275 >/dev/null 2>&1 || true
+sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
+
+# ---- OFFLINE (CPU only): parse the bench output + the per-stage CSV ranges ------------------------------
+python3 - "$REPO" "$LOGD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" <<'PY'
+import datetime, re, sys
+REPO, LOGD, ST, STEPS, NCTX, CHUNK, PLEN = sys.argv[1:8]
+DOOR = ["route_publish", "wait_plan", "wait_copies", "window", "cpu_join", "helper_join", "tail"]
+LAYER = ["ple_attn_mix", "mixer", "hc_mix", "moe_total", "shared", "combine"]
+DEV = [("d0", "GPU 1 (stage 0, x16, layers 0-23)"), ("d1", "GPU 2 (stage 1, x8, rest + head)")]
+fmt = lambda v, n=3: "-" if v is None else f"{v:.{n}f}"
+
+# ---- the bench's own lines
+arms, gate, sect, marks, hdr = {}, {}, {}, [], []
+try:
+    txt = open(f"{LOGD}/xslot.log", errors="replace").read()
+except OSError:
+    txt = ""
+for ln in txt.splitlines():
+    if ln.startswith("xslot: ") and " experts resident" in ln:
+        hdr.append(ln)
+    m = re.match(r"xslot: S=(\d+) arm=(\w+) pass_ms mean=([\d.]+) median=([\d.]+) min=([\d.]+) max=([\d.]+) "
+                 r"tok_s_agg=([\d.]+) tok_s_per_slot=([\d.]+)", ln)
+    if m:
+        S, arm = int(m.group(1)), m.group(2)
+        arms[(S, arm)] = dict(mean=float(m.group(3)), med=float(m.group(4)), lo=float(m.group(5)), hi=float(m.group(6)),
+                              agg=float(m.group(7)), per=float(m.group(8)))
+    m = re.match(r"xslot: S=(\d+) arm=solo group_ms mean=([\d.]+) median=([\d.]+) min=([\d.]+) max=([\d.]+) "
+                 r"pass_ms=([\d.]+) tok_s_agg=([\d.]+) tok_s_per_slot=([\d.]+)", ln)
+    if m:
+        S = int(m.group(1))
+        arms[(S, "solo")] = dict(mean=float(m.group(2)), med=float(m.group(3)), lo=float(m.group(4)), hi=float(m.group(5)),
+                                 agg=float(m.group(7)), per=float(m.group(8)))
+    m = re.match(r"xslot: S=(\d+) gate rows=(\d+) mismatches=(\d+) (\w+)", ln)
+    if m:
+        gate[int(m.group(1))] = (int(m.group(2)), int(m.group(3)), m.group(4))
+    m = re.match(r"xslot: S=(\d+) gate first mismatch row=(\d+) step=(\d+) batched=(-?\d+) alone=(-?\d+)", ln)
+    if m:
+        gate[int(m.group(1))] = gate.get(int(m.group(1)), (0, 0, "?")) + (m.group(2), m.group(3), m.group(4), m.group(5))
+    m = re.match(r"xslot: S=(\d+) (\w+) sect/pass ms ple_attn_mix=([\d.]+) mixer=([\d.]+) hc_mix=([\d.]+) "
+                 r"moe_total=([\d.]+) shared=([\d.]+) combine=([\d.]+) \| moe router=([\d.]+) wait_plan=([\d.]+) "
+                 r"wait_copies=([\d.]+) expert=([\d.]+)", ln)
+    if m:
+        sect[(int(m.group(1)), m.group(2))] = [float(g) for g in m.groups()[2:]]
+    m = re.match(r"xslot: phase (\S+) S=(\d+) csv_lines d0=(-?\d+) d1=(-?\d+)", ln)
+    if m:
+        marks.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+
+# ---- per-stage, per-phase section means from the CSV line ranges the bench marked
+def parse(dev, lo, hi):
+    """sum each named column over rows [lo, hi) of sect.csv.<dev>; returns (ms per pass per section, passes)"""
+    try:
+        f = open(f"{LOGD}/sect.csv.{dev}", errors="replace")
+    except OSError:
+        return None, 0
+    head, tot, passes = None, dict.fromkeys(DOOR + LAYER, 0.0), set()
+    i = 0
+    for ln in f:
+        if ln.startswith("#"):
+            head = ln[1:].split()
+            continue
+        if head is None or i < lo:
+            i += 1
+            continue
+        if i >= hi:
+            break
+        p = ln.split(",") if "," in ln else ln.split()
+        if len(p) < len(head):
+            i += 1
+            continue
+        try:
+            passes.add(p[head.index("pass")])
+            for k in DOOR + LAYER:
+                tot[k] += float(p[head.index(k)])
+        except (ValueError, IndexError):
+            pass
+        i += 1
+    n = max(1, len(passes))
+    return {k: v / n for k, v in tot.items()}, n
+
+sec = {}
+for k in range(1, len(marks)):
+    (ph, S, a0, a1), (ph2, _, b0, b1) = marks[k - 1], marks[k]
+    if not ph.startswith(("xrows-timed", "solo-timed")):
+        continue
+    arm = "xrows" if ph.startswith("xrows") else "solo"
+    for dev, (lo, hi) in (("d0", (a0, b0)), ("d1", (a1, b1))):
+        if lo < 0 or hi <= lo:
+            continue
+        s, n = parse(dev, lo, hi)
+        if s:
+            sec[(dev, S, arm)] = (s, n)
+
+# ---- the report
+md = ["# I3 - cross-slot batched decode passes (measured)", "",
+      f"Run {datetime.datetime.now():%Y-%m-%d %H:%M}, bench status **{ST}**. Stage I3, docs/LANES-EXECUTOR.md.",
+      "One decode pass carries one row of each of S sequence slots (Pipeline::xrows, Options::xslot / TRUSS_XSLOT,",
+      "default off, golden unchanged). Greedy argmax, no drafts, no MTP, 8 DIFFERENT real prompts (E2/W1 stage-1 ids,",
+      f"{PLEN} ids each, {STEPS} steps, n_ctx {NCTX}, chunk {CHUNK}, served split 24 on GPU 2, TRUSS_SLOTS=8).",
+      f"Every number below is with TRUSS_PROFILE_SECTIONS=1 (same caveat as I2).", ""]
+if hdr:
+    md += [hdr[0], ""]
+md += ["## Pass cost and throughput", "",
+       "| S | arm | ms/pass mean | median | min | max | tok/s aggregate | tok/s per slot |",
+       "|---|---|---|---|---|---|---|---|"]
+for S in sorted({k[0] for k in arms}):
+    for arm in ("xrows", "solo"):
+        a = arms.get((S, arm))
+        if not a:
+            md.append(f"| {S} | {arm} | - | - | - | - | - | - |"); continue
+        md.append(f"| {S} | {arm} | {fmt(a['mean'])} | {fmt(a['med'])} | {fmt(a['lo'])} | {fmt(a['hi'])} | "
+                  f"{a['agg']:.1f} | {a['per']:.1f} |")
+md += ["", "`arm=solo` is the baseline: S separate one-row passes (what the server does today); its ms/pass column is",
+       "the whole S-pass group, `tok/s per slot` = aggregate / S. `arm=xrows` is ONE pass carrying the S rows.", ""]
+for S in sorted({k[0] for k in arms}):
+    x, s = arms.get((S, "xrows")), arms.get((S, "solo"))
+    if x and s:
+        md.append(f"- S={S}: one cross-slot pass {fmt(x['mean'])} ms vs {S} solo passes {fmt(s['mean'])} ms "
+                  f"-> **{s['mean'] / x['mean']:.2f}x** wall, aggregate {x['agg']:.1f} vs {s['agg']:.1f} tok/s "
+                  f"(per slot {x['per']:.1f} vs {s['per']:.1f}).")
+md += ["", "## Correctness gate (row r's token == that slot decoding alone)", "",
+       "| S | rows checked | mismatches | verdict |", "|---|---|---|---|"]
+for S in sorted(gate):
+    g = gate[S]
+    md.append(f"| {S} | {g[0]} | {g[1]} | {g[2]} |")
+    if len(g) > 3:
+        md.append(f"| | | | first mismatch row={g[3]} step={g[4]} batched={g[5]} alone={g[6]} |")
+md += ["", "## Section split the bench printed (ms per pass, summed over both stages)", "",
+       "| S | arm | " + " | ".join(["ple_attn_mix", "mixer", "hc_mix", "moe_total", "shared", "combine",
+                                    "router", "wait_plan", "wait_copies", "expert"]) + " |",
+       "|" + "---|" * 12]
+for (S, arm) in sorted(sect):
+    md.append(f"| {S} | {arm} | " + " | ".join(fmt(v) for v in sect[(S, arm)]) + " |")
+for dev, label in DEV:
+    md += ["", f"## {label} - per pass, from the phase ranges of sect.csv.{dev}", "",
+           "| S | arm | passes | " + " | ".join(LAYER) + " | " + " | ".join(DOOR) + " |",
+           "|" + "---|" * (3 + len(LAYER) + len(DOOR))]
+    for S in sorted({k[0] for k in arms}):
+        for arm in ("xrows", "solo"):
+            r = sec.get((dev, S, arm))
+            if not r:
+                md.append(f"| {S} | {arm} | - | " + " | ".join(["-"] * (len(LAYER) + len(DOOR))) + " |"); continue
+            s, n = r
+            md.append(f"| {S} | {arm} | {n} | " + " | ".join(fmt(s[k]) for k in LAYER + DOOR) + " |")
+md += ["", "## Phase marks (lines of sect.csv.d0 / .d1 when the bench marked each phase)", "",
+       "| phase | S | d0 | d1 |", "|---|---|---|---|"]
+for ph, S, a0, a1 in marks:
+    md.append(f"| {ph} | {S} | {a0} | {a1} |")
+md += ["", "## How to read the mixer section", "",
+       "A cross-slot pass batches everything state-free (the q8 quant, the dense projections through `lin_multi`, the",
+       "MoE, the HC mix/combine, the GDN output norm, the PLE gate, embed and the head) and runs EVERY state-touching",
+       "kernel once per row - DSA rope/prepare_qkv/prepare_index/select/attention, GDN conv + delta-rule, PLE gather +",
+       "hist - against that row's own slot and position (the existing kernels at T=1, so each row is bit-identical to",
+       "the solo pass on its slot). The mixer section at S=8 therefore carries 8x the LAUNCHES of a solo pass: read it",
+       "as a pessimistic bound on the mixer, not as the batched mixer's cost. Batching those kernels per row (grid.z=T",
+       "with a per-row state offset, plus coalesced per-slot state allocs) is the follow-up this measurement prices.",
+       ""]
+open(f"{REPO}/docs/lanes/I3-results.md", "w").write("\n".join(md) + "\n")
+
+# ---- TRACKER row (next free number) + docs/lanes/LOG.md line - append only
+txt = open(f"{REPO}/TRACKER.md", errors="replace").read()
+nums = [int(m) for m in re.findall(r"^\| (\d+) \|", txt, re.M)]
+n = (max(nums) + 1) if nums else 1
+one = arms.get((1, "solo")) or arms.get((1, "xrows"))
+best = max([S for S in {k[0] for k in arms} if (S, "xrows") in arms and (S, "solo") in arms], default=None)
+X = arms.get((best, "xrows")) if best else None      # the largest S with both arms
+A = arms.get((best, "solo")) if best else None
+sp = f"{A['mean'] / X['mean']:.2f}x" if X and A else "-"
+gsum = ", ".join(f"S{S}:{gate[S][2]}({gate[S][1]})" for S in sorted(gate)) or "none"
+agg = f"{X['agg']:.1f} vs {A['agg']:.1f} tok/s" if X and A else "n/a"
+per = f"{X['per']:.1f} vs {A['per']:.1f} tok/s" if X and A else "n/a"
+row = (f"| {n} | 11-12 | Lanes I3: one decode pass carrying a row per sequence slot (measured) | "
+       f"TRUSS_XSLOT (Options::xslot, default off, golden unchanged) + Pipeline::xrows + per-row slot/pos in "
+       f"attn_dsa/gdn/ple; {ST} at n_ctx {NCTX} split24 S=1,2,4,8 real prompts x{STEPS} steps; "
+       f"S=1 solo {fmt(one['mean']) if one else '-'} ms/pass; S={best} xrows {fmt(X['mean']) if X else '-'} "
+       f"vs solo {fmt(A['mean']) if A else '-'} ms = {sp}, agg {agg}; gate {gsum}; "
+       f"table docs/lanes/I3-results.md; raw {LOGD} |")
+open(f"{REPO}/TRACKER.md", "a").write(row + "\n")
+now = datetime.datetime.now().strftime("%H:%M")
+open(f"{REPO}/docs/lanes/LOG.md", "a").write(
+    f"- {now} I3 window run (planner launched): bench={ST}; one cross-slot pass vs S solo passes at S=1,2,4,8, "
+    f"S={best} speedup {sp} (agg {agg}, per slot {per}); gate {gsum}; "
+    f"sections per stage in docs/lanes/I3-results.md; raw {LOGD}.\n")
+with open(f"{LOGD}/done_line.txt", "w") as f:
+    f.write(f"I3 DONE bench={ST} S1={fmt(one['mean']) if one else '-'}ms S{best}x={fmt(X['mean']) if X else '-'} "
+            f"vs solo={fmt(A['mean']) if A else '-'} speedup={sp} agg={agg} gate={gsum}; "
+            f"table docs/lanes/I3-results.md\n")
+print("I3-results.md + TRACKER row", n, "written")
+PY
+
+DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "I3 DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")
+ring "$DONE_LINE"
+trap - EXIT

@@ -53,6 +53,9 @@ void apply_env(Options & o)
     ints("TRUSS_LAYER_SPLITS", o.layer_splits);
     ints("TRUSS_SPLIT_DEVICES", o.split_devices);
     f("TRUSS_SLOTS", o.slots);                 // sequence slots
+    // I3: one decode pass carrying rows of SEVERAL slots (Pipeline::xrows). Default off: every existing path is the
+    // ordinary one-slot-per-pass engine, so the golden run is unchanged until someone sets this.
+    if (const char * e = std::getenv("TRUSS_XSLOT"); e && std::atoi(e)) o.xslot = true;
     if (const char * e = std::getenv("TRUSS_PLE_DIRECT"); e && !std::atoi(e)) o.direct_tables = false;   // A/B
     if (const char * e = std::getenv("TRUSS_RING_GB")) o.ring_bytes_override = (size_t) (std::atof(e) * (1ull << 30));
     // a fixed VRAM budget for the routed experts instead of "all free memory": a test beside another GPU job (#118)

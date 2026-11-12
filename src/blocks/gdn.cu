@@ -29,7 +29,8 @@ void Gdn::alloc_slots(engine::Stage & st, int n_slots, int, int spec_rows)
     }
 }
 
-void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative)
+void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative,
+                  const engine::RowMap * rows)
 {
     Slot & L = s_[slot];
     Scratch & sc = *g.sc;
@@ -44,16 +45,31 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     half * o16 = sc.alloc<half>((size_t) T * vd);
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     lin_.lin_multi({ { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } }, ia, T);
-    if (tentative) {   // accept() may redo the accepted rows from these
-        g.copy(L.conv_snap, L.conv, d_.conv_floats());
-        g.copy(L.raw_qkv, qkv, (size_t) T * d_.conv_dim());
-        g.copy(L.raw_alpha, alpha, (size_t) T * Hv);
-        g.copy(L.raw_beta, beta_raw, (size_t) T * Hv);
+    engine::require(!rows || !tentative, "Gdn: a cross-slot pass is never tentative");
+    if (rows) {   // I3: one row per slot - each row advances ITS OWN slot's conv rows and recurrent state by one step
+        engine::require(rows->T == T, "Gdn: RowMap T does not match the chunk");
+        for (int t = 0; t < T; ++t) {
+            Slot & R = s_[rows->slot_h[t]];
+            gdn::prepare(dm, qkv + (size_t) t * d_.conv_dim(), lin_.f32(w_.conv1d), R.conv, alpha + (size_t) t * Hv,
+                         beta_raw + (size_t) t * Hv, lin_.f32(w_.dt_bias), lin_.f32(w_.a), 1, d_.eps,
+                         q + (size_t) t * kd, k + (size_t) t * kd, v + (size_t) t * vd, gt + (size_t) t * Hv,
+                         beta + (size_t) t * Hv, g.s);
+            gdn::delta_rule(q + (size_t) t * kd, k + (size_t) t * kd, v + (size_t) t * vd, gt + (size_t) t * Hv,
+                            beta + (size_t) t * Hv, R.state(), R.state(), core + (size_t) t * vd, 1, d_.groups, Hv,
+                            g.s);
+        }
+    } else {
+        if (tentative) {   // accept() may redo the accepted rows from these
+            g.copy(L.conv_snap, L.conv, d_.conv_floats());
+            g.copy(L.raw_qkv, qkv, (size_t) T * d_.conv_dim());
+            g.copy(L.raw_alpha, alpha, (size_t) T * Hv);
+            g.copy(L.raw_beta, beta_raw, (size_t) T * Hv);
+        }
+        gdn::prepare(dm, qkv, lin_.f32(w_.conv1d), L.conv, alpha, beta_raw, lin_.f32(w_.dt_bias), lin_.f32(w_.a), T,
+                     d_.eps, q, k, v, gt, beta, g.s);
+        gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T,
+                        d_.groups, Hv, g.s);
     }
-    gdn::prepare(dm, qkv, lin_.f32(w_.conv1d), L.conv, alpha, beta_raw, lin_.f32(w_.dt_bias), lin_.f32(w_.a), T, d_.eps,
-                 q, k, v, gt, beta, g.s);
-    gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T, d_.groups, Hv,
-                    g.s);
     gdn::output_norm(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
     lin_.lin(w_.out, o16, T, out);
     sc.release(m);

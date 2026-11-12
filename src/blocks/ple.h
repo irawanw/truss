@@ -58,7 +58,11 @@ public:
     static void add_tensors(Linear & lin, const PleWeights & w);
     static size_t scratch_per_row(const PleDims & d);
     // res [T][hc][d] += the layer's PLE term (and its history advances)
-    void forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, float * res, bool tentative);
+    // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t] at position
+    // rows->pos_h[t]: its n-gram window comes from that slot's tail and its conv history from that slot's hist, while
+    // the projections and the gate run once for the chunk. nullptr: the ordinary path.
+    void forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, float * res, bool tentative,
+                 const engine::RowMap * rows = nullptr);
 
     void alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows) override;
     void reset(engine::Stage & st, int slot) override;

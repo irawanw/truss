@@ -173,7 +173,7 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
     engine::Gpu & g = st.gpu();
     Scratch & sc = *g.sc;
     const int T = c.T;
-    if (ple_table_) ple_table_->set_next(c.next, c.next_T);
+    if (ple_table_ && !c.row_slot) ple_table_->set_next(c.next, c.next_T);   // the lookahead is keyed on one slot
     // pos3 arrives as the host [3][stride] table of the whole prompt: DSA reads it in kernels, so stage this chunk's
     // rows [row0, row0 + T) as a device [3][T] block and hand the kernels a row0 = 0 view of it
     const int * pos3 = c.x.pos3;
@@ -186,6 +186,12 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
         pos3 = pos3_dev_, p3_stride = T, p3_row0 = 0;
     }
     const size_t base = sc.mark();
+    // I3 (Options::xslot): a cross-slot chunk - row t belongs to slot c.row_slot_h[t] at position c.row_pos_h[t].
+    // The RowMap is what the three stateful blocks below read; every other block here (embed, the HC mixes, the MoE,
+    // the head) is row-independent and needs nothing.
+    const engine::RowMap rmap{ c.row_slot, c.row_pos, c.row_slot_h, c.row_pos_h, T };
+    const engine::RowMap * rows = c.row_slot ? &rmap : nullptr;
+    if (rows) engine::require(!pos3, "qwen4exp: a cross-slot pass has no 3-D positions");
     // a layer's closing combine is folded into the next layer's first norm: out and inject sit at the same scratch
     // offsets every layer and are read by that first kernel before anything rewrites them
     bool pend_combine = false;
@@ -197,13 +203,13 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
         float * inject = sc.alloc((size_t) T * c_.hc);
         half * mixed16 = sc.alloc<half>((size_t) T * c_.d_model);
         st.prof().record(l, 0, g.s);
-        if (ple_[i]) ple_[i]->forward(g, c.slot, c.tokens, T, c.pos0, res, c.tentative);
+        if (ple_[i]) ple_[i]->forward(g, c.slot, c.tokens, T, c.pos0, res, c.tentative, rows);
         hc_->mix(L.hc_attn, res, T, mixed, mixed16, inject, pend_combine ? out : nullptr, pend_combine ? inject : nullptr);
         pend_combine = false;
         st.prof().record(l, 1, g.s);
-        if (gdn_[i]) gdn_[i]->forward(g, c.slot, mixed16, T, out, c.tentative);
+        if (gdn_[i]) gdn_[i]->forward(g, c.slot, mixed16, T, out, c.tentative, rows);
         else dsa_[i]->forward(g, c.slot, mixed16, c.pos0, T, out, c.tentative,
-                              dsa::RopePos{ pos3, nullptr, p3_stride, p3_row0, c.x.rope_delta });
+                              dsa::RopePos{ pos3, nullptr, p3_stride, p3_row0, c.x.rope_delta }, rows);
         st.prof().record(l, 2, g.s);
         hc_->mix(L.hc_ffn, res, T, mixed, mixed16, inject, out, inject);   // combine #1 fused into the norm (L3)
         moe_[i]->forward(g, mixed, mixed16, T, out, c.stream, st.moe_ws(), st.moe_rows());

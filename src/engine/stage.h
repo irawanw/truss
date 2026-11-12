@@ -69,6 +69,10 @@ public:
     void settle();                             // the slot's deferred accept on this (front) stage
     void run_chunk(const int32_t * tokens, int pos0, int T, const LayerHook & hook, bool tentative,
                    const int32_t * next_tokens = nullptr, int next_T = 0, const ChunkExtra & x = {});
+    // I3 (Options::xslot): a cross-slot batched pass - T rows, row t is one step of sequence slot row_slot[t] at
+    // position row_pos[t]. Decode-size (fetch) only: no verify window, no lookahead, no drafter, no 3-D positions.
+    // The last pass's row count is what head() may read (as with run_chunk).
+    void run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T);
     void head(int first, int n, float * logits);
     void accept(int n);
     void checkpoint(int pos);

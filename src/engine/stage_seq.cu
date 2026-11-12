@@ -99,6 +99,65 @@ void Stage::run_chunk(const int32_t * tokens, int pos0, int T, const LayerHook &
     if (Drafter * d = model_->drafter()) d->on_commit(*this, c);
 }
 
+// I3 (Options::xslot): one pass carrying rows of SEVERAL slots - row t is one step of sequence slot row_slot[t] at
+// position row_pos[t]. Decode-size (fetch) only: the rows are the size a decode pass has, so the small buffers, the
+// MoE ring mode and the hand-off are exactly run_chunk's decode path; what differs is that the chunk names a slot and
+// a position per row (Chunk.row_slot / row_pos, model.h) instead of one for the chunk, each row's token commits to
+// its own slot, and no verify window / drafter / 3-D position exists on this path.
+void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T)
+{
+    require(o_.xslot, "run_rows() needs Options::xslot (TRUSS_XSLOT=1)");
+    require(T > 0 && T <= max_chunk_, "cross-slot pass of " + std::to_string(T) + " rows (max " +
+                                          std::to_string(max_chunk_) + ")");
+    SlotState & ss = slots_[slot_];
+    require(!ss.open, "run_rows() before accept() of the previous verify()");
+    int pmin = row_pos[0], pmax = row_pos[0];
+    for (int t = 0; t < T; ++t) {
+        require(row_slot[t] >= 0 && row_slot[t] < (int) slots_.size(), "run_rows(): no such slot");
+        require(row_pos[t] + 1 <= seq_ctx_, "cross-slot row past this slot's seq_ctx");
+        for (int u = 0; u < t; ++u)
+            require(row_slot[u] != row_slot[t], "run_rows(): two rows of one pass name the same slot");
+        pmin = std::min(pmin, row_pos[t]), pmax = std::max(pmax, row_pos[t]);
+    }
+    if (moe_) moe_->check_driver();
+    kv_reserve(pmax + 1, false);
+    use(small_);
+    if (moe_) moe_->begin_ring(), moe_->adapt_tick(), moe_->set_split(false);
+    g_.sc->reset();
+    // the kernels index the rows by slot / position on the device: stage both arrays below everything the layers need
+    int * dev = g_.sc->alloc<int>(2 * (size_t) T);
+    TRUSS_CUDA(cudaMemcpyAsync(dev, row_slot, sizeof(int) * T, cudaMemcpyHostToDevice, g_.s));
+    TRUSS_CUDA(cudaMemcpyAsync(dev + T, row_pos, sizeof(int) * T, cudaMemcpyHostToDevice, g_.s));
+    const Chunk c{ tokens, pmin, T, row_slot[0], false, false, nullptr, 0, ChunkExtra{},
+                   dev, dev + T, row_slot, row_pos };
+    const size_t row_bytes = sizeof(float) * (size_t) T * fam_.res_width();
+    if (first_) {
+        model_->embed(*this, c, cur_.res);
+    } else {
+        spin_until("run_rows: the previous stage's hand-off", *prev,
+                   [&] { return prev->handed.load(std::memory_order_acquire) > taken.load(); });
+        TRUSS_CUDA(cudaStreamWaitEvent(g_.s, prev->out_ready_, 0));
+        TRUSS_CUDA(cudaMemcpyAsync(cur_.res, prev->out_host_, row_bytes, cudaMemcpyHostToDevice, g_.s));
+        TRUSS_CUDA(cudaEventRecord(in_taken_, g_.s));
+        taken.fetch_add(1, std::memory_order_release);
+    }
+    model_->layers(*this, c, cur_.res, nullptr);
+    if (!last_) {
+        if (next) {
+            spin_until("run_rows: the next stage taking the hand-off", *next,
+                       [&] { return next->taken.load(std::memory_order_acquire) >= handed.load(); });
+            TRUSS_CUDA(cudaStreamWaitEvent(g_.s, next->in_taken_, 0));
+        }
+        TRUSS_CUDA(cudaMemcpyAsync(out_host_, cur_.res, row_bytes, cudaMemcpyDeviceToHost, g_.s));
+        TRUSS_CUDA(cudaEventRecord(out_ready_, g_.s));
+        handed.fetch_add(1, std::memory_order_release);
+    }
+    prof_->flush(T, -1);
+    ss.last_T = T;   // head(0, T) reads this pass's rows, like after run_chunk
+    for (int t = 0; t < T; ++t)   // each row's token is committed to its OWN slot
+        for (Stateful * s : states_) s->commit(*this, row_slot[t], tokens + t, 1);
+}
+
 void Stage::head(int first, int n, float * logits)
 {
     require(first >= 0 && n > 0 && first + n <= slots_[slot_].last_T, "head rows outside the last chunk");

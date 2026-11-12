@@ -3,6 +3,8 @@
 #include "engine/stage.h"
 #include "kernels/dsa/dsa_prepare.cuh"
 
+#include <algorithm>
+
 namespace truss::blocks {
 
 template <class S> void Dsa<S>::add_tensors(Linear & lin, const DsaWeights & w)
@@ -50,7 +52,7 @@ template <class S> void Dsa<S>::alloc_slots(engine::Stage & st, int n_slots, int
 
 template <class S>
 void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int T, float * out, bool tentative,
-                     const dsa::RopePos & rp_in)
+                     const dsa::RopePos & rp_in, const engine::RowMap * rows)
 {
     dsa::RopePos rp = rp_in;
     rp.sec = d_.rope_sec;
@@ -68,9 +70,42 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
     half * att16 = sc.alloc<half>((size_t) T * H * D);
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     lin_.lin_multi({ { w_.q, qfull }, { w_.k, k }, { w_.v, v }, { w_.idx_q, iq }, { w_.idx_k, ik } }, ia, T);
+    engine::require(!rows || (!tentative && !rp.pos3), "Dsa: a cross-slot pass is text-only and never tentative");
     if (tentative) {
         g.copy(L.partial_snap, L.idx_partial, partial_floats());
         g.copy(L.raw_ik, ik, (size_t) T * ID);
+    }
+    if (rows) {
+        // I3 cross-slot pass: rows->T rows, row t = one step of slot rows->slot_h[t] at position rows->pos_h[t].
+        // Everything above (the quant and the five projections) ran once for the whole chunk; every kernel below
+        // touches a per-slot array, so it runs per row against that row's slot and position.
+        engine::require(rows->T == T, "Dsa: RowMap T does not match the chunk");
+        int pmax = 0;
+        for (int t = 0; t < T; ++t) pmax = std::max(pmax, rows->pos_h[t]);
+        const size_t ws_bytes = dsa::select_workspace_bytes<S>(T, pmax + 1);
+        void * ws = sc.alloc<unsigned char>(ws_bytes);
+        const size_t aws_bytes = dsa::attention_workspace_bytes<S>(T);
+        void * aws = aws_bytes ? sc.alloc<unsigned char>(aws_bytes) : nullptr;
+        for (int t = 0; t < T; ++t) {
+            Slot & R = s_[rows->slot_h[t]];
+            const int p = rows->pos_h[t];
+            float2 * cs_t = cs + (size_t) t * S::ROPE_DIMS / 2;
+            dsa::rope_table<S>(p, 1, d_.rope_base, cs_t, rp, g.s);
+            dsa::prepare_qkv<S>(qfull + (size_t) t * H * 2 * D, k + (size_t) t * Hkv * D, v + (size_t) t * Hkv * D,
+                                lin_.f32(w_.q_norm), lin_.f32(w_.k_norm), cs_t, p, 1, d_.eps, q16 + (size_t) t * H * D,
+                                gate + (size_t) t * H * D, R.kv, g.s);
+            dsa::prepare_index<S>(iq + (size_t) t * IH * ID, ik + (size_t) t * ID, lin_.f32(w_.idx_q_norm),
+                                  lin_.f32(w_.idx_k_norm), cs_t, d_.rope_base, p, 1, d_.eps, R.idx_partial,
+                                  iq16 + (size_t) t * IH * ID, R.idx_k, rp, g.s);
+            dsa::select<S>(iq16 + (size_t) t * IH * ID, R.idx_k, p, 1, blocks + (size_t) t * S::TOP_BLOCKS, n_blocks + t,
+                           ws, ws_bytes, g.s);
+            dsa::attention<S>(q16 + (size_t) t * H * D, gate + (size_t) t * H * D, R.kv,
+                              blocks + (size_t) t * S::TOP_BLOCKS, n_blocks + t, p, 1, att16 + (size_t) t * H * D, aws,
+                              aws_bytes, g.s);
+        }
+        lin_.lin(w_.out, att16, T, out);
+        sc.release(m);
+        return;
     }
     dsa::rope_table<S>(pos0, T, d_.rope_base, cs, rp, g.s);
     dsa::prepare_qkv<S>(qfull, k, v, lin_.f32(w_.q_norm), lin_.f32(w_.k_norm), cs, pos0, T, d_.eps, q16, gate, L.kv, g.s);
