@@ -1,0 +1,91 @@
+{
+ "ts": 1794483831.0537863,
+ "file": "/tmp/lanes/proxy-out/1794483831-index.html",
+ "receipt": "8 lanes · 9008 tok in 99.9 s · per-lane tok/s 64.7/125.1/144.7 · e2e 90.1 tok/s · plan 7982 ms · tail 6556 ms · lanes 1=/tmp/lanes/proxy-out/1794483831-lane_1.txt 2=/tmp/lanes/proxy-out/1794483831-lane_2.txt 3=/tmp/lanes/proxy-out/1794483831-lane_3.txt 4=/tmp/lanes/proxy-out/1794483831-lane_4.txt 5=/tmp/lanes/proxy-out/1794483831-lane_5.txt 6=/tmp/lanes/proxy-out/1794483831-lane_6.txt 7=/tmp/lanes/proxy-out/1794483831-lane_7.txt 8=/tmp/lanes/proxy-out/1794483831-lane_8.txt",
+ "plan_ms": 7982.344388961792,
+ "secs": 99.93272233009338,
+ "lane_finish": {
+  "1": "stop",
+  "2": "stop",
+  "3": "stop",
+  "4": "stop",
+  "5": "stop",
+  "6": "stop",
+  "7": "stop",
+  "8": "stop"
+ },
+ "lanes": [
+  {
+   "k": 1,
+   "topic": "HTML/CSS Shell",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_1.txt",
+   "tok": 3153,
+   "est_tokens": 1200,
+   "secs": 48.725773334503174,
+   "finish": "stop"
+  },
+  {
+   "k": 2,
+   "topic": "Core Engine Setup",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_2.txt",
+   "tok": 1657,
+   "est_tokens": 1500,
+   "secs": 11.453773975372314,
+   "finish": "stop"
+  },
+  {
+   "k": 3,
+   "topic": "Palette & Selection",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_3.txt",
+   "tok": 559,
+   "est_tokens": 800,
+   "secs": 4.442007541656494,
+   "finish": "stop"
+  },
+  {
+   "k": 4,
+   "topic": "Canvas Input & Drawing",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_4.txt",
+   "tok": 1118,
+   "est_tokens": 1000,
+   "secs": 7.93816876411438,
+   "finish": "stop"
+  },
+  {
+   "k": 5,
+   "topic": "Undo/Redo Logic",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_5.txt",
+   "tok": 537,
+   "est_tokens": 800,
+   "secs": 4.333869218826294,
+   "finish": "stop"
+  },
+  {
+   "k": 6,
+   "topic": "Save to JSON",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_6.txt",
+   "tok": 565,
+   "est_tokens": 700,
+   "secs": 4.3943915367126465,
+   "finish": "stop"
+  },
+  {
+   "k": 7,
+   "topic": "Load from JSON",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_7.txt",
+   "tok": 524,
+   "est_tokens": 700,
+   "secs": 3.882765293121338,
+   "finish": "stop"
+  },
+  {
+   "k": 8,
+   "topic": "Render Loop & Cleanup",
+   "path": "/tmp/lanes/proxy-out/1794483831-lane_8.txt",
+   "tok": 895,
+   "est_tokens": 600,
+   "secs": 6.521287679672241,
+   "finish": "stop"
+  }
+ ]
+}

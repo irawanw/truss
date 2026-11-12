@@ -1,479 +1,143 @@
-```
-javascript
-
-
-//
- Lane
- 
-4
-:
- Palette
- UI
-
-
-(function
- ()
- {
-
-
- 
- var
- palette
-El
- =
- document
-.getElementById
-('
-palette
-');
-
-
- 
- var
- active
-Tile
- =
- 
-0
-;
-
-
-
- 
- function
- build
-Palette
-()
- {
-
-
-   
- if
- (!
-palette
-El
-)
- return
-;
-
-
-   
- palette
-El
-.innerHTML
- =
- '';
-
-
-   
- for
- (
-var
- i
- =
- 
-0
-;
- i
- <
- W
-.palette
-.length
-;
- i
-++)
- {
-
-
-     
- var
- btn
- =
- document
-.createElement
-('
-button
-');
-
-
-     
- btn
-.className
- =
- '
-palette
--btn
-';
-
-
-     
- btn
-.dataset
-.index
- =
- i
-;
-
-
-     
- btn
-.style
-.backgroundColor
- =
- W
-.palette
-[i
-];
-
-
-     
- btn
-.title
- =
- '
-Tile
- '
- +
- i
-;
-
-
-     
- if
- (
-i
- ===
- active
-Tile
-)
- btn
-.classList
-.add
-('
-active
-');
-
-
-     
- btn
-.addEventListener
-('
-click
-',
- function
- ()
- {
-
-
-       
- active
-Tile
- =
- parseInt
-(this
-.dataset
-.index
-,
- 
-1
-0
-);
-
-
-       
- update
-Active
-();
-
-
-     
- });
-
-
-     
- palette
-El
-.appendChild
-(btn
-);
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- function
- update
-Active
-()
- {
-
-
-   
- var
- btn
-s
- =
- palette
-El
- ?
- palette
-El
-.querySelectorAll
-('.
-palette
--btn
-')
- :
- [];
-
-
-   
- for
- (
-var
- i
- =
- 
-0
-;
- i
- <
- btn
-s
-.length
-;
- i
-++)
- {
-
-
-     
- if
- (
-parseInt
-(btn
-s
-[i
-].
-dataset
-.index
-,
- 
-1
-0
-)
- ===
- active
-Tile
-)
- {
-
-
-       
- btn
-s
-[i
-].
-classList
-.add
-('
-active
-');
-
-
-     
- }
- else
- {
-
-
-       
- btn
-s
-[i
-].
-classList
-.remove
-('
-active
-');
-
-
-     
- }
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- function
- get
-Active
-Tile
-()
- {
-
-
-   
- return
- active
-Tile
-;
-
-
- 
- }
-
-
-
- 
- function
- setActive
-Tile
-(idx
-)
- {
-
-
-   
- if
- (
-idx
- >=
- 
-0
- &&
- idx
- <
- W
-.palette
-.length
-)
- {
-
-
-     
- active
-Tile
- =
- idx
-;
-
-
-     
- update
-Active
-();
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- //
- Ex
-pose
- to
- global
- scope
- for
- other
- lanes
-
-
- 
- window
-.getActive
-Tile
- =
- get
-Active
-Tile
-;
-
-
- 
- window
-.set
-Active
-Tile
- =
- setActive
-Tile
-;
-
-
-
- 
- //
- Initialize
- palette
- when
- DOM
- is
- ready
-
-
- 
- if
- (
-document
-.readyState
- ===
- '
-loading
-')
- {
-
-
-   
- document
-.addEventListener
-('
-DOMContentLoaded
-',
- build
-Palette
-);
-
-
- 
- }
- else
- {
-
-
-   
- build
-Palette
-();
-
-
- 
- }
-
-
+```javascript
+// Lane 4: Canvas Input & Drawing
+(function () {
+  var canvas = W.canvas;
+  var state = W.state;
+  var utils = W.utils;
+
+  var isDrawing = false;
+  var lastGridX = -1;
+  var lastGridY = -1;
+
+  function getGridCoords(e) {
+    var rect = canvas.getBoundingClientRect();
+    var scaleX = canvas.width / rect.width;
+    var scaleY = canvas.height / rect.height;
+    var x = (e.clientX - rect.left) * scaleX;
+    var y = (e.clientY - rect.top) * scaleY;
+    var tileW = state.tileSize || 16;
+    var tileH = state.tileSize || 16;
+    var gx = Math.floor(x / tileW);
+    var gy = Math.floor(y / tileH);
+    return { gx: gx, gy: gy };
+  }
+
+  function isValidGrid(gx, gy) {
+    var cols = state.gridCols || 0;
+    var rows = state.gridRows || 0;
+    return gx >= 0 && gx < cols && gy >= 0 && gy < rows;
+  }
+
+  function pushHistory() {
+    var snapshot = JSON.parse(JSON.stringify(W.grid));
+    state.history.push(snapshot);
+    state.future = [];
+  }
+
+  function applyDraw(gx, gy) {
+    if (!isValidGrid(gx, gy)) return;
+    var tile = state.selectedTile;
+    if (W.grid[gy] && W.grid[gy][gx] !== tile) {
+      W.grid[gy][gx] = tile;
+      utils.drawTile(W.ctx, gx, gy, tile, state.tileSize || 16);
+    }
+  }
+
+  function onMouseDown(e) {
+    e.preventDefault();
+    var coords = getGridCoords(e);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    pushHistory();
+    isDrawing = true;
+    lastGridX = coords.gx;
+    lastGridY = coords.gy;
+    applyDraw(coords.gx, coords.gy);
+    utils.updateUI();
+  }
+
+  function onMouseMove(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    var coords = getGridCoords(e);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    if (coords.gx !== lastGridX || coords.gy !== lastGridY) {
+      applyDraw(coords.gx, coords.gy);
+      lastGridX = coords.gx;
+      lastGridY = coords.gy;
+    }
+  }
+
+  function onMouseUp(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    isDrawing = false;
+    lastGridX = -1;
+    lastGridY = -1;
+    utils.updateUI();
+  }
+
+  function onMouseLeave(e) {
+    if (isDrawing) {
+      isDrawing = false;
+      lastGridX = -1;
+      lastGridY = -1;
+    }
+  }
+
+  canvas.addEventListener('mousedown', onMouseDown);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('mouseup', onMouseUp);
+  canvas.addEventListener('mouseleave', onMouseLeave);
+
+  // Touch support
+  function onTouchStart(e) {
+    e.preventDefault();
+    var touch = e.touches[0];
+    var coords = getGridCoords(touch);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    pushHistory();
+    isDrawing = true;
+    lastGridX = coords.gx;
+    lastGridY = coords.gy;
+    applyDraw(coords.gx, coords.gy);
+    utils.updateUI();
+  }
+
+  function onTouchMove(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    var touch = e.touches[0];
+    var coords = getGridCoords(touch);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    if (coords.gx !== lastGridX || coords.gy !== lastGridY) {
+      applyDraw(coords.gx, coords.gy);
+      lastGridX = coords.gx;
+      lastGridY = coords.gy;
+    }
+  }
+
+  function onTouchEnd(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    isDrawing = false;
+    lastGridX = -1;
+    lastGridY = -1;
+    utils.updateUI();
+  }
+
+  canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+
+  // Register onInput hook
+  if (W.hooks && W.hooks.onInput) {
+    W.hooks.onInput.push(function (e) {
+      // Allow other lanes to react to input events
+    });
+  }
 })();
-
-
 ```

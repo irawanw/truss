@@ -1,71 +1,49 @@
 # E1 quality: serial answer (A) vs 8-lane proxy (B)
 
-Run 2026-11-12 18:08 · budget 12288 tokens (A: one call, B: 8 lanes × 1536) · greedy (temperature 0), thinking off on both sides · checks: node --check per <script>, static `W.<name>` uses the core never defines, headless Chrome on the 3060 box (virtual-time 3 s, 1920x1080).
+Run 2026-11-12 18:50 (E1-fix rerun) · budget 32768 tokens (A: one call, B: 8 lanes × 4096) · greedy (temperature 0), thinking off on both sides · checks: node --check per <script>, static `W.<name>` uses the core never defines, headless Chrome on the 3060 box (virtual-time 3 s, 1920x1080). B's HTML and lane texts are read from the proxy's saved files, not the client stream. Truncated outputs (finish_reason=length) are reported, not counted as model failures.
 
 ## P1
 
 > build me a html three.js website for harry potter, it should be a masterpiece.
 
-| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors |
-|---|---:|---:|---:|---:|---|---:|---:|
-| A serial | 12288 | 117 | 105.0 | 0 | FAIL | 0 | 0 |
-| B 8 lanes | 12288 | 686 | 17.9 | 7 | FAIL | 0 | 0 |
+| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors | truncated |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| A serial | 18955 | 198 | 95.6 | 1 | ok | 0 | 0 | no |
+| B 8 lanes | 28503 | 442 | 64.5 | 8 | FAIL | 3 | 0 | 5/8 |
 
-B receipt: `2026-11-12 17:40:11 · 8 lanes · 12288 tok in 686.1 s · per-lane tok/s 13.7/19.2/19.9 · e2e 17.9 tok/s · plan 33975 ms · tail 77118 ms · file /tmp/lanes/proxy-out/1794479325-index.html`
+B receipt: `2026-11-12 18:32:42 · 8 lanes · 28503 tok in 441.8 s · per-lane tok/s 42.3/78.7/136.8 · e2e 64.5 tok/s · plan 37612 ms · tail 28388 ms · lanes 1=/tmp/lanes/proxy-out/1794482720-lane_1.txt 2=/tmp/lanes/proxy-out/1794482720-lane_2.txt 3=/tmp/lanes/proxy-out/1794482720-lane_3.txt 4=/tmp/lanes/proxy-out/1794482720-lane_4.txt 5=/tmp/lanes/proxy-out/1794482720-lane_5.txt 6=/tmp/lanes/proxy-out/1794482720-lane_6.txt 7=/tmp/lanes/proxy-out/1794482720-lane_7.txt 8=/tmp/lanes/proxy-out/1794482720-lane_8.txt · file /tmp/lanes/proxy-out/1794482720-index.html`
+B lane finish_reason: 1=length 2=stop 3=length 4=stop 5=length 6=length 7=length 8=stop
 
-node --check failures: B script 0: /tmp/lanes/quality/P1/chk_0.js:1670 /  / ; B script 1: /tmp/lanes/quality/P1/chk_1.js:1201 / 0 / ^; B script 2: /tmp/lanes/quality/P1/chk_2.js:70 /  ' /  ^; B script 3: /tmp/lanes/quality/P1/chk_3.js:155 / 0 / ^
+node --check failures: B script 0: /tmp/lanes/quality/P1/chk_0.js:4 /   "imports": { /            ^; B script 2: /tmp/lanes/quality/P1/chk_2.js:210 /  / ; B script 4: /tmp/lanes/quality/P1/chk_4.js:239 /  / ; B script 5: /tmp/lanes/quality/P1/chk_5.js:345 /  / 
+B undefined W refs: {"lights": 1, "palette": 1, "houseColors": 1}
 
 ## P2
 
 > build a single html file three.js walking demo: a meadow with grass, rocks, a few trees, WASD + pointer-lock look, day sky.
 
-| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors |
-|---|---:|---:|---:|---:|---|---:|---:|
-| A serial | 12288 | 104 | 118.4 | 0 | FAIL | 0 | 0 |
-| B 8 lanes | 1037 | 34 | 30.4 | 7 | FAIL | 0 | 7 |
+| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors | truncated |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| A serial | 32768 | 360 | 91.0 | 0 | FAIL | 0 | 0 | yes |
+| B 8 lanes | 9478 | 112 | 84.6 | 8 | FAIL | 22 | 8 | 1/8 |
 
-B receipt: `2026-11-12 17:43:27 · 8 lanes · 1037 tok in 34.1 s · per-lane tok/s 53.6/74.7/90.1 · e2e 30.4 tok/s · plan 20450 ms · tail 1097 ms · file /tmp/lanes/proxy-out/1794480173-index.html`
+B receipt: `2026-11-12 18:41:18 · 8 lanes · 9478 tok in 112.0 s · per-lane tok/s 116.7/127.7/138.0 · e2e 84.6 tok/s · plan 37163 ms · tail 33094 ms · lanes 1=/tmp/lanes/proxy-out/1794483566-lane_1.txt 2=/tmp/lanes/proxy-out/1794483566-lane_2.txt 3=/tmp/lanes/proxy-out/1794483566-lane_3.txt 4=/tmp/lanes/proxy-out/1794483566-lane_4.txt 5=/tmp/lanes/proxy-out/1794483566-lane_5.txt 6=/tmp/lanes/proxy-out/1794483566-lane_6.txt 7=/tmp/lanes/proxy-out/1794483566-lane_7.txt 8=/tmp/lanes/proxy-out/1794483566-lane_8.txt · file /tmp/lanes/proxy-out/1794483566-index.html`
+B lane finish_reason: 1=stop 2=stop 3=stop 4=stop 5=stop 6=stop 7=stop 8=length
 
-node --check failures: B script 0: /tmp/lanes/quality/P2/chk_0.js:15 / 0 / ^; B script 1: /tmp/lanes/quality/P2/chk_1.js:24 / 0 / ^; B script 2: /tmp/lanes/quality/P2/chk_2.js:28 / 2 / ^; B script 3: /tmp/lanes/quality/P2/chk_3.js:28 / 0 / ^
-B console errors: Uncaught SyntaxError: missing ) after argument list | Uncaught SyntaxError: missing ) after argument list | Uncaught SyntaxError: missing ) after argument list
+node --check failures: B script 6: /tmp/lanes/quality/P2/chk_6.js:3 / <!DOCTYPE html> / ^; B script 7: /tmp/lanes/quality/P2/chk_7.js:29 /     renderer.setSize(window.innerWidth, window.innerHeight /                                                ^^^^^^^^^^^
+B undefined W refs: {"THREE": 5, "scene": 5, "camera": 1, "renderer": 1, "clock": 1, "hooks": 4, "mats": 4, "skyColor": 1}
+B console errors: Uncaught TypeError: Cannot read properties of undefined (reading 'Scene') | Uncaught TypeError: Cannot read properties of undefined (reading 'THREE') | Uncaught ReferenceError: W is not defined
 
 ## P3
 
 > build a single html file canvas app: a pixel-art level editor with tile palette, undo, save/load to JSON.
 
-| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors |
-|---|---:|---:|---:|---:|---|---:|---:|
-| A serial | 12288 | 109 | 112.5 | 0 | FAIL | 0 | 0 |
-| B 8 lanes | 7063 | 342 | 20.6 | 7 | FAIL | 0 | 0 |
+| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors | truncated |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| A serial | 15825 | 149 | 106.1 | 1 | ok | 0 | 0 | no |
+| B 8 lanes | 9008 | 100 | 90.1 | 7 | ok | 11 | 4 | 0/8 |
 
-B receipt: `2026-11-12 17:51:02 · 8 lanes · 7063 tok in 342.3 s · per-lane tok/s 11.7/44.3/122.0 · e2e 20.6 tok/s · plan 7335 ms · tail 77061 ms · file /tmp/lanes/proxy-out/1794480319-index.html`
+B receipt: `2026-11-12 18:45:30 · 8 lanes · 9008 tok in 99.9 s · per-lane tok/s 64.7/125.1/144.7 · e2e 90.1 tok/s · plan 7982 ms · tail 6556 ms · lanes 1=/tmp/lanes/proxy-out/1794483831-lane_1.txt 2=/tmp/lanes/proxy-out/1794483831-lane_2.txt 3=/tmp/lanes/proxy-out/1794483831-lane_3.txt 4=/tmp/lanes/proxy-out/1794483831-lane_4.txt 5=/tmp/lanes/proxy-out/1794483831-lane_5.txt 6=/tmp/lanes/proxy-out/1794483831-lane_6.txt 7=/tmp/lanes/proxy-out/1794483831-lane_7.txt 8=/tmp/lanes/proxy-out/1794483831-lane_8.txt · file /tmp/lanes/proxy-out/1794483831-index.html`
+B lane finish_reason: 1=stop 2=stop 3=stop 4=stop 5=stop 6=stop 7=stop 8=stop
+B undefined W refs: {"future": 5, "cleanup": 2, "_finalized": 2, "renderLoop": 1, "clearGrid": 1}
+B console errors: Uncaught TypeError: Cannot read properties of null (reading 'getContext') | Uncaught TypeError: Cannot read properties of undefined (reading 'hooks') | Uncaught ReferenceError: W is not defined
 
-node --check failures: B script 0: /tmp/lanes/quality/P3/chk_0.js:1723 /  / ; B script 6: /tmp/lanes/quality/P3/chk_6.js:676 /  `${ /   ^
-
-### Supplementary: P3 · B at 2x budget (8 lanes x 3072, greedy)
-
-| run | tok | s | tok/s | scripts | node --check | undef W refs | console errors |
-|---|---:|---:|---:|---:|---|---:|---:|
-| B 8 lanes @24576 | 15337 | 841 | 18.2 | 7 | FAIL (4/7 ok) | 0 | 0 |
-
-Receipt: `8 lanes · 15337 tok in 840.6 s · per-lane tok/s 17.7/19.7/20.0 · e2e 18.2 tok/s · plan 51.3 s · tail 154.2 s`
-
-- 4/7 scripts parse; two lanes hit the 3,072 cap mid-function ("Unexpected end of input"); one pair of plugin
-  lanes collides on a global `selected` (`Identifier 'selected' has already been declared`) — independent lanes
-  need reserved names in the contract.
-- The shell lane still truncated mid-`<style>` (lane 1 CSS > 3,072 tok on P3), so the assembled page leaves
-  `<style>` unclosed and Chrome swallows every lane script: 0 console lines, blank render. Not a fan-out
-  failure — a budget/contract failure; the W registry itself is intact (12 hooks defined, 0 undefined uses).
-
-### Notes for the planner
-
-- W-registry check (brace-matched): P2 B core defines 3 hooks, P3 B 11 (12 at 2x); **undefined `W.<name>` uses
-  are 0 everywhere** — the contract+registry convention holds even when budgets fail.
-- The serial baseline (A) also truncates at 12,288 on all three prompts, so E1.b's A-vs-B is "two truncated
-  artifacts vs eight parseable ones"; the next budget step should be per-lane, not total (lane 1 needs ~4-5K).
-- Contention: this box's executor agent shares the single serve slot; P2's B (53.6/74.7/90.1 per-lane,
-  30.4 e2e) is the cleanest number; treat 100-120 tok/s as the serial reference.
-- E1.c deviation (documented in tools/lanes/window_w1.sh): M1 uses TRUSS_ROUTE_TRACE + tk-bench-spec over
-  tokenized lane text (tk-bench-moe-trace is a synthetic kernel bench, cannot take text); decode routing only,
-  prefill not instrumented. M2 real windows exist only at R=8 (spec.cu verifies <=9 rows/pass); R=16..256 are
-  measured with moe-trace (real kernel, synthetic routing).

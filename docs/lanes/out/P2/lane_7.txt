@@ -1,219 +1,109 @@
-W
-.add
-Spell
-=(
-function
-(){
-const
- T
-=W
-.TH
-REE
-,c
-amera
-=W
-.camera
-,
-renderer
-=W
-.renderer
-;
-const
- keys
-={
-};
-document
-.addEventListener
-('
-keydown
-',
-e
-=>
-keys
-[e
-.code
-]=
-true
-);
-document
-.addEventListener
-('
-keyup
-',
-e
-=>
-keys
-[e
-.code
-]=
-false
-);
-document
-.addEventListener
-('
-click
-',
-()=>
-renderer
-.dom
-Element
-.request
-Pointer
-Lock
-());
-let
- yaw
-=
-0
-,p
-itch
-=
-0
-;
-document
-.addEventListener
-('
-mousemove
-',
-e
-=>
-{
-if
-(document
-.pointer
-Lock
-Element
-===
-renderer
-.dom
-Element
-){
-yaw
--=
-e
-.m
-ovement
-X
-*
-0
-.
-0
-0
-2
-;
-pitch
--=
-e
-.m
-ovement
-Y
-*
-0
-.
-0
-0
-2
-;
-pitch
-=Math
-.max
-(-
-1
-.
-5
-,
-Math
-.min
-(
-1
-.
-5
-,p
-itch
-));
-camera
-.rotation
-.set
-(p
-itch
-,y
-aw
-,
-0
-);
-}}
-);
-return
- dt
-=>
-{
-const
- speed
-=
-1
-0
-*dt
-;
-const
- dir
-=new
- T
-.Vector
-3
-();
-if
-(keys
-.Key
-W
-)
-dir
-.z
--=
-1
-;if
-(keys
-.Key
-S
-)
-dir
-.z
-+=
-1
-;if
-(keys
-.Key
-A
-)
-dir
-.x
--=
-1
-;if
-(keys
-.Key
-D
-)
-dir
-.x
-+=
-1
-;
-dir
-.normalize
-().
-apply
-Quaternion
-(camera
-.qu
-aternion
-);
-camera
-.position
-.add
-(dir
-.multiply
-Scalar
-(speed
-));
-};
-})();
+(function(W){
+  const THREE = W.THREE;
+  const scene = W.scene;
+  const mats = W.mats;
+
+  function rand(min, max){ return min + Math.random() * (max - min); }
+
+  function makeTree(){
+    const g = new THREE.Group();
+
+    const trunkH = rand(2.2, 3.6);
+    const trunkR = rand(0.18, 0.32);
+    const trunkGeo = new THREE.CylinderGeometry(trunkR * 0.7, trunkR, trunkH, 8);
+    const trunk = new THREE.Mesh(trunkGeo, mats.trunk);
+    trunk.position.y = trunkH / 2;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    g.add(trunk);
+
+    const leafType = Math.random();
+    if (leafType < 0.5){
+      // Conifer: stacked cones
+      const layers = 3;
+      let baseY = trunkH * 0.55;
+      let r = rand(1.1, 1.6);
+      let h = rand(1.4, 2.0);
+      for (let i = 0; i < layers; i++){
+        const coneGeo = new THREE.ConeGeometry(r, h, 8);
+        const cone = new THREE.Mesh(coneGeo, mats.leaf);
+        cone.position.y = baseY + h / 2;
+        cone.castShadow = true;
+        cone.receiveShadow = true;
+        g.add(cone);
+        baseY += h * 0.55;
+        r *= 0.72;
+        h *= 0.85;
+      }
+    } else {
+      // Broadleaf: icosahedron cluster
+      const clusterR = rand(1.2, 1.8);
+      const blobGeo = new THREE.IcosahedronGeometry(clusterR, 1);
+      const blob = new THREE.Mesh(blobGeo, mats.leaf);
+      blob.position.y = trunkH + clusterR * 0.6;
+      blob.castShadow = true;
+      blob.receiveShadow = true;
+      g.add(blob);
+
+      // a couple of smaller blobs for fullness
+      const extra = 2;
+      for (let i = 0; i < extra; i++){
+        const er = clusterR * rand(0.5, 0.75);
+        const eg = new THREE.IcosahedronGeometry(er, 1);
+        const em = new THREE.Mesh(eg, mats.leaf);
+        const ang = rand(0, Math.PI * 2);
+        const dist = clusterR * rand(0.5, 0.9);
+        em.position.set(
+          Math.cos(ang) * dist,
+          trunkH + clusterR * rand(0.3, 0.9),
+          Math.sin(ang) * dist
+        );
+        em.castShadow = true;
+        em.receiveShadow = true;
+        g.add(em);
+      }
+    }
+
+    return g;
+  }
+
+  const treeCount = 5 + Math.floor(Math.random() * 6); // 5-10
+  const placed = [];
+  const minDist = 3.5;
+  const startClear = 4.0; // keep clear of starting position (0,0)
+  const spread = 28;
+
+  let attempts = 0;
+  while (placed.length < treeCount && attempts < 200){
+    attempts++;
+    const x = rand(-spread, spread);
+    const z = rand(-spread, spread);
+
+    // avoid starting position
+    const dStart = Math.sqrt(x * x + z * z);
+    if (dStart < startClear) continue;
+
+    // avoid overlap with other trees
+    let ok = true;
+    for (const p of placed){
+      const dx = p.x - x;
+      const dz = p.z - z;
+      if (Math.sqrt(dx * dx + dz * dz) < minDist){ ok = false; break; }
+    }
+    if (!ok) continue;
+
+    const tree = makeTree();
+    const s = rand(0.8, 1.4);
+    tree.scale.setScalar(s);
+    tree.position.set(x, 0, z);
+    tree.rotation.y = rand(0, Math.PI * 2);
+    scene.add(tree);
+
+    placed.push({ x, z });
+    W.hooks.places.push({
+      pos: tree.position.clone(),
+      rot: tree.rotation.clone(),
+      scale: tree.scale.clone()
+    });
+  }
+})(W);

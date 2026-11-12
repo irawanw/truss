@@ -1,1657 +1,209 @@
-```
-html
-
-
-<script
->
-
-
-(function
- ()
- {
-
-
- 
- var
- W
- =
- window
-.W
-;
-
-
- 
- if
- (!
-W
-)
- return
-;
-
-
-
- 
- var
- hooks
- =
- W
-.h
-ooks
- ||
- {};
-
-
- 
- var
- on
-Frame
- =
- hooks
-.on
-Frame
- ||
- function
- ()
- {};
-
-
-
- 
- /*
- ----------
- V
-ign
-ette
- +
- film
- grain
- overlay
- ----------
- */
-
-
- 
- var
- overlay
- =
- document
-.createElement
-('
-div
-');
-
-
- 
- overlay
-.id
- =
- '
-hp
--v
-ign
-ette
-';
-
-
- 
- overlay
-.style
-.css
-Text
- =
- [
-
-
-   
- '
-position
-:
-fixed
-',
- '
-in
-set
-:
-0
-',
- '
-z
--index
-:
-4
-0
-',
- '
-pointer
--events
-:none
-',
-
-
-   
- '
-background
-:
-rad
-ial
--gradient
-(
-ellipse
- at
- center
-,
- rgba
-(
-0
-,
-0
-,
-0
-,
-0
-)
- 
-4
-2
-%,
- rgba
-(
-0
-,
-0
-,
-0
-,
-0
-.
-3
-5
-)
- 
-7
-8
-%,
- rgba
-(
-0
-,
-0
-,
-0
-,
-0
-.
-7
-2
-)
- 
-1
-0
-0
-%)
-'
-
-
- 
- ].
-join
-(';
-');
-
-
-
- 
- var
- grain
- =
- document
-.createElement
-('
-div
-');
-
-
- 
- grain
-.id
- =
- '
-hp
--gr
-ain
-';
-
-
- 
- grain
-.style
-.css
-Text
- =
- [
-
-
-   
- '
-position
-:
-fixed
-',
- '
-in
-set
-:-
-5
-0
-%',
- '
-width
-:
-2
-0
-0
-%',
- '
-height
-:
-2
-0
-0
-%',
- '
-z
--index
-:
-4
-1
-',
-
-
-   
- '
-pointer
--events
-:none
-',
- '
-opacity
-:
-0
-.
-0
-5
-',
- '
-mix
--bl
-end
--mode
-:
-overlay
-',
-
-
-   
- '
-background
--image
-:url
-("
-data
-:image
-/svg
-+xml
-;
-utf
-8
-,<
-svg
- xmlns
-=\'
-http
-://
-www
-.w
-3
-.org
-/
-2
-0
-0
-0
-/svg
-\'
- width
-=\'
-1
-4
-0
-\'
- height
-=\'
-1
-4
-0
-\'
-><
-filter
- id
-=\'
-n
-\'
-><
-fe
-T
-urb
-ulence
- type
-=\'
-fr
-actal
-Noise
-\'
- base
-Frequency
-=\'
-0
-.
-9
-\'
- num
-Oct
-aves
-=\'
-2
-\'
- stitch
-Tiles
-=\'
-st
-itch
-\'
-/></
-filter
-><
-rect
- width
-=\'
-1
-0
-0
-%
-2
-5
-\'
- height
-=\'
-1
-0
-0
-%
-2
-5
-\'
- filter
-=\'
-url
-(%
-2
-3
-n
-)
-\'
-/></
-svg
->")
-'
-
-
- 
- ].
-join
-(';
-');
-
-
-
- 
- var
- style
- =
- document
-.createElement
-('
-style
-');
-
-
- 
- style
-.textContent
- =
- [
-
-
-   
- '#
-hp
--gr
-ain
-{
-animation
-:
-hp
--gr
-ain
- 
-0
-.
-6
-s
- steps
-(
-4
-)
- infinite
-}',
-
-
-   
- '@
-key
-frames
- hp
--gr
-ain
-{
-0
-%
-{
-transform
-:
-translate
-(
-0
-,
-0
-)}
-2
-5
-%
-{
-transform
-:
-translate
-(-
-3
-%,
-2
-%
-)}
-5
-0
-%
-{
-transform
-:
-translate
-(
-2
-%
-,-
-3
-%
-)}
-7
-5
-%
-{
-transform
-:
-translate
-(-
-2
-%
-,-
-2
-%
-)}
-1
-0
-0
-%
-{
-transform
-:
-translate
-(
-3
-%,
-3
-%)
-}}
-',
-
-
-   
- '#
-hp
--c
-anvas
-{
-filter
-:s
-atur
-ate
-(
-1
-.
-0
-8
-)
- contrast
-(
-1
-.
-0
-5
-)
- brightness
-(
-1
-.
-0
-2
-)}
-',
-
-
-   
- '#
-hp
--loading
-{
-position
-:
-fixed
-;
-in
-set
-:
-0
-;z
--index
-:
-1
-0
-0
-;display
-:flex
-;
-align
--items
-:center
-;
-justify
--content
-:center
-;',
-
-
-   
- '
- 
- background
-:
-rad
-ial
--gradient
-(circle
- at
- center
-,#
-0
-b
-0
-a
-1
-4
- 
-0
-%,
-#
-0
-5
-0
-4
-0
-9
- 
-1
-0
-0
-%
-);
-transition
-:
-opacity
- 
-1
-.
-4
-s
- ease
-,
-visibility
- 
-1
-.
-4
-s
- ease
-}',
-
-
-   
- '#
-hp
--loading
-.g
-one
-{
-opacity
-:
-0
-;
-visibility
-:hidden
-}',
-
-
-   
- '#
-hp
--loading
- .
-hp
--w
-and
-{
-width
-:
-1
-2
-0
-px
-;height
-:
-2
-px
-;background
-:
-linear
--gradient
-(
-9
-0
-deg
-,
-transparent
-,#
-f
-5
-d
-9
-8
-a
-,
-transparent
-);
-',
-
-
-   
- '
- 
- box
--shadow
-:
-0
- 
-0
- 
-1
-8
-px
- 
-4
-px
- rgba
-(
-2
-4
-5
-,
-2
-1
-7
-,
-1
-3
-8
-,
-0
-.
-6
-);
-animation
-:
-hp
--w
-and
- 
-1
-.
-6
-s
- ease
--in
--out
- infinite
-}',
-
-
-   
- '#
-hp
--loading
- .
-hp
--txt
-{
-position
-:absolute
-;
-bottom
-:
-3
-8
-%;
-color
-:#
-c
-9
-b
-2
-7
-a
-;font
--family
-:
-Georgia
-,
-ser
-if
-;
-letter
--spacing
-:
-0
-.
-3
-5
-em
-;',
-
-
-   
- '
- 
- font
--size
-:
-1
-3
-px
-;text
--transform
-:
-uppercase
-;
-opacity
-:
-0
-.
-8
-5
-}',
-
-
-   
- '@
-key
-frames
- hp
--w
-and
-{
-0
-%,
-1
-0
-0
-%
-{
-transform
-:
-scale
-X
-(
-0
-.
-2
-);
-opacity
-:
-0
-.
-3
-}
-5
-0
-%
-{
-transform
-:
-scale
-X
-(
-1
-);
-opacity
-:
-1
-}}
-'
-
-
- 
- ].
-join
-('\
-n
-');
-
-
-
- 
- var
- loading
- =
- document
-.createElement
-('
-div
-');
-
-
- 
- loading
-.id
- =
- '
-hp
--loading
-';
-
-
- 
- loading
-.innerHTML
- =
- '<
-div
- class
-="
-hp
--w
-and
-"></
-div
-><
-div
- class
-="
-hp
--txt
-">
-Summon
-ing
- the
- magic
-…
-</
-div
->';
-
-
-
- 
- function
- mount
-()
- {
-
-
-   
- document
-.body
-.appendChild
-(style
-);
-
-
-   
- document
-.body
-.appendChild
-(
-overlay
-);
-
-
-   
- document
-.body
-.appendChild
-(gr
-ain
-);
-
-
-   
- document
-.body
-.appendChild
-(
-loading
-);
-
-
-   
- var
- canvas
- =
- W
-.renderer
- &&
- W
-.renderer
-.dom
-Element
-;
-
-
-   
- if
- (
-canvas
-)
- canvas
-.id
- =
- '
-hp
--c
-anvas
-';
-
-
- 
- }
-
-
- 
- if
- (
-document
-.readyState
- ===
- '
-loading
-')
- {
-
-
-   
- document
-.addEventListener
-('
-DOMContentLoaded
-',
- mount
-);
-
-
- 
- }
- else
- {
-
-
-   
- mount
-();
-
-
- 
- }
-
-
-
- 
- /*
- ----------
- Loading
- fade
--out
- ----------
- */
-
-
- 
- var
- dismissed
- =
- false
-;
-
-
- 
- function
- dismiss
-()
- {
-
-
-   
- if
- (
-dismiss
-ed
-)
- return
-;
-
-
-   
- dismissed
- =
- true
-;
-
-
-   
- if
- (
-loading
-)
- loading
-.classList
-.add
-('
-gone
-');
-
-
-   
- setTimeout
-(function
- ()
- {
- if
- (
-loading
- &&
- loading
-.parentNode
-)
- loading
-.parentNode
-.removeChild
-(
-loading
-);
- },
- 
-1
-6
-0
-0
-);
-
-
- 
- }
-
-
- 
- //
- Fade
- after
- a
- short
- grace
- period
- so
- first
- frames
- render
- behind
- it
-.
-
-
- 
- setTimeout
-(dis
-miss
-,
- 
-1
-8
-0
-0
-);
-
-
- 
- window
-.addEventListener
-('
-load
-',
- function
- ()
- {
- setTimeout
-(dis
-miss
-,
- 
-4
-0
-0
-);
- });
-
-
-
- 
- /*
- ----------
- Rob
-ust
- animation
- loop
- ----------
- */
-
-
- 
- var
- raf
-Id
- =
- null
-;
-
-
- 
- var
- running
- =
- false
-;
-
-
- 
- var
- last
-Time
- =
- performance
-.now
-();
-
-
- 
- var
- frame
-F
-ns
- =
- [];
-
-
-
- 
- //
- Collect
- frame
- callbacks
- registered
- by
- other
- lanes
-.
-
-
- 
- function
- gather
-Hooks
-()
- {
-
-
-   
- frame
-F
-ns
- =
- [];
-
-
-   
- if
- (
-typeof
- hooks
-.on
-Frame
- ===
- '
-function
-')
- {
-
-
-     
- //
- Re
--run
- registration
- is
- not
- possible
-;
- instead
- we
- wrap
- on
-Frame
- to
- capture
-.
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- //
- Wrap
- on
-Frame
- so
- we
- can
- drive
- all
- registered
- callbacks
- ourselves
-.
-
-
- 
- var
- original
-On
-Frame
- =
- hooks
-.on
-Frame
-;
-
-
- 
- var
- captured
- =
- [];
-
-
- 
- if
- (
-typeof
- original
-On
-Frame
- ===
- '
-function
-')
- {
-
-
-   
- hooks
-.on
-Frame
- =
- function
- (
-fn
-)
- {
-
-
-     
- if
- (
-typeof
- fn
- ===
- '
-function
-')
- captured
-.push
-(fn
-);
-
-
-     
- return
- original
-On
-Frame
-.call
-(h
-ooks
-,
- fn
-);
-
-
-   
- };
-
-
- 
- }
-
-
-
- 
- function
- loop
-(now
-)
- {
-
-
-   
- raf
-Id
- =
- request
-AnimationFrame
-(loop
-);
-
-
-   
- var
- dt
- =
- Math
-.min
-((
-now
- -
- last
-Time
-)
- /
- 
-1
-0
-0
-0
-,
- 
-0
-.
-1
-);
- //
- clamp
- to
- avoid
- huge
- jumps
-
-
-   
- last
-Time
- =
- now
-;
-
-
-
-   
- try
- {
-
-
-     
- if
- (
-W
-.clock
- &&
- W
-.clock
-.update
-)
- W
-.clock
-.update
-();
-
-
-   
- }
- catch
- (
-e
-)
- {}
-
-
-
-   
- //
- Drive
- captured
- frame
- callbacks
- (
-other
- lanes
-).
-
-
-   
- for
- (
-var
- i
- =
- 
-0
-;
- i
- <
- captured
-.length
-;
- i
-++)
- {
-
-
-     
- try
- {
- captured
-[i
-](
-dt
-,
- now
-);
- }
- catch
- (
-e
-)
- {}
-
-
-   
- }
-
-
-
-   
- try
- {
-
-
-     
- if
- (
-W
-.renderer
- &&
- W
-.scene
- &&
- W
-.camera
-)
- {
-
-
-       
- W
-.renderer
-.render
-(W
-.scene
-,
- W
-.camera
-);
-
-
-     
- }
-
-
-   
- }
- catch
- (
-e
-)
- {
-
-
-     
- //
- If
- a
- single
- frame
- throws
-,
- keep
- the
- loop
- alive
-.
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- function
- start
-()
- {
-
-
-   
- if
- (
-running
-)
- return
-;
-
-
-   
- running
- =
- true
-;
-
-
-   
- last
-Time
- =
- performance
-.now
-();
-
-
-   
- raf
-Id
- =
- request
-AnimationFrame
-(loop
+(function(){
+  var W = window.W;
+  if(!W || !W.hooks) return;
+
+  var HOUSES = {
+    gryffindor:{name:"Gryffindor",color:"#AE0001",accent:"#730001",crest:"🦁",desc:"Where dwell the brave at heart — daring, nerve and chivalry set Gryffindors apart."},
+    slytherin:{name:"Slytherin",color:"#0D6217",accent:"#171717",crest:"🐍",desc:"Cunning folk use any means to achieve their ends — ambition and resourcefulness define Slytherin."},
+    ravenclaw:{name:"Ravenclaw",color:"#0E1A40",accent:"#946B2D",crest:"🦅",desc:"Wit beyond measure is man's greatest treasure — Ravenclaws prize wisdom and learning."},
+    hufflepuff:{name:"Hufflepuff",color:"#ECB939",accent:"#372E29",crest:"🦡",desc:"Those patient Hufflepuffs are true and unafraid of toil — loyalty and fair play reign here."}
+  };
+
+  var SPELLS = {
+    lumos:{name:"Lumos",icon:"✨",desc:"A wand-light spell that conjures a warm glow at the tip of the wand."},
+    alohomora:{name:"Alohomora",icon:"🔓",desc:"The unlocking charm — opens doors, locks and latches with a flick."},
+    expecto:{name:"Expecto Patronum",icon:"🦌",desc:"Conjures a Patronus, a guardian of pure joy against the Dementors."},
+    wingardium:{name:"Wingardium Leviosa",icon:"🪶",desc:"Levitation charm — swish and flick, and objects rise into the air."},
+    avada:{name:"Avada Kedavra",icon:"💀",desc:"The Killing Curse — an Unforgivable, green and irreversible."},
+    expelliarmus:{name:"Expelliarmus",icon:"⚡",desc:"The Disarming Charm — blasts an opponent's wand from their hand."}
+  };
+
+  var state = W.state;
+  var hooks = W.hooks;
+  var activeSpell = null;
+  var spellTimer = null;
+
+  function el(tag, cls, html){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(html != null) e.innerHTML = html;
+    return e;
+  }
+
+  function buildUI(){
+    var root = document.getElementById("ui-root");
+    if(!root){
+      root = el("div","ui-root");
+      document.body.appendChild(root);
+    }
+
+    // Title
+    var title = el("div","hp-title");
+    title.innerHTML = '<span class="hp-title-main">HARRY POTTER</span><span class="hp-title-sub">The Wizarding World</span>';
+    root.appendChild(title);
+
+    // House selection
+    var housePanel = el("div","hp-panel hp-house-panel");
+    housePanel.appendChild(el("div","hp-panel-title","Choose Your House"));
+    var houseGrid = el("div","hp-house-grid");
+    Object.keys(HOUSES).forEach(function(key){
+      var h = HOUSES[key];
+      var btn = el("button","hp-house-btn");
+      btn.dataset.house = key;
+      btn.style.setProperty("--house-color", h.color);
+      btn.style.setProperty("--house-accent", h.accent);
+      btn.innerHTML = '<span class="hp-house-crest">'+h.crest+'</span><span class="hp-house-name">'+h.name+'</span>';
+      btn.addEventListener("click", function(){ selectHouse(key); });
+      houseGrid.appendChild(btn);
+    });
+    housePanel.appendChild(houseGrid);
+    root.appendChild(housePanel);
+
+    // Spell selection
+    var spellPanel = el("div","hp-panel hp-spell-panel");
+    spellPanel.appendChild(el("div","hp-panel-title","Cast a Spell"));
+    var spellGrid = el("div","hp-spell-grid");
+    Object.keys(SPELLS).forEach(function(key){
+      var s = SPELLS[key];
+      var btn = el("button","hp-spell-btn");
+      btn.dataset.spell = key;
+      btn.innerHTML = '<span class="hp-spell-icon">'+s.icon+'</span><span class="hp-spell-name">'+s.name+'</span>';
+      btn.addEventListener("click", function(){ castSpell(key); });
+      spellGrid.appendChild(btn);
+    });
+    spellPanel.appendChild(spellGrid);
+    root.appendChild(spellPanel);
+
+    // Info panel
+    var info = el("div","hp-info");
+    info.id = "hp-info";
+    info.innerHTML = '<div class="hp-info-empty">Select a house and cast a spell to begin your journey.</div>';
+    root.appendChild(info);
+
+    // Floating hint
+    var hint = el("div","hp-hint","Drag to look around · Scroll to zoom");
+    root.appendChild(hint);
+  }
+
+  function selectHouse(key){
+    var h = HOUSES[key];
+    state.house = key;
+
+    // Update buttons
+    document.querySelectorAll(".hp-house-btn").forEach(function(b){
+      b.classList.toggle("active", b.dataset.house === key);
+    });
+
+    // Fire hook
+    if(hooks.onHouse){
+      hooks.onHouse.forEach(function(fn){ try{ fn(key); }catch(e){} });
+    }
+
+    updateInfo();
+  }
+
+  function castSpell(key){
+    var s = SPELLS[key];
+    state.activeSpell = key;
+
+    // Update buttons
+    document.querySelectorAll(".hp-spell-btn").forEach(function(b){
+      b.classList.toggle("active", b.dataset.spell === key);
+    });
+
+    // Fire hook
+    if(hooks.addSpell){
+      hooks.addSpell.forEach(function(fn){ try{ fn(key); }catch(e){} });
+    }
+
+    // Clear previous timer
+    if(spellTimer) clearTimeout(spellTimer);
+    spellTimer = setTimeout(function(){
+      state.activeSpell = null;
+      document.querySelectorAll(".hp-spell-btn").forEach(function(b){
+        b.classList.remove("active");
+      });
+      updateInfo();
+    }, 4000);
+
+    updateInfo();
+  }
+
+  function updateInfo(){
+    var info = document.getElementById("hp-info");
+    if(!info) return;
+
+    var house = state.house ? HOUSES[state.house] : null;
+    var spell = state.activeSpell ? SPELLS[state.activeSpell] : null;
+
+    if(!house && !spell){
+      info.innerHTML = '<div class="hp-info-empty">Select a house and cast a spell to begin your journey.</div>';
+      return;
+    }
+
+    var html = "";
+    if(house){
+      html += '<div class="hp-info-house" style="border-color:'+house.color+'">';
+      html += '<span class="hp-info-crest">'+house.crest+'</span>';
+      html += '<div class="hp-info-house-text"><strong>'+house.name+'</strong><p>'+house.desc+'</p></div>';
+      html += '</div>';
+    }
+    if(spell){
+      html += '<div class="hp-info-spell">';
+      html += '<span class="hp-info-spell-icon">'+spell.icon+'</span>';
+      html += '<div class="hp-info-spell-text"><strong>'+spell.name+'</strong><p>'+spell.desc+'</p></div>';
+      html += '</div>';
+    }
+    info.innerHTML = html;
+  }
+
+  function injectStyles(){
+    var style = document.createElement("style");
+    style.textContent = [
+      ".ui-root{position:fixed;inset:0;pointer-events:none;z-index:10;font-family:'Georgia','Times New Roman',serif;color:#e8dcc8;}",
+      ".hp-title{position:absolute;top:24px;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;}",
+      ".hp-title-main{display:block;font-size:clamp(28px,5vw,56px);font-weight:700;letter-spacing:0.12em;text-transform:uppercase;background:linear-gradient(180deg,#f5e6c8,#c9a84c,#8a6d2b);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-shadow:0 2px 20px rgba(201,168,76,0.3);}",
+      ".hp-title-sub{display:block;font-size:clamp(12px,1.8vw,18px);letter-spacing:0.35em;text-transform:uppercase;color:#9a8a6a;margin-top:4px;font-style:italic;}",
+      ".hp-panel{position:absolute;pointer-events:auto;background:rgba(10,8,20,0.75);backdrop-filter:blur(12px);border:1px solid rgba(201,168,76,0.25);border-radius:12px;padding:16px;box-shadow:0 8px 32px rgba(0,0,0,0.5);}",
+      ".hp-house-panel{top:120px;left:24px;max-width:220px;}",
+      ".hp-spell-panel{top:120px;right:24px;max-width:240px;}",
+      ".hp-panel-title{font-size:13px;letter-spacing:0.2em;text-transform:uppercase;color:#c9a84c;margin-bottom:12px;text-align:center;border-bottom:1px solid rgba(201,168,76,0.2);padding-bottom:8px;}",
+      ".hp-house-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}",
+      ".hp-house-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;cursor:pointer;transition:all 0.3s ease;color:#e8dcc8;font-family:inherit;font-size:11px;letter-spacing:0.05em;}",
+      ".hp-house-btn:hover{background:rgba(255,255,255,0.1);border-color:var(--house-color);transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,0.4);}",
+      ".hp-house-btn.active{background:var(--house-color);border-color:var(--house-accent);box-shadow:0 0 20px var(--house-color);transform:scale(1.05);}",
+      ".hp-house-crest{font-size:24px;}",
+      ".hp-house-name{font-weight:600;}",
+      ".hp-spell-grid{display:grid;grid-template-columns:1fr;gap:6px;}",
+      ".hp-spell-btn{display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;cursor:pointer;transition:all 0.3s ease;color:#e8dcc8;font-family:inherit;font-size:12px;letter-spacing:0.03em;text-align:left;}",
+      ".hp-spell-btn:hover{background:rgba(201,168,76,0.15);border-color:rgba(201,168,76,0.4);transform:translateX(4px);}",
+      ".hp-spell-btn.active{background:rgba(201,168,76,0.25);border-color:#c9a84c;box-shadow:0 0 16px rgba(201,168,76,0.3);}",
+      ".hp-spell-icon{font-size:18px;}",
+      ".hp-spell-name{font-weight:500;}",
+      ".hp-info{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);pointer-events:auto;background:rgba(10,8,20,0.8);backdrop-filter:blur(12px);border:1px solid rgba(201,168,76,0.2);border-radius:12px;padding:16px 24px;max-width:500px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,0.5);}",
+      ".hp-info-empty{text-align:center;font-style:italic;color:#9a8a6a;font-size:14px;}",
+      ".hp-info-house{display:flex;align-items:center;gap:12px;padding:8px 0;border-left:3px solid;border-radius:4px;margin-bottom:8px;}",
+      ".hp-info-crest{font-size:32px;}",
+      ".hp-info-house-text strong{display:block;font-size:16px;color:#f5e6c8;margin-bottom:2px;}",
+      ".hp-info-house-text p{margin:0;font-size:12px;color:#b0a080;line-height:1.4;}",
+      ".hp-info-spell{display:flex;align-items:center;gap:12px;padding:8px 0;border-left:3px solid #c9a84c;border-radius:4px;}",
+      ".hp-info-spell-icon{font-size:28px;}",
+      ".hp-info-spell-text strong{display:block;font-size:15px;color:#f5e6c8;margin-bottom:2px;}",
+      ".hp-info-spell-text p{margin:0;font-size:12px;color:#b0a080;line-height:1.4;}",
+      ".hp-hint{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:11px;color:rgba(201,168,76,0.4);letter-spacing:0.1em;pointer-events:none;}",
+      "@media(max-width:768px){.hp-house-panel{top:auto;bottom:180px;left:12px;right:12px;max-width:none;}.hp-spell-panel{top:auto;bottom:180px;left:12px;right:12px;max-width:none;}.hp-house-panel{bottom:320px;}.hp-info{bottom:12px;}.hp-title{top:12px;}.hp-title-main{font-size:24px;}.hp-title-sub{font-size:10px;}}"
+    ].join("\n");
+    document.head.appendChild(style);
+  }
+
+  function init(){
+    injectStyles();
+    buildUI();
+  }
+
+  if(document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

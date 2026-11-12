@@ -1,362 +1,73 @@
-```
-javascript
-
-
-//
- Lane
- 
-5
-:
- Undo
-/
-Red
-o
- System
-
-
-(function
-(){
-
-
- 
- const
- MAX
-_STACK
- =
- 
-1
-0
-0
-;
-
-
-
- 
- function
- clone
-Grid
-(g
-){
-
-
-   
- return
- g
-.map
-(row
- =>
- row
-.slice
-());
-
-
- 
- }
-
-
-
- 
- function
- push
-State
-(){
-
-
-   
- undo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- if
-(
-undo
-Stack
-.length
- >
- MAX
-_STACK
-)
- undo
-Stack
-.shift
-();
-
-
-   
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
- 
- }
-
-
-
- 
- function
- undo
-(){
-
-
-   
- if
-(
-undo
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
-   
- redo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- grid
- =
- undo
-Stack
-.pop
-();
-
-
-   
- draw
-();
-
-
- 
- }
-
-
-
- 
- function
- redo
-(){
-
-
-   
- if
-(red
-o
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
-   
- undo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- grid
- =
- redo
-Stack
-.pop
-();
-
-
-   
- draw
-();
-
-
- 
- }
-
-
-
- 
- document
-.addEventListener
-('
-keydown
-',
- function
-(e
-){
-
-
-   
- if
-((
-e
-.ctrl
-Key
- ||
- e
-.meta
-Key
-)
- &&
- e
-.key
- ===
- '
-z
-'
- &&
- !
-e
-.shift
-Key
-){
-
-
-     
- e
-.preventDefault
-();
-
-
-     
- undo
-();
-
-
-   
- }
-
-
-   
- if
-((
-e
-.ctrl
-Key
- ||
- e
-.meta
-Key
-)
- &&
- (
-e
-.key
- ===
- '
-y
-'
- ||
- (
-e
-.key
- ===
- '
-z
-'
- &&
- e
-.shift
-Key
-))
-){
-
-
-     
- e
-.preventDefault
-();
-
-
-     
- redo
-();
-
-
-   
- }
-
-
- 
- });
-
-
-
- 
- window
-.undo
-Stack
- =
- undo
-Stack
-;
-
-
- 
- window
-.red
-o
-Stack
- =
- redo
-Stack
-;
-
-
- 
- window
-.push
-State
- =
- push
-State
-;
-
-
- 
- window
-.undo
- =
- undo
-;
-
-
- 
- window
-.red
-o
- =
- redo
-;
-
-
+```javascript
+// Lane 5: Undo/Redo Logic
+(function() {
+  W.utils.undo = function() {
+    if (W.history.length === 0) return;
+    // Push current grid state to future
+    W.future.push(W.grid.map(function(row) { return row.slice(); }));
+    // Pop from history and restore
+    var prev = W.history.pop();
+    W.grid = prev.map(function(row) { return row.slice(); });
+    W.utils.drawGrid();
+    W.utils.updateUI();
+  };
+
+  W.utils.redo = function() {
+    if (W.future.length === 0) return;
+    // Push current grid state to history
+    W.history.push(W.grid.map(function(row) { return row.slice(); }));
+    // Pop from future and restore
+    var next = W.future.pop();
+    W.grid = next.map(function(row) { return row.slice(); });
+    W.utils.drawGrid();
+    W.utils.updateUI();
+  };
+
+  // Bind undo/redo buttons in UI
+  function bindUndoRedoButtons() {
+    var undoBtn = document.getElementById('undo-btn');
+    var redoBtn = document.getElementById('redo-btn');
+
+    if (undoBtn) {
+      undoBtn.addEventListener('click', function() {
+        W.utils.undo();
+      });
+    }
+
+    if (redoBtn) {
+      redoBtn.addEventListener('click', function() {
+        W.utils.redo();
+      });
+    }
+
+    // Also bind keyboard shortcuts
+    document.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        W.utils.undo();
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        W.utils.redo();
+      }
+    });
+  }
+
+  // Initialize bindings when DOM is ready
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindUndoRedoButtons);
+  } else {
+    bindUndoRedoButtons();
+  }
+
+  // Ensure future array exists
+  if (!W.future) {
+    W.future = [];
+  }
+
+  // Ensure history array exists
+  if (!W.history) {
+    W.history = [];
+  }
 })();
-
-
 ```

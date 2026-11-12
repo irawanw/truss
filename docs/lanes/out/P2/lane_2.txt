@@ -1,204 +1,111 @@
-const
- scene
-=new
- THREE
-.Scene
-();
-scene
-.background
-=new
- THREE
-.Color
-(
-0
-x
-8
-7
-CE
-EB
-);
-const
- camera
-=new
- THREE
-.P
-erspective
-Camera
-(
-7
-5
-,
-inner
-Width
-/
-inner
-Height
-,
-0
-.
-1
-,
-1
-0
-0
-0
-);
-const
- renderer
-=new
- THREE
-.Web
-GL
-Renderer
-({
-ant
-ialias
-:true
-});
-document
-.body
-.appendChild
-(renderer
-.dom
-Element
-);
-const
- clock
-=new
- THREE
-.Clock
-();
-const
- mats
-={
-grass
-:new
- THREE
-.Mesh
-Standard
-Material
-({
-color
-:
-0
-x
-3
-a
-5
-f
-0
-b
-}),
-rock
-:new
- THREE
-.Mesh
-Standard
-Material
-({
-color
-:
-0
-x
-8
-8
-8
-8
-8
-8
-}),
-tree
-:new
- THREE
-.Mesh
-Standard
-Material
-({
-color
-:
-0
-x
-2
-d
-5
-a
-2
-7
-}),
-tr
-unk
-:new
- THREE
-.Mesh
-Standard
-Material
-({
-color
-:
-0
-x
-5
-d
-4
-0
-3
-7
-})
-};
-const
- W
-={
-TH
-REE
-,
-scene
-,c
-amera
-,
-renderer
-,c
-lock
-,m
-ats
-,on
-Frame
-:[
-],
-add
-Spell
-:f
-=>
-on
-Frame
-.push
-(f
-),
-places
-:[
-],
-add
-Place
-:p
-=>
-places
-.push
-(p
-),
-on
-House
-:[
-],
-add
-House
-:f
-=>
-on
-House
-.push
-(f
-)}
-;
-window
-.W
-=W
-;
+```html
+<script>
+(function () {
+  const THREE = window.THREE;
+
+  // Scene
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 40, 160);
+
+  // Camera
+  const camera = new THREE.PerspectiveCamera(
+    70,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1000
+  );
+  camera.position.set(0, 1.7, 0);
+
+  // Renderer
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  document.body.appendChild(renderer.domElement);
+
+  // Clock
+  const clock = new THREE.Clock();
+
+  // Lights
+  const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(ambient);
+
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
+  sun.position.set(60, 90, 40);
+  sun.castShadow = true;
+  sun.shadow.mapSize.width = 2048;
+  sun.shadow.mapSize.height = 2048;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 300;
+  sun.shadow.camera.left = -80;
+  sun.shadow.camera.right = 80;
+  sun.shadow.camera.top = 80;
+  sun.shadow.camera.bottom = -80;
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+  scene.add(sun.target);
+
+  // Materials
+  const mats = {
+    grass: new THREE.MeshStandardMaterial({
+      color: 0x4caf50,
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+    rock: new THREE.MeshStandardMaterial({
+      color: 0x8a8a8a,
+      roughness: 0.9,
+      metalness: 0.05,
+    }),
+    trunk: new THREE.MeshStandardMaterial({
+      color: 0x6b4a2b,
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+    leaf: new THREE.MeshStandardMaterial({
+      color: 0x2e7d32,
+      roughness: 0.85,
+      metalness: 0.0,
+    }),
+    sky: new THREE.MeshStandardMaterial({
+      color: 0x87ceeb,
+      roughness: 1.0,
+      metalness: 0.0,
+    }),
+  };
+
+  // Hooks
+  const hooks = {
+    onFrame: [],
+    addSpell: function (fn) {
+      hooks.onFrame.push(fn);
+    },
+    places: [],
+    onHouse: function (fn) {
+      // placeholder for future
+    },
+  };
+
+  // Global W
+  window.W = {
+    THREE: THREE,
+    scene: scene,
+    camera: camera,
+    renderer: renderer,
+    clock: clock,
+    mats: mats,
+    hooks: hooks,
+  };
+
+  // Resize handler
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+```

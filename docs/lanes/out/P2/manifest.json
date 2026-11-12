@@ -1,0 +1,91 @@
+{
+ "ts": 1794483566.061167,
+ "file": "/tmp/lanes/proxy-out/1794483566-index.html",
+ "receipt": "8 lanes · 9478 tok in 112.0 s · per-lane tok/s 116.7/127.7/138.0 · e2e 84.6 tok/s · plan 37163 ms · tail 33094 ms · lanes 1=/tmp/lanes/proxy-out/1794483566-lane_1.txt 2=/tmp/lanes/proxy-out/1794483566-lane_2.txt 3=/tmp/lanes/proxy-out/1794483566-lane_3.txt 4=/tmp/lanes/proxy-out/1794483566-lane_4.txt 5=/tmp/lanes/proxy-out/1794483566-lane_5.txt 6=/tmp/lanes/proxy-out/1794483566-lane_6.txt 7=/tmp/lanes/proxy-out/1794483566-lane_7.txt 8=/tmp/lanes/proxy-out/1794483566-lane_8.txt",
+ "plan_ms": 37163.43450546265,
+ "secs": 111.9892647266388,
+ "lane_finish": {
+  "1": "stop",
+  "2": "stop",
+  "3": "stop",
+  "4": "stop",
+  "5": "stop",
+  "6": "stop",
+  "7": "stop",
+  "8": "length"
+ },
+ "lanes": [
+  {
+   "k": 1,
+   "topic": "HTML Shell",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_1.txt",
+   "tok": 420,
+   "est_tokens": 4096,
+   "secs": 3.4416558742523193,
+   "finish": "stop"
+  },
+  {
+   "k": 2,
+   "topic": "Core Setup",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_2.txt",
+   "tok": 866,
+   "est_tokens": 4096,
+   "secs": 6.460195302963257,
+   "finish": "stop"
+  },
+  {
+   "k": 3,
+   "topic": "Controls & Loop",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_3.txt",
+   "tok": 956,
+   "est_tokens": 4096,
+   "secs": 6.929549694061279,
+   "finish": "stop"
+  },
+  {
+   "k": 4,
+   "topic": "Terrain & Sky",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_4.txt",
+   "tok": 797,
+   "est_tokens": 4096,
+   "secs": 6.4876062870025635,
+   "finish": "stop"
+  },
+  {
+   "k": 5,
+   "topic": "Grass Instancing",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_5.txt",
+   "tok": 614,
+   "est_tokens": 4096,
+   "secs": 5.260930061340332,
+   "finish": "stop"
+  },
+  {
+   "k": 6,
+   "topic": "Rocks",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_6.txt",
+   "tok": 676,
+   "est_tokens": 4096,
+   "secs": 5.23883056640625,
+   "finish": "stop"
+  },
+  {
+   "k": 7,
+   "topic": "Trees",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_7.txt",
+   "tok": 1053,
+   "est_tokens": 4096,
+   "secs": 7.788728475570679,
+   "finish": "stop"
+  },
+  {
+   "k": 8,
+   "topic": "Polish & Finalize",
+   "path": "/tmp/lanes/proxy-out/1794483566-lane_8.txt",
+   "tok": 4096,
+   "est_tokens": 4096,
+   "secs": 33.052276611328125,
+   "finish": "length"
+  }
+ ]
+}

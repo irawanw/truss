@@ -1,1658 +1,237 @@
-```
-html
-
-
-<script
->
-
-
-(function
- ()
- {
-
-
- 
- const
- W
- =
- window
-.W
-;
-
-
- 
- if
- (!
-W
- ||
- !
-W
-.TH
-REE
- ||
- !
-W
-.scene
-)
- return
-;
-
-
- 
- const
- THREE
- =
- W
-.TH
-REE
-;
-
-
-
- 
- /*
- ----------
- shared
- shader
- chunks
- ----------
- */
-
-
- 
- const
- V
-ERT
- =
- `
-
-
-   
- attribute
- float
- a
-Size
-;
-
-
-   
- attribute
- float
- a
-Alpha
-;
-
-
-   
- attribute
- vec
-3
- a
-Color
-;
-
-
-   
- varying
- float
- v
-Alpha
-;
-
-
-   
- varying
- vec
-3
- v
-Color
-;
-
-
-   
- void
- main
-()
- {
-
-
-     
- v
-Alpha
- =
- a
-Alpha
-;
-
-
-     
- v
-Color
- =
- a
-Color
-;
-
-
-     
- vec
-4
- mv
- =
- model
-View
-Matrix
- *
- vec
-4
-(position
-,
- 
-1
-.
-0
-);
-
-
-     
- gl
-_Point
-Size
- =
- a
-Size
- *
- (
-3
-0
-0
-.
-0
- /
- max
-(-
-mv
-.z
-,
- 
-0
-.
-0
-0
-1
-));
-
-
-     
- gl
-_Position
- =
- projection
-Matrix
- *
- mv
-;
-
-
-   
- }
-
-
- 
- `
-;
-
-
- 
- const
- FR
-AG
- =
- `
-
-
-   
- varying
- float
- v
-Alpha
-;
-
-
-   
- varying
- vec
-3
- v
-Color
-;
-
-
-   
- void
- main
-()
- {
-
-
-     
- vec
-2
- c
- =
- gl
-_Point
-Coord
- -
- 
-0
-.
-5
-;
-
-
-     
- float
- d
- =
- length
-(c
-);
-
-
-     
- if
- (
-d
- >
- 
-0
-.
-5
-)
- discard
-;
-
-
-     
- float
- glow
- =
- smooth
-step
-(
-0
-.
-5
-,
- 
-0
-.
-0
-,
- d
-);
-
-
-     
- float
- core
- =
- smooth
-step
-(
-0
-.
-1
-6
-,
- 
-0
-.
-0
-,
- d
-);
-
-
-     
- vec
-3
- col
- =
- v
-Color
- *
- (
-0
-.
-5
-5
- +
- 
-0
-.
-9
- *
- core
-);
-
-
-     
- gl
-_F
-rag
-Color
- =
- vec
-4
-(col
-,
- v
-Alpha
- *
- glow
-);
-
-
-   
- }
-
-
- 
- `
-;
-
-
-
- 
- function
- make
-Material
-()
- {
-
-
-   
- return
- new
- THREE
-.Sh
-ader
-Material
-({
-
-
-     
- uniforms
-:
- {},
-
-
-     
- vertex
-Shader
-:
- V
-ERT
-,
-
-
-     
- fragment
-Shader
-:
- FR
-AG
-,
-
-
-     
- transparent
-:
- true
-,
-
-
-     
- depth
-Write
-:
- false
-,
-
-
-     
- blending
-:
- THREE
-.Add
-itive
-Bl
-ending
-
-
-   
- });
-
-
- 
- }
-
-
-
- 
- /*
- ----------
- ambient
- dust
- /
- magic
- sparks
- ----------
- */
-
-
- 
- const
- D
-UST
- =
- 
-1
-5
-0
-0
-;
-
-
- 
- const
- d
-Pos
- =
- new
- Float
-3
-2
-Array
-(D
-UST
- *
- 
-3
-);
-
-
- 
- const
- d
-Col
- =
- new
- Float
-3
-2
-Array
-(D
-UST
- *
- 
-3
-);
-
-
- 
- const
- d
-Size
- =
- new
- Float
-3
-2
-Array
-(D
-UST
-);
-
-
- 
- const
- d
-Alpha
- =
- new
- Float
-3
-2
-Array
-(D
-UST
-);
-
-
- 
- const
- d
-Vel
- =
- new
- Float
-3
-2
-Array
-(D
-UST
- *
- 
-3
-);
-
-
- 
- const
- d
-Phase
- =
- new
- Float
-3
-2
-Array
-(D
-UST
-);
-
-
- 
- const
- d
-Speed
- =
- new
- Float
-3
-2
-Array
-(D
-UST
-);
-
-
- 
- const
- d
-Max
- =
- new
- Float
-3
-2
-Array
-(D
-UST
-);
-
-
-
- 
- const
- GOLD
- =
- new
- THREE
-.Color
-(
-0
-xff
-d
-2
-7
-a
-);
-
-
- 
- const
- W
-ARM
- =
- new
- THREE
-.Color
-(
-0
-xff
-b
-0
-6
-6
-);
-
-
- 
- const
- CO
-OL
- =
- new
- THREE
-.Color
-(
-0
-x
-9
-fd
-8
-ff
-);
-
-
- 
- const
- WHITE
- =
- new
- THREE
-.Color
-(
-0
-xfff
-4
-e
-0
-);
-
-
- 
- const
- tmp
- =
- new
- THREE
-.Color
-();
-
-
-
- 
- const
- R
- =
- 
-2
-6
-;
-
-
- 
- for
- (
-let
- i
- =
- 
-0
-;
- i
- <
- D
-UST
-;
- i
-++)
- {
-
-
-   
- const
- a
- =
- Math
-.random
-()
- *
- Math
-.PI
- *
- 
-2
-;
-
-
-   
- const
- r
- =
- Math
-.sqrt
-(Math
-.random
-())
- *
- R
-;
-
-
-   
- d
-Pos
-[i
- *
- 
-3
-]
- =
- Math
-.cos
-(a
-)
- *
- r
-;
-
-
-   
- d
-Pos
-[i
- *
- 
-3
- +
- 
-1
-]
- =
- Math
-.random
-()
- *
- 
-2
-2
- -
- 
-2
-;
-
-
-   
- d
-Pos
-[i
- *
- 
-3
- +
- 
-2
-]
- =
- Math
-.sin
-(a
-)
- *
- r
-;
-
-
-   
- d
-Vel
-[i
- *
- 
-3
-]
- =
- (
-Math
-.random
-()
- -
- 
-0
-.
-5
-)
- *
- 
-0
-.
-2
-5
-;
-
-
-   
- d
-Vel
-[i
- *
- 
-3
- +
- 
-1
-]
- =
- 
-0
-.
-2
-5
- +
- Math
-.random
-()
- *
- 
-0
-.
-7
-;
-
-
-   
- d
-Vel
-[i
- *
- 
-3
- +
- 
-2
-]
- =
- (
-Math
-.random
-()
- -
- 
-0
-.
-5
-)
- *
- 
-0
-.
-2
-5
-;
-
-
-   
- d
-Phase
-[i
-]
- =
- Math
-.random
-()
- *
- Math
-.PI
- *
- 
-2
-;
-
-
-   
- d
-Speed
-[i
-]
- =
- 
-0
-.
-4
- +
- Math
-.random
-()
- *
- 
-1
-.
-1
-;
-
-
-   
- d
-Size
-[i
-]
- =
- 
-1
-.
-2
- +
- Math
-.random
-()
- *
- 
-3
-.
-4
-;
-
-
-   
- d
-Max
-[i
-]
- =
- 
-0
-.
-2
-5
- +
- Math
-.random
-()
- *
- 
-0
-.
-5
-5
-;
-
-
-   
- d
-Alpha
-[i
-]
- =
- 
-0
-;
-
-
-   
- const
- roll
- =
- Math
-.random
-();
-
-
-   
- if
- (
-roll
- <
- 
-0
-.
-5
-5
-)
- tmp
-.copy
-(G
-OLD
-);
-
-
-   
- else
- if
- (
-roll
- <
- 
-0
-.
-7
-8
-)
- tmp
-.copy
-(W
-ARM
-);
-
-
-   
- else
- if
- (
-roll
- <
- 
-0
-.
-9
-2
-)
- tmp
-.copy
-(C
-O
-OL
-);
-
-
-   
- else
- tmp
-.copy
-(W
-HITE
-);
-
-
-   
- d
-Col
-[i
- *
- 
-3
-]
- =
- tmp
-.r
-;
- d
-Col
-[i
- *
- 
-3
- +
- 
-1
-]
- =
- tmp
-.g
-;
- d
-Col
-[i
- *
- 
-3
- +
- 
-2
-]
- =
- tmp
-.b
-;
-
-
- 
- }
-
-
-
- 
- const
- d
-Geo
- =
- new
- THREE
-.Buffer
-Geometry
-();
-
-
- 
- d
-Geo
-.setAttribute
-('
-position
-',
- new
- THREE
-.Buffer
-Attribute
-(d
-Pos
-,
- 
-3
-));
-
-
- 
- d
-Geo
-.setAttribute
-('
-a
-Color
-',
- new
- THREE
-.Buffer
-Attribute
-(d
-Col
-,
- 
-3
-));
-
-
- 
- d
-Geo
-.setAttribute
-('
-a
-Size
-',
- new
- THREE
-.Buffer
-Attribute
-(d
-Size
-,
- 
-1
-));
-
-
- 
- d
-Geo
-.setAttribute
-('
-a
-Alpha
-',
- new
- THREE
-.Buffer
-Attribute
-(d
-Alpha
-,
- 
-1
-));
-
-
- 
- const
- dust
- =
- new
- THREE
-.Points
-(d
-Geo
-,
- make
-Material
-());
-
-
- 
- dust
-.fr
-ustum
-C
-ulled
- =
- false
-;
-
-
- 
- W
-.scene
-.add
-(d
-ust
-);
-
-
-
- 
- /*
- ----------
- spell
- burst
- pool
- ----------
- */
-
-
- 
- const
- BUR
-ST
- =
- 
-2
-6
-0
-0
-;
-
-
- 
- const
- b
-Pos
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
- *
- 
-3
-);
-
-
- 
- const
- b
-Col
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
- *
- 
-3
-);
-
-
- 
- const
- b
-Size
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
-);
-
-
- 
- const
- b
-Alpha
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
-);
-
-
- 
- const
- b
-Vel
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
- *
- 
-3
-);
-
-
- 
- const
- b
-Life
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
-);
-
-
- 
- const
- b
-Max
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
-);
-
-
- 
- const
- b
-Base
- =
- new
- Float
-3
-2
-Array
-(B
-UR
-ST
-);
-
-
- 
- for
- (
-let
- i
- =
- 
-0
-;
- i
- <
- BUR
-ST
-;
- i
-++)
- {
- b
-Life
-[i
-]
- =
- 
-0
-;
- b
-Alpha
-[i
-]
- =
- 
-0
-;
- }
-
-
-
- 
- const
- b
-Geo
- =
- new
- THREE
-.Buffer
-Geometry
-();
-
-
- 
- b
-Geo
-.setAttribute
-('
-position
-',
- new
- THREE
-.Buffer
-Attribute
-(b
-Pos
-,
- 
-3
-));
-
-
- 
- b
-Geo
-.setAttribute
-('
-a
-Color
-',
- new
- THREE
-.Buffer
-Attribute
-(b
-Col
-,
- 
-3
-));
-
-
- 
- b
-Geo
-.setAttribute
-('
-a
-Size
-',
- new
- THREE
-.Buffer
-Attribute
-(b
-Size
-,
- 
-1
-));
-
-
- 
- b
-Geo
-.setAttribute
-('
-a
-Alpha
-',
- new
- THREE
-.Buffer
-Attribute
-(b
-Alpha
-,
- 
-1
-));
-
-
- 
- const
- burst
- =
- new
- THREE
-.Points
-(b
-Geo
-,
- make
-Material
-());
-
-
- 
- burst
-.fr
-ustum
-C
-ulled
- =
- false
-;
-
-
- 
- W
-.scene
-.add
-(b
-urst
-);
-
-
-
- 
- let
- cursor
- =
- 
-0
-;
-
-
- 
- function
- spawn
-B
-urst
-(x
-,
- y
-,
- z
-,
- color
-,
- count
-)
- {
-
-
-   
- const
- c
- =
- color
- instanceof
- THREE
-.Color
- ?
- color
- :
- new
- THREE
-.Color
-(color
- ||
- 
-0
-xff
-d
-2
-7
-a
-);
-
-
-   
- const
- n
- =
- Math
-.max
-(
-1
-,
- Math
-.min
-(count
- ||
- 
-1
-4
-0
-,
- BUR
-ST
-));
-
-
-   
- for
- (
-let
- k
- =
- 
-0
-;
- k
- <
- n
-;
- k
-++)
- {
-
-
-     
- const
- i
- =
- cursor
+```javascript
+(function () {
+  var W = window.W;
+  if (!W) return;
+
+  var THREE = W.THREE;
+  var scene = W.scene;
+  var camera = W.camera;
+  var clock = W.clock;
+
+  var MAX = 1400;
+  var pos = new Float32Array(MAX * 3);
+  var col = new Float32Array(MAX * 3);
+  var siz = new Float32Array(MAX);
+  var alp = new Float32Array(MAX);
+
+  var vel = new Float32Array(MAX * 3);
+  var life = new Float32Array(MAX);
+  var maxLife = new Float32Array(MAX);
+  var baseSize = new Float32Array(MAX);
+  var baseCol = new Float32Array(MAX * 3);
+  var drag = new Float32Array(MAX);
+  var grav = new Float32Array(MAX);
+  var swirl = new Float32Array(MAX);
+  var phase = new Float32Array(MAX);
+  var alive = new Uint8Array(MAX);
+
+  var free = [];
+  for (var i = MAX - 1; i >= 0; i--) free.push(i);
+
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(siz, 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alp, 1));
+
+  var mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) }
+    },
+    vertexShader: [
+      'attribute float aSize;',
+      'attribute float aAlpha;',
+      'attribute vec3 aColor;',
+      'uniform float uPixelRatio;',
+      'varying vec3 vColor;',
+      'varying float vAlpha;',
+      'void main() {',
+      '  vColor = aColor;',
+      '  vAlpha = aAlpha;',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = aSize * uPixelRatio * (300.0 / max(-mv.z, 0.001));',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'varying vec3 vColor;',
+      'varying float vAlpha;',
+      'void main() {',
+      '  vec2 uv = gl_PointCoord - 0.5;',
+      '  float d = length(uv);',
+      '  if (d > 0.5) discard;',
+      '  float glow = smoothstep(0.5, 0.0, d);',
+      '  glow = pow(glow, 1.6);',
+      '  float core = smoothstep(0.16, 0.0, d);',
+      '  vec3 c = vColor + core * 0.9;',
+      '  gl_FragColor = vec4(c, glow * vAlpha);',
+      '}'
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending
+  });
+
+  var points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 999;
+  scene.add(points);
+
+  var tmpDir = new THREE.Vector3();
+  var tmpRight = new THREE.Vector3();
+  var tmpUp = new THREE.Vector3();
+  var tmpPos = new THREE.Vector3();
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function alloc() {
+    if (free.length) return free.pop();
+    var oldest = 0, min = Infinity;
+    for (var i = 0; i < MAX; i++) {
+      if (alive[i] && life[i] < min) { min = life[i]; oldest = i; }
+    }
+    return oldest;
+  }
+
+  function spawn(x, y, z, vx, vy, vz, r, g, b, size, ml, dr, gr, sw) {
+    var i = alloc();
+    var i3 = i * 3;
+    pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z;
+    vel[i3] = vx; vel[i3 + 1] = vy; vel[i3 + 2] = vz;
+    baseCol[i3] = r; baseCol[i3 + 1] = g; baseCol[i3 + 2] = b;
+    col[i3] = r; col[i3 + 1] = g; col[i3 + 2] = b;
+    baseSize[i] = size;
+    siz[i] = size;
+    life[i] = ml; maxLife[i] = ml;
+    alp[i] = 1;
+    drag[i] = dr; grav[i] = gr; swirl[i] = sw;
+    phase[i] = Math.random() * Math.PI * 2;
+    alive[i] = 1;
+  }
+
+  function kill(i) {
+    alive[i] = 0;
+    alp[i] = 0;
+    siz[i] = 0;
+    free.push(i);
+  }
+
+  function castBurst(count, spread, speed, r, g, b, size, ml, dr, gr, sw) {
+    camera.getWorldDirection(tmpDir);
+    tmpRight.crossVectors(tmpDir, camera.up).normalize();
+    tmpUp.crossVectors(tmpRight, tmpDir).normalize();
+    tmpPos.copy(camera.position).addScaledVector(tmpDir, 0.6);
+    for (var k = 0; k < count; k++) {
+      var sx = rand(-spread, spread);
+      var sy = rand(-spread, spread);
+      var sz = rand(-spread, spread);
+      var vx = tmpDir.x * speed + tmpRight.x * sx + tmpUp.x * sy + tmpDir.x * sz * 0.3;
+      var vy = tmpDir.y * speed + tmpRight.y * sx + tmpUp.y * sy + tmpDir.y * sz * 0.3;
+      var vz = tmpDir.z * speed + tmpRight.z * sx + tmpUp.z * sy + tmpDir.z * sz * 0.3;
+      var px = tmpPos.x + tmpRight.x * sx * 0.4 + tmpUp.x * sy * 0.4;
+      var py = tmpPos.y + tmpRight.y * sx * 0.4 + tmpUp.y * sy * 0.4;
+      var pz = tmpPos.z + tmpRight.z * sx * 0.4 + tmpUp.z * sy * 0.4;
+      var jr = r * rand(0.7, 1.3);
+      var jg = g * rand(0.7, 1.3);
+      var jb = b * rand(0.7, 1.3);
+      spawn(px, py, pz, vx, vy, vz, jr, jg, jb, size * rand(0.6, 1.4), ml * rand(0.7, 1.3), dr, gr, sw);
+    }
+  }
+
+  function castStream(count, speed, r, g, b, size, ml, dr, gr, sw) {
+    camera.getWorldDirection(tmpDir);
+    tmpRight.crossVectors(tmpDir, camera.up).normalize();
+    tmpUp.crossVectors(tmpRight, tmpDir).normalize();
+    tmpPos.copy(camera.position).addScaledVector(tmpDir, 0.5);
+    for (var k = 0; k < count; k++) {
+      var sx = rand(-0.12, 0.12);
+      var sy = rand(-0.12, 0.12);
+      var sp = speed * rand(0.85, 1.15);
+      var vx = tmpDir.x * sp + tmpRight.x * sx + tmpUp.x * sy;
+      var vy = tmpDir.y * sp + tmpRight.y * sx + tmpUp.y * sy;
+      var vz = tmpDir.z * sp + tmpRight.z * sx + tmpUp.z * sy;
+      var jr = r * rand(0.8, 1.2);
+      var jg = g * rand(0.8, 1.2);
+      var jb = b * rand(0.8, 1.2);
+      spawn(tmpPos.x, tmpPos.y, tmpPos.z, vx, vy, vz, jr, jg, jb, size * rand(0.7, 1.2), ml * rand(0.8, 1.2), dr, gr, sw);
+    }
+  }
+
+  function castSpiral(count, speed, r, g, b, size, ml, dr, gr, sw) {
+    camera.getWorldDirection(tmpDir);
+    tmpRight.crossVectors(tmpDir, camera.up).normalize();
+    tmpUp.crossVectors(tmpRight, tmpDir).normalize();
+    tmpPos.copy(camera.position).addScaledVector(tmpDir, 0.5);
+    for (var k = 0; k < count; k++) {
+      var ang = (k / count) * Math.PI * 2 + rand(-0.2, 0.2);
+      var rad = rand(0.05, 0.25);
+      var ox = tmpRight.x * Math.cos(ang) * rad + tmpUp.x * Math.sin(ang) * rad;
+      var oy = tmpRight.y * Math.cos(ang) * rad + tmpUp.y * Math.sin(ang) * rad;
+      var oz = tmpRight.z * Math.cos(ang) * rad + tmpUp.z * Math.sin(ang) * rad;
+      var sp = speed * rand(0.9, 1.1);
+      var vx = tmpDir.x * sp + ox * 3.0;
+      var vy = tmpDir.y * sp + oy * 3.0;
+      var vz = tmpDir.z * sp + oz * 3.0;
+      var jr = r * rand(0.8, 1.2);
+      var jg = g * rand(0.8, 1.2);
+      var jb = b * rand(0.8, 1.2);
+      spawn(tmpPos.x + ox, tmpPos.y + oy, tmpPos.z + oz, vx, vy, vz, jr, jg, jb, size * rand(0.7, 1.2), ml * rand(0.8, 1.2), dr, gr, sw);
+    }
+  }
+
+  function castRain(count, speed, r, g, b, size, ml, dr, gr, sw) {
+    camera.getWorldDirection(tmpDir);
+    tmpRight.crossVectors(tmpDir, camera.up).normalize();
+    tmpUp.crossVectors(tmpRight, tmpDir).normalize();
+    tmpPos.copy(camera.position).addScaledVector(tmpDir, 0.6);
+    for (var k = 0; k < count; k++) {
+      var sx = rand(-0.6, 0.6);
+      var sy = rand(-0.6, 0.6);
+      var vx = tmpDir.x * speed * rand(0.4, 0.8) + tmpRight.x * sx;
+      var vy = tmpDir.y * speed * rand(0.4, 0.8) + tmpUp.y * sy + rand(0.5, 1.5);
+      var vz = tmpDir.z * speed * rand(0.4, 0.8) + tmpRight.z * sx;
+      var jr = r * rand(0.8, 1.2);
+      var jg = g * rand(0.8, 1.2);
+      var jb = b * rand(0.8, 1.2);
+      spawn(tmpPos.x + tmpRight.x * sx + tmpUp.x * sy, tmpPos.y + tmpRight.y * sx + tmpUp.y * sy, tmpPos.z + tmpRight.z * sx + tmpUp.z * sy, vx, vy, vz, jr, jg, jb, size * rand(0.6, 1.3), ml * rand(0.8, 1.3), dr, gr, sw);
+    }
+  }
+
+  function castNova(count, speed, r, g, b, size, ml, dr, gr, sw) {
+    camera.getWorldDirection(tmpDir);
+    tmpRight.crossVectors(tmpDir, camera.up).normalize();
+    tmpUp.crossVectors(tmpRight, tmpDir).normalize();
+    tmpPos.copy(camera.position).addScaledVector(tmpDir, 0.5);
+    for (var k = 0; k < count; k++) {
+      var theta = Math.random() * Math.PI * 2;
+      var phi = Math.acos(rand(-1, 1));
+      var dx = Math.sin(phi) * Math.cos(theta);
+      var dy = Math.sin(phi) * Math.sin(theta);
+      var dz = Math.cos(phi);
+      var sp = speed * rand(0.5, 1.2);
+      var vx = tmpDir.x * sp * 0.4 + dx * sp;
+      var vy = tmpDir.y * sp * 0.4 + dy * sp;
+      var vz = tmpDir.z * sp * 0.4 + dz * sp;
+      var jr = r * rand(0.8, 1.3);
+      var jg = g * rand(0.8, 1.3);
+      var jb = b * rand(0.8, 1.3);
+      spawn(tmpPos.x, tmpPos.y, tmpPos.z, vx, vy, vz, jr, jg, jb, size * rand(0.6, 1.4), ml * rand(0.7, 1.3), dr, gr, sw);
+    }
+  }
+
+  var spells = {
+    'Expelliarmus': function () { castStream(90, 14, 1.0, 0.25, 0.25, 0.9, 1.4, 0.9, -0.5, 0.0); },
+    'Lumos': function () { castBurst(70, 0.5, 3.0, 1.0, 0.95, 0.6, 1.1, 1.6, 0.9, 0.2, 0.0); },
+    'Nox': function () { castBurst(50, 0.4, 2.0, 0.3, 0.3, 0.5, 0.8, 1.2, 0.9, 0.1, 0.0); },
+    'Alohomora': function () { castSpiral(80, 8, 1.0, 0.85, 0.3, 0.9, 1.5, 0.9, -0.3, 2.0); },
+    'Wingardium Leviosa': function () { castRain(70, 6, 0.7, 0.9, 1.0, 0.9, 1.8, 0.9, 1.2, 0.5); },
+    'Expecto Patronum': function () { castNova(120, 10, 0.6, 0.85, 1.0, 1.2, 1.8, 0.9, 0.3, 1.0); },
+    'Avada Kedavra': function () { castStream(110, 18, 0.2, 1.0, 0.3, 1.0, 1.2, 0.9, -0.2, 0.0); },
+    'Crucio': function () { castSpiral(90, 9, 1.0, 0.2, 0.2, 0.9, 1.4, 0.9, -0.4, 3.0); },
+    'Imperio': function () { castSpiral(80, 7, 0.8, 0.4, 1.0, 0.9, 1.6, 0.9, -0.2, 2.5); },
+    'Riddikulus': function () { castBurst(80, 0.7, 5.0, 1.0, 0.6, 0.9, 1.0, 1.4, 0.9, 0.4, 0.0); },
+    'Accio': function () { castStream(70, 10, 0.9, 0.9, 1.0, 0.8, 1.3, 0.9, 0.0, 0.0); },
+    'Protego': function () { castNova(90, 6, 0.5, 0.8, 1.0, 1.0, 1.5, 0.9, 0.5, 0.0); },
+    'Incendio': function () { castRain(90, 7, 1.0, 0.4, 0.1, 1.0, 1.5, 0.9, 1.5, 0.8); },
+    'Aguamenti': function () { castRain(80, 6, 0.3, 0.7, 

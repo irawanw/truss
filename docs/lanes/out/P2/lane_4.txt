@@ -1,107 +1,73 @@
-try
-{
-const
- T
-=W
-.TH
-REE
-,
-scene
-=W
-.scene
-,m
-ats
-=W
-.m
-ats
-;
-const
- geo
-=new
- T
-.Pl
-ane
-Geometry
-(
-2
-0
-0
-,
-2
-0
-0
-,
-6
-4
-,
-6
-4
-);
-const
- pos
-=
-geo
-.attributes
-.position
-;
-for
-(let
- i
-=
-0
-;i
-<
-pos
-.count
-;i
-++){
-pos
-.set
-Z
-(i
-,
-Math
-.random
-()*
-0
-.
-5
-);}
-geo
-.compute
-Vertex
-Normals
-();
-const
- ground
-=new
- T
-.Mesh
-(
-geo
-,m
-ats
-.gr
-ass
-);
-ground
-.rotation
-.x
-=-
-Math
-.PI
-/
-2
-;
-scene
-.add
-(
-ground
-);}
-catch
-(e
-){
-console
-.error
-(e
-)}
+```javascript
+// Lane 4: Terrain & Sky
+(function (W) {
+  var THREE = W.THREE;
+  var scene = W.scene;
+
+  // --- Sky color (shared with fog for horizon blend) ---
+  var skyColor = new THREE.Color(0x87ceeb);
+
+  // --- Sky dome (hemisphere gradient) ---
+  var skyGeo = new THREE.SphereGeometry(500, 32, 15);
+  var skyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      topColor:    { value: new THREE.Color(0x4a90d9) },
+      bottomColor: { value: new THREE.Color(0xc8e6f5) },
+      offset:      { value: 20 },
+      exponent:    { value: 0.6 }
+    },
+    vertexShader: [
+      'varying vec3 vWorldPosition;',
+      'void main() {',
+      '  vec4 worldPosition = modelMatrix * vec4(position, 1.0);',
+      '  vWorldPosition = worldPosition.xyz;',
+      '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform vec3 topColor;',
+      'uniform vec3 bottomColor;',
+      'uniform float offset;',
+      'uniform float exponent;',
+      'varying vec3 vWorldPosition;',
+      'void main() {',
+      '  float h = normalize(vWorldPosition + offset).y;',
+      '  gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);',
+      '}'
+    ].join('\n'),
+    side: THREE.BackSide,
+    depthWrite: false
+  });
+  var skyDome = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(skyDome);
+
+  // --- Fog matching sky color ---
+  scene.fog = new THREE.Fog(skyColor, 40, 200);
+
+  // --- Ground plane ---
+  var groundGeo = new THREE.PlaneGeometry(400, 400, 64, 64);
+  var ground = new THREE.Mesh(groundGeo, W.mats.grass);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // --- Subtle ground undulation for natural feel ---
+  var posAttr = groundGeo.attributes.position;
+  for (var i = 0; i < posAttr.count; i++) {
+    var x = posAttr.getX(i);
+    var y = posAttr.getY(i);
+    var dist = Math.sqrt(x * x + y * y);
+    if (dist > 5) {
+      var h = Math.sin(x * 0.05) * Math.cos(y * 0.05) * 0.3
+            + Math.sin(x * 0.12 + 1.3) * Math.cos(y * 0.09 + 0.7) * 0.15;
+      posAttr.setZ(i, h);
+    }
+  }
+  posAttr.needsUpdate = true;
+  groundGeo.computeVertexNormals();
+
+  // --- Register sky color for other lanes ---
+  W.skyColor = skyColor;
+})(W);
+```

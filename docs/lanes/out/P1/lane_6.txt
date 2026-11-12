@@ -1,1693 +1,343 @@
-```
-javascript
-
-
-(function
- ()
- {
-
-
- 
- const
- W
- =
- window
-.W
-;
-
-
- 
- const
- THREE
- =
- W
-.TH
-REE
-;
-
-
- 
- const
- scene
- =
- W
-.scene
-;
-
-
- 
- const
- camera
- =
- W
-.camera
-;
-
-
- 
- const
- renderer
- =
- W
-.renderer
-;
-
-
- 
- const
- clock
- =
- W
-.clock
-;
-
-
- 
- const
- hooks
- =
- W
-.h
-ooks
-;
-
-
-
- 
- //
- ----
- Camera
- rig
- (
-orbit
- around
- the
- castle
-)
- ----
-
-
- 
- const
- rig
- =
- {
-
-
-   
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-1
-4
-,
- 
-0
-),
-
-
-   
- radius
-:
- 
-1
-5
-0
-,
-
-
-   
- theta
-:
- Math
-.PI
- *
- 
-0
-.
-2
-5
-,
-  
- //
- azimuth
-
-
-   
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-3
-2
-,
-    
- //
- polar
- (
-from
- +
-Y
-)
-
-
-   
- min
-Radius
-:
- 
-4
-5
-,
-
-
-   
- max
-Radius
-:
- 
-3
-2
-0
-,
-
-
-   
- min
-Phi
-:
- 
-0
-.
-1
-2
-,
-
-
-   
- max
-Phi
-:
- Math
-.PI
- *
- 
-0
-.
-4
-9
-,
-
-
-   
- auto
-Rotate
-:
- true
-,
-
-
-   
- auto
-Speed
-:
- 
-0
-.
-0
-4
-5
-,
-
-
-   
- damping
-:
- 
-0
-.
-0
-8
-5
-,
-
-
-   
- //
- smoothed
- current
- values
-
-
-   
- cur
-:
- {
- radius
-:
- 
-1
-5
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-0
-.
-2
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-3
-2
- },
-
-
-   
- cur
-Target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-1
-4
-,
- 
-0
-),
-
-
- 
- };
-
-
-
- 
- //
- desired
- values
- (
-what
- we
- l
-erp
- toward
-)
-
-
- 
- const
- desired
- =
- {
-
-
-   
- radius
-:
- rig
-.radius
-,
-
-
-   
- theta
-:
- rig
-.theta
-,
-
-
-   
- phi
-:
- rig
-.phi
-,
-
-
-   
- target
-:
- rig
-.target
-.clone
-(),
-
-
- 
- };
-
-
-
- 
- //
- ----
- House
- presets
- ----
-
-
- 
- const
- HOUSE
-S
- =
- {
-
-
-   
- gry
-ff
-ind
-or
-:
- {
-
-
-     
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-2
-6
-,
- 
-0
-),
-
-
-     
- radius
-:
- 
-1
-2
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-0
-.
-1
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-3
-0
-,
-
-
-   
- },
-
-
-   
- s
-ly
-ther
-in
-:
- {
-
-
-     
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-1
-0
-,
- 
-0
-),
-
-
-     
- radius
-:
- 
-1
-3
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-0
-.
-8
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-4
-0
-,
-
-
-   
- },
-
-
-   
- r
-aven
-cl
-aw
-:
- {
-
-
-     
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-3
-4
-,
- 
-0
-),
-
-
-     
- radius
-:
- 
-1
-1
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-1
-.
-3
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-2
-4
-,
-
-
-   
- },
-
-
-   
- h
-uffle
-p
-uff
-:
- {
-
-
-     
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-1
-6
-,
- 
-0
-),
-
-
-     
- radius
-:
- 
-1
-4
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-1
-.
-7
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-3
-6
-,
-
-
-   
- },
-
-
-   
- default
-:
- {
-
-
-     
- target
-:
- new
- THREE
-.Vector
-3
-(
-0
-,
- 
-1
-4
-,
- 
-0
-),
-
-
-     
- radius
-:
- 
-1
-5
-0
-,
- theta
-:
- Math
-.PI
- *
- 
-0
-.
-2
-5
-,
- phi
-:
- Math
-.PI
- *
- 
-0
-.
-3
-2
-,
-
-
-   
- },
-
-
- 
- };
-
-
-
- 
- //
- ----
- Pointer
- /
- input
- state
- ----
-
-
- 
- const
- pointer
- =
- {
-
-
-   
- down
-:
- false
-,
-
-
-   
- last
-X
-:
- 
-0
-,
-
-
-   
- last
-Y
-:
- 
-0
-,
-
-
-   
- moved
-:
- false
-,
-
-
-   
- pinch
-Dist
-:
- 
-0
-,
-
-
-   
- active
-Point
-ers
-:
- new
- Map
-(),
-
-
- 
- };
-
-
-
- 
- let
- user
-Inter
-acting
- =
- false
-;
-
-
- 
- let
- idle
-Timer
- =
- null
-;
-
-
-
- 
- function
- mark
-Interaction
-()
- {
-
-
-   
- user
-Inter
-acting
- =
- true
-;
-
-
-   
- rig
-.auto
-Rotate
- =
- false
-;
-
-
-   
- if
- (
-idle
-Timer
-)
- clearTimeout
-(id
-le
-Timer
-);
-
-
-   
- idle
-Timer
- =
- setTimeout
-(()
- =>
- {
-
-
-     
- user
-Inter
-acting
- =
- false
-;
-
-
-     
- rig
-.auto
-Rotate
- =
- true
-;
-
-
-   
- },
- 
-4
-0
-0
-0
-);
-
-
- 
- }
-
-
-
- 
- function
- clamp
-(v
-,
- lo
-,
- hi
-)
- {
-
-
-   
- return
- Math
-.max
-(lo
-,
- Math
-.min
-(h
-i
-,
- v
-));
-
-
- 
- }
-
-
-
- 
- //
- ----
- Pointer
- events
- ----
-
-
- 
- const
- dom
- =
- renderer
-.dom
-Element
-;
-
-
- 
- dom
-.style
-.touch
-Action
- =
- '
-none
-';
-
-
-
- 
- function
- on
-Pointer
-Down
-(e
-)
- {
-
-
-   
- pointer
-.active
-Point
-ers
-.set
-(e
-.pointer
-Id
-,
- {
- x
-:
- e
-.clientX
-,
- y
-:
- e
-.clientY
- });
-
-
-   
- if
- (
-pointer
-.active
-Point
-ers
-.size
- ===
- 
-1
-)
- {
-
-
-     
- pointer
-.down
- =
- true
-;
-
-
-     
- pointer
-.m
-oved
- =
- false
-;
-
-
-     
- pointer
-.last
-X
- =
- e
-.clientX
-;
-
-
-     
- pointer
-.last
-Y
- =
- e
-.clientY
-;
-
-
-     
- mark
-Interaction
-();
-
-
-   
- }
- else
- if
- (
-pointer
-.active
-Point
-ers
-.size
- ===
- 
-2
-)
- {
-
-
-     
- const
- pts
- =
- [...
-pointer
-.active
-Point
-ers
-.values
-()
-];
-
-
-     
- pointer
-.p
-inch
-Dist
- =
- Math
-.h
-yp
-ot
-(pts
-[
-0
-].
-x
- -
- pts
-[
-1
-].
-x
-,
- pts
-[
-0
-].
-y
- -
- pts
-[
-1
-].
-y
-);
-
-
-     
- mark
-Interaction
-();
-
-
-   
- }
-
-
-   
- try
- {
- dom
-.set
-Pointer
-Capture
-(e
-.pointer
-Id
-);
- }
- catch
- (_)
- {}
-
-
- 
- }
-
-
-
- 
- function
- on
-Pointer
-Move
-(e
-)
- {
-
-
-   
- if
- (!
-pointer
-.active
-Point
-ers
-.has
-(e
-.pointer
-Id
-))
- return
-;
-
-
-   
- pointer
-.active
-Point
-ers
-.set
-(e
-.pointer
-Id
-,
- {
- x
-:
- e
-.clientX
-,
- y
-:
- e
-.clientY
- });
-
-
-
-   
- if
- (
-pointer
-.active
-Point
-ers
-.size
- ===
- 
-2
-)
- {
-
-
-     
- const
- pts
- =
- [...
-pointer
-.active
-Point
-ers
-.values
-()
-];
-
-
-     
- const
- d
- =
- Math
-.h
-yp
-ot
-(pts
-[
-0
-].
-x
- -
- pts
-[
-1
-].
-x
-,
- pts
-[
-0
-].
-y
- -
- pts
-[
-1
-].
-y
-);
-
-
-     
- if
- (
-pointer
-.p
-inch
-Dist
- >
- 
-0
-)
- {
-
-
-       
- const
- factor
- =
- pointer
-.p
-inch
-Dist
- /
- d
-;
-
-
-       
- desired
-.radius
- =
- clamp
-(des
-ired
-.radius
- *
- factor
-,
- rig
-.min
-Radius
-,
- rig
-.max
-Radius
-);
-
-
-       
- mark
-Interaction
-();
-
-
-     
- }
-
-
-     
- pointer
-.p
-inch
-Dist
- =
- d
-;
-
-
-     
- return
-;
-
-
-   
- }
-
-
-
-   
- if
- (!
-pointer
-.down
-)
- return
-;
-
-
-   
- const
- dx
- =
- e
-.clientX
- -
- pointer
-.last
-X
-;
-
-
-   
- const
- dy
- =
- e
-.clientY
- -
- pointer
-.last
-Y
-;
-
-
-   
- pointer
-.last
-X
- =
- e
-.clientX
-;
-
-
-   
- pointer
-.last
-Y
- =
- e
-.clientY
-;
-
-
-
-   
- if
- (
-Math
-.abs
-(dx
-)
- +
- Math
-.abs
-(dy
-)
- >
- 
-2
-)
- pointer
-.m
-oved
- =
- true
-;
-
-
-
-   
- desired
-.theta
- -=
- dx
- *
- 
-0
-.
-0
-0
-5
-;
-
-
-   
- desired
-.phi
- =
- clamp
-(des
-ired
-.phi
- -
- dy
- *
- 
-0
-.
-0
-0
-5
-,
- rig
-.min
-Phi
-,
- rig
-.max
-Phi
-);
-
-
-   
- mark
-Interaction
-();
-
-
- 
- }
-
-
-
- 
- function
- on
-Pointer
-Up
-(e
-)
- {
-
-
-   
- pointer
-.active
-Point
-ers
-.delete
-(e
-.pointer
-Id
-);
-
-
-   
- if
- (
-pointer
-.active
-Point
-ers
-.size
- <
- 
-2
-)
- pointer
-.p
-inch
-Dist
- =
- 
-0
-;
-
-
-   
- if
- (
-pointer
-.active
-Point
-ers
-.size
- ===
- 
-0
-)
- {
-
-
-     
- pointer
-.down
- =
- false
-;
-
-
-   
- }
-
-
-   
- try
- {
- dom
-.release
-Pointer
-Capture
-(e
-.pointer
-Id
-);
- }
- catch
- (_)
- {}
-
-
- 
- }
-
-
-
- 
- dom
-.addEventListener
-('
-pointer
-down
-',
- on
-Pointer
-Down
-);
-
-
- 
- window
-.addEventListener
-('
-pointer
-move
-',
- on
-Pointer
-Move
-);
-
-
- 
- window
-.addEventListener
-('
-pointer
-up
-',
- on
-Pointer
-Up
-);
-
-
- 
- window
-.addEventListener
-('
-point
-erc
-ancel
-',
- on
-Pointer
-Up
-);
-
-
-
- 
- //
- ----
- Wheel
- zoom
- ----
-
-
- 
- function
- on
-Wheel
-(e
-)
- {
-
-
-   
- e
-.preventDefault
-();
-
-
-   
- const
- factor
- =
- Math
-.exp
-(e
-.delta
-Y
- *
- 
-0
-.
-0
-0
-1
-2
-);
-
-
-   
- desired
-.radius
- =
- clamp
-(des
-ired
-.radius
- *
- factor
-,
- rig
-.min
-Radius
-,
- rig
-.max
-Radius
-);
-
-
-   
- mark
-Interaction
-();
-
-
- 
- }
-
-
- 
- dom
-.addEventListener
-('
-wheel
-',
- on
-Wheel
-,
- {
+```javascript
+(function(){
+  const W = window.W;
+  const THREE = W.THREE;
+  const scene = W.scene;
+  const camera = W.camera;
+  const renderer = W.renderer;
+  const clock = W.clock;
+  const mats = W.mats || {};
+  const hooks = W.hooks;
+  const state = W.state;
+  const places = hooks.places;
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2(-10, -10);
+  const pointerActive = false;
+
+  const interactive = [];
+  let hovered = null;
+  let downPos = null;
+  let downTime = 0;
+
+  const canvas = renderer.domElement;
+
+  function toNDC(e){
+    const r = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+  }
+
+  function onMove(e){
+    toNDC(e);
+    pointerActive = true;
+  }
+  function onDown(e){
+    toNDC(e);
+    downPos = {x: e.clientX, y: e.clientY};
+    downTime = performance.now();
+  }
+  function onUp(e){
+    if(!downPos) return;
+    const dx = e.clientX - downPos.x;
+    const dy = e.clientY - downPos.y;
+    const moved = Math.hypot(dx, dy);
+    const quick = performance.now() - downTime < 500;
+    if(moved < 6 && quick){
+      toNDC(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactive, true);
+      if(hits.length){
+        let o = hits[0].object;
+        while(o && !o.userData.spell) o = o.parent;
+        if(o && o.userData.spell) o.userData.spell();
+      }
+    }
+    downPos = null;
+  }
+  function onLeave(){ pointerActive = false; }
+
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointerleave', onLeave);
+
+  function makeGlow(color, size){
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,size,size);
+    const tex = new THREE.CanvasTexture(c);
+    const m = new THREE.SpriteMaterial({
+      map: tex, color: new THREE.Color(color),
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
+    });
+    const s = new THREE.Sprite(m);
+    s.scale.setScalar(0.001);
+    return s;
+  }
+
+  function makeLabel(text){
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    const fs = 64;
+    ctx.font = '600 ' + fs + 'px Georgia, serif';
+    const w = Math.ceil(ctx.measureText(text).width) + 40;
+    const h = fs + 40;
+    c.width = w; c.height = h;
+    ctx.font = '600 ' + fs + 'px Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#f4e4bc';
+    ctx.fillText(text, w/2, h/2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    const m = new THREE.SpriteMaterial({map: tex, transparent: true, depthWrite: false, opacity: 0});
+    const s = new THREE.Sprite(m);
+    const sc = 0.006;
+    s.scale.set(w*sc, h*sc, 1);
+    return s;
+  }
+
+  function makeInk(){
+    const g = new THREE.Group();
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.2, 0.34, 28),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x1a2a4a, metalness: 0, roughness: 0.08,
+        transmission: 0.85, thickness: 0.4, ior: 1.45,
+        transparent: true, opacity: 0.9, clearcoat: 1, clearcoatRoughness: 0.1
+      })
+    );
+    glass.position.y = 0.17;
+    g.add(glass);
+    const ink = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.145, 0.145, 0.02, 28),
+      new THREE.MeshStandardMaterial({color: 0x0a0a18, roughness: 0.15, metalness: 0.3})
+    );
+    ink.position.y = 0.3;
+    g.add(ink);
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.018, 12, 32),
+      new THREE.MeshStandardMaterial({color: 0xc9a24b, metalness: 0.9, roughness: 0.3})
+    );
+    rim.rotation.x = Math.PI/2;
+    rim.position.y = 0.34;
+    g.add(rim);
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.24, 0.05, 28),
+      new THREE.MeshStandardMaterial({color: 0x2a1a10, roughness: 0.7})
+    );
+    base.position.y = 0.025;
+    g.add(base);
+    const glow = makeGlow(0x3a6ea5, 128);
+    glow.position.y = 0.32;
+    glow.scale.setScalar(0.5);
+    g.add(glow);
+    g.userData.glow = glow;
+    return g;
+  }
+
+  function makeQuill(){
+    const g = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.02, 0.9, 12),
+      new THREE.MeshStandardMaterial({color: 0xf0ead6, roughness: 0.5})
+    );
+    shaft.position.y = 0.45;
+    g.add(shaft);
+    const nib = new THREE.Mesh(
+      new THREE.ConeGeometry(0.02, 0.12, 12),
+      new THREE.MeshStandardMaterial({color: 0x1a1a1a, metalness: 0.6, roughness: 0.3})
+    );
+    nib.position.y = -0.02;
+    g.add(nib);
+    const feather = new THREE.Mesh(
+      new THREE.ConeGeometry(0.14, 0.55, 16),
+      new THREE.MeshStandardMaterial({color: 0xe8dcc0, roughness: 0.6, side: THREE.DoubleSide})
+    );
+    feather.position.y = 0.72;
+    feather.scale.set(1, 1, 0.25);
+    g.add(feather);
+    const barb = new THREE.Mesh(
+      new THREE.ConeGeometry(0.09, 0.4, 12),
+      new THREE.MeshStandardMaterial({color: 0xd8c8a0, roughness: 0.6, side: THREE.DoubleSide})
+    );
+    barb.position.set(0.06, 0.68, 0);
+    barb.scale.set(1, 1, 0.2);
+    g.add(barb);
+    g.userData.glow = null;
+    return g;
+  }
+
+  function makeWand(){
+    const g = new THREE.Group();
+    const wood = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.035, 1.1, 20),
+      new THREE.MeshStandardMaterial({color: 0x4a2c1a, roughness: 0.55, metalness: 0.1})
+    );
+    wood.position.y = 0.55;
+    g.add(wood);
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.035, 0.28, 20),
+      new THREE.MeshStandardMaterial({color: 0x2a1608, roughness: 0.4, metalness: 0.2})
+    );
+    handle.position.y = 0.14;
+    g.add(handle);
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.038, 0.008, 10, 24),
+      new THREE.MeshStandardMaterial({color: 0xc9a24b, metalness: 0.95, roughness: 0.25})
+    );
+    band.rotation.x = Math.PI/2;
+    band.position.y = 0.28;
+    g.add(band);
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.018, 0.1, 16),
+      new THREE.MeshStandardMaterial({color: 0x6b4a2a, roughness: 0.5})
+    );
+    tip.position.y = 1.15;
+    g.add(tip);
+    const glow = makeGlow(0xffd27a, 128);
+    glow.position.y = 1.2;
+    glow.scale.setScalar(0.4);
+    g.add(glow);
+    g.userData.glow = glow;
+    return g;
+  }
+
+  const inkpot = makeInk();
+  inkpot.position.set(-1.4, 0.02, 0.6);
+  inkpot.userData.spell = 'ink';
+  inkpot.userData.baseScale = 1;
+  inkpot.userData.label = makeLabel('Inkpot');
+  inkpot.userData.label.position.y = 0.7;
+  inkpot.add(inkpot.userData.label);
+  scene.add(inkpot);
+  interactive.push(inkpot);
+
+  const quill = makeQuill();
+  quill.position.set(-0.9, 0.02, 0.9);
+  quill.rotation.z = -0.35;
+  quill.userData.spell = 'quill';
+  quill.userData.baseScale = 1;
+  quill.userData.label = makeLabel('Quill');
+  quill.userData.label.position.y = 1.1;
+  quill.add(quill.userData.label);
+  scene.add(quill);
+  interactive.push(quill);
+
+  const wand = makeWand();
+  wand.position.set(1.2, 0.02, 0.7);
+  wand.rotation.z = 0.25;
+  wand.userData.spell = 'wand';
+  wand.userData.baseScale = 1;
+  wand.userData.label = makeLabel('Wand');
+  wand.userData.label.position.y = 1.4;
+  wand.add(wand.userData.label);
+  scene.add(wand);
+  interactive.push(wand);
+
+  places['inkpot'] = {pos: inkpot.position.clone(), rot: inkpot.rotation.clone()};
+  places['quill'] = {pos: quill.position.clone(), rot: quill.rotation.clone()};
+  places['wand'] = {pos: wand.position.clone(), rot: wand.rotation.clone()};
+
+  hooks.addSpell('ink', function(){
+    state.activeSpell = 'ink';
+    const glow = inkpot.userData.glow;
+    if(glow){ glow.material.opacity = 1; glow.scale.setScalar(1.2); }
+    const p = inkpot.position.clone();
+    const n = 40;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n*3);
+    const vel = [];
+    for(let i=0;i<n;i++){
+      pos[i*3] = p.x; pos[i*3+1] = p.y + 0.3; pos[i*3+2] = p.z;
+      const a = Math.random()*Math.PI*2;
+      const r = Math.random()*0.05;
+      vel.push(new THREE.Vector3(Math.cos(a)*r, 0.5+Math.random()*0.8, Math.sin(a)*r));
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({color: 0x1a2a5a, size: 0.05, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false});
+    const pts = new THREE.Points(geo, mat);
+    scene.add(pts);
+    let life = 0;
+    const tick = function(dt){
+      life += dt;
+      const arr = geo.attributes.position.array;
+      for(let i=0;i<n;i++){
+        vel[i].y -= 1.5*dt;
+        arr[i*3] += vel[i].x*dt;
+        arr[i*3+1] += vel[i].y*dt;
+        arr[i*3+2] += vel[i].z*dt;
+      }
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = Math.max(0, 1 - life/1.5);
+      if(life > 1.5){
+        scene.remove(pts);
+        geo.dispose(); mat.dispose();
+        const idx = hooks.onFrame.indexOf(tick);
+        if(idx>=0) hooks.onFrame.splice(idx,1);
+      }
+    };
+    hooks.onFrame.push(tick);
+  });
+
+  hooks.addSpell('quill', function(){
+    state.activeSpell = 'quill';
+    const p = quill.position.clone();
+    const n = 30;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n*3);
+    const vel = [];
+    for(let i=0;i<n;i++){
+      pos[i*3] = p.x; pos[i*3+1] = p.y + 0.9; pos[i*3+2] = p.z;
+      const a = Math.random()*Math.PI*2;
+      vel.push(new THREE.Vector3(Math.cos(a)*0.3, 0.4+Math.random()*0.6, Math.sin(a)*0.3));
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({color: 0xf4e4bc, size: 0.04, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false});
+    const pts = new THREE.Points(geo, mat);
+    scene.add(pts);
+    let life = 0;
+    const tick = function(dt){
+      life += dt;
+      const arr = geo.attributes.position.array;
+      for(let i=0;i<n;i++){
+        arr[i*3] += vel[i].x*dt;
+        arr[i*3+1] += vel[i].y*dt;
+        arr[i*3+2] += vel[i].z*dt;
+        vel[i].y -= 0.8*dt;
+      }
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = Math.max(0, 1 - life/1.2);
+      if(life > 1.2){
+        scene.remove(pts);
+        geo.dispose(); mat.dispose();
+        const idx = hooks.onFrame.indexOf(tick);
+        if(idx>=0) hooks.onFrame.splice(idx,1);
+      }
+    };
+    hooks.onFrame.push(tick);
+  });
+
+  hooks.addSpell('wand', function(){
+    state.activeSpell = 'wand';
+    const glow = wand.userData.glow;
+    if(glow){ glow.material.opacity = 1; glow.scale.setScalar(1.5); }
+    const tip = wand.position.clone();
+    tip.y += 1.2;
+    const n = 60;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n*3);
+    const vel = [];
+    for(let i=0;i<n;i++){
+      pos[i*3] = tip.x; pos[i*3+1] = tip.y; pos[i*3+2] = tip.z;
+      const a = Math.random()*Math.PI*2;
+      const b = Math.random()*Math.PI - Math.PI/2;
+      const sp = 0.5 + Math.random()*1.5;
+      vel.push(new THREE.Vector3(Math.cos(a)*Math.cos(b)*sp, Math.sin(b)*sp, Math.sin(a)*

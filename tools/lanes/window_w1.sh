@@ -17,6 +17,9 @@
 #  * M2: tk-bench-spec verifies at most 9 rows per pass (int32_t win[9] in spec.cu, which is off-limits to
 #    me), so real-text windows exist only for R=8 (drafts=7). R=16..256 are measured with
 #    tk-bench-moe-trace <rows> 0 0 96: real kernel, real shapes, but synthetic routing.
+#  * E1-fix: M1 tokenizes the proxy's RAW lane texts <out-dir>/<ts>-lane_k.txt (resolved through
+#    $QD/$P/manifest.json, which quality.py copies there; falls back to the byte-identical copies in
+#    $QD/$P/lane_k.txt). The old per-token-per-line lane files are overwritten by the E1-fix re-run.
 
 set -euo pipefail
 REPO=/home/green-gpu/trellis-kernel
@@ -73,25 +76,37 @@ nvidia-smi -i 2 -pl 250 | tail -1
 export CUDA_VISIBLE_DEVICES=1   # physical GPU 1 only; never 0, never 3
 
 # ---- tokenize the E1.b lane outputs with the served tokenizer (no GPU, no server) ---------------------
-LANES=""
-for P in P1 P2 P3; do
-    for k in 1 2 3 4 5 6 7 8; do
-        src=$QD/$P/lane_$k.txt
-        [ -s "$src" ] || { ring "W1 NEED E1.b lane text missing: $src"; exit 1; }
-        LANES="$LANES $src"
-    done
-done
+# E1-fix: lane texts are the proxy's RAW <ts>-lane_k.txt files. quality.py copies them to
+# $QD/$P/lane_k.txt and records the originals in $QD/$P/manifest.json; prefer the originals.
+LANES=$(python3 - "$QD" <<'PY'
+import json, os, sys
+qd = sys.argv[1]
+paths = []
+for p in ("P1", "P2", "P3"):
+    mf, srcs = os.path.join(qd, p, "manifest.json"), {}
+    if os.path.exists(mf):
+        for L in json.load(open(mf))["lanes"]:
+            if os.path.exists(L["path"]) and os.path.getsize(L["path"]) > 0:
+                srcs[int(L["k"])] = L["path"]
+    for k in range(1, 9):
+        s = srcs.get(k) or os.path.join(qd, p, f"lane_{k}.txt")
+        if not (os.path.exists(s) and os.path.getsize(s) > 0):
+            sys.exit(f"missing lane text for {p} lane {k}")
+        paths.append(f"{p}:{k}:{s}")
+print(" ".join(paths))
+PY
+) || { ring "W1 NEED E1-fix lane texts missing under $QD"; exit 1; }
 timeout 120 python3 - "$TOK" "$LOGD/in" $LANES <<'PY'
 import sys
 from pathlib import Path
 from tokenizers import Tokenizer
 tk = Tokenizer.from_file(sys.argv[1])
-for src in sys.argv[2:]:
-    p = Path(src)
-    ids = tk.encode(p.read_text(), add_special_tokens=False).ids
-    out = Path(sys.argv[2]) / f"{p.parent.name}_{p.stem}.i32"
+for spec in sys.argv[2:]:
+    p, k, src = spec.split(":", 2)
+    ids = tk.encode(Path(src).read_text(), add_special_tokens=False).ids
+    out = Path(sys.argv[2]) / f"{p}_lane_{k}.i32"
     out.write_bytes(b"".join(i.to_bytes(4, "little", signed=True) for i in ids))
-    print(out.name, len(ids))
+    print(out.name, len(ids), src)
 PY
 [ -n "$(ls -A "$LOGD/in")" ] || { ring "W1 BLOCKED tokenization produced nothing"; exit 1; }
 

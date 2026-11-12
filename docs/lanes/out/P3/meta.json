@@ -1,34 +1,40 @@
 {
  "prompt": "build a single html file canvas app: a pixel-art level editor with tile palette, undo, save/load to JSON.",
  "A": {
-  "tok": 12288,
-  "secs": 109.24633002281189,
-  "scripts": 0,
-  "syntax_ok": false,
-  "chk": [],
+  "tok": 15825,
+  "secs": 149.11557579040527,
+  "scripts": 1,
+  "syntax_ok": true,
+  "chk": [
+   {
+    "script": 0,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   }
+  ],
   "W_defined": [],
   "W_undef": {},
   "undef_count": 0,
   "console": 0,
   "errors": 0,
   "error_lines": [],
-  "receipt": ""
+  "receipt": "",
+  "finish": "stop",
+  "truncated": false,
+  "lane_finish": {}
  },
  "B": {
-  "tok": 7063,
-  "secs": 342.25530910491943,
+  "tok": 9008,
+  "secs": 99.93388724327087,
   "scripts": 7,
-  "syntax_ok": false,
+  "syntax_ok": true,
   "chk": [
    {
     "script": 0,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P3/chk_0.js:1723",
-     "",
-     ""
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 1,
@@ -63,32 +69,59 @@
    {
     "script": 6,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P3/chk_6.js:676",
-     " `${",
-     "  ^"
-    ]
+    "ok": true,
+    "err": []
    }
   ],
   "W_defined": [
+   "GRID_H",
+   "GRID_W",
+   "TILE",
    "canvas",
+   "clearCanvas",
    "ctx",
-   "draw",
    "grid",
-   "init",
-   "load",
+   "history",
+   "hooks",
+   "loadJSON",
    "palette",
    "redo",
-   "save",
+   "saveJSON",
+   "state",
+   "tools",
+   "ui",
    "undo",
-   "update"
+   "updateUI",
+   "utils"
   ],
-  "W_undef": {},
-  "undef_count": 0,
-  "console": 0,
-  "errors": 0,
-  "error_lines": [],
-  "receipt": "2026-11-12 17:51:02 \u00b7 8 lanes \u00b7 7063 tok in 342.3 s \u00b7 per-lane tok/s 11.7/44.3/122.0 \u00b7 e2e 20.6 tok/s \u00b7 plan 7335 ms \u00b7 tail 77061 ms \u00b7 file /tmp/lanes/proxy-out/1794480319-index.html"
+  "W_undef": {
+   "future": 5,
+   "cleanup": 2,
+   "_finalized": 2,
+   "renderLoop": 1,
+   "clearGrid": 1
+  },
+  "undef_count": 11,
+  "console": 4,
+  "errors": 4,
+  "error_lines": [
+   "Uncaught TypeError: Cannot read properties of null (reading 'getContext')",
+   "Uncaught TypeError: Cannot read properties of undefined (reading 'hooks')",
+   "Uncaught ReferenceError: W is not defined",
+   "Uncaught ReferenceError: W is not defined"
+  ],
+  "receipt": "2026-11-12 18:45:30 \u00b7 8 lanes \u00b7 9008 tok in 99.9 s \u00b7 per-lane tok/s 64.7/125.1/144.7 \u00b7 e2e 90.1 tok/s \u00b7 plan 7982 ms \u00b7 tail 6556 ms \u00b7 lanes 1=/tmp/lanes/proxy-out/1794483831-lane_1.txt 2=/tmp/lanes/proxy-out/1794483831-lane_2.txt 3=/tmp/lanes/proxy-out/1794483831-lane_3.txt 4=/tmp/lanes/proxy-out/1794483831-lane_4.txt 5=/tmp/lanes/proxy-out/1794483831-lane_5.txt 6=/tmp/lanes/proxy-out/1794483831-lane_6.txt 7=/tmp/lanes/proxy-out/1794483831-lane_7.txt 8=/tmp/lanes/proxy-out/1794483831-lane_8.txt \u00b7 file /tmp/lanes/proxy-out/1794483831-index.html",
+  "finish": "stop",
+  "truncated": "0/8",
+  "lane_finish": {
+   "1": "stop",
+   "2": "stop",
+   "3": "stop",
+   "4": "stop",
+   "5": "stop",
+   "6": "stop",
+   "7": "stop",
+   "8": "stop"
+  }
  }
 }

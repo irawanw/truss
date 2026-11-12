@@ -14,3 +14,30 @@
 - 18:12 E1.d union.py works on synthetic dump: U/layer mean L8 244 / L16 366 / L32 464; resident shares track
   rank fractions as expected (sanity). Real numbers need the W1 window.
 - 18:13 E1 DONE committed; W1 READY (planner to run: timeout 1500 bash tools/lanes/window_w1.sh).
+- 18:20 E1-fix: confirmed the planner's cause + two more harness bugs. (1) proxy ran chunk_lines on each delta (one
+  token) -> every token its own labelled chunk AND throughput capped at the client drain rate (~19 tok/s/lane vs
+  serial 105); quality.py then rebuilt lane text from those chunks (one token per line). (2) assemble() doubled
+  <script> when the shell wrapped /* LANES */ in its own script tag. (3) lanes that self-wrap in <script>/fences got
+  a second wrapper -> node --check failed on the wrapper, not the model's JS. Fixes: per-lane pending buffer, emit
+  only complete lines + tail flush; raw lane texts saved to <out-dir>/<ts>-lane_k.txt + <ts>-manifest.json
+  (finish_reason per lane), paths listed in the receipt; quality.py takes B's HTML/lane texts from the proxy's saved
+  files only; budgets A 32768 / B 8 x 4096; `truncated` column (finish_reason=length), truncated not counted as model
+  failure; assemble strips dangling open/close tags + outer fences/wrappers (raw lane files stay raw).
+- 18:21 Re-check of EXISTING proxy-out files with the fixed checker (no generation, chrome on, /tmp/lanes/recheck.json):
+  P1 1794479325 (34.8 KB): node 0/8, undef W 32, console 0 -- core lane truncated at the old 1536 cap, real model-side
+  breakage; P2 1794480173 (3.6 KB): node 5/7 (2 FAILs are the old double-<script> artifact), console errors 7;
+  P3 1794480319 (22.6 KB): node 5/7, undef W 0, console 0; P3supp 1794480782 (45.2 KB): node 3/7, undef W 3.
+  So the old "B fails everywhere" table was mostly harness; real defects concentrate in truncated lanes.
+- 18:22 E1-fix re-run launched: P1-P3 A (32768) + B (8 x 4096), chrome + publish on; log /tmp/lanes/quality-run2.log.
+- 18:49 E1-fix re-run done (27 min, live server only; per-lane tok/s min/mean/max + e2e always together).
+  P1: A 18955 tok 198 s (95.6 tok/s, finish=stop, 1 script node-ok); B 28503 tok 442 s, per-lane 42.3/78.7/136.8,
+  e2e 64.5 tok/s, 8 scripts, node FAIL 4, undef W 3, console 0, truncated 5/8 (4096 cap still binds on masterpiece).
+  P2: A 32768 tok 360 s (91.0 tok/s, truncated, 0 closed scripts); B 9478 tok 112 s, per-lane 116.7/127.7/138.0,
+  e2e 84.6 tok/s, 8 scripts, node FAIL 2, undef W 22, console errors 8, truncated 1/8.
+  P3: A 15825 tok 149 s (106.1 tok/s, stop, node-ok); B 9008 tok 100 s, per-lane 64.7/125.1/144.7, e2e 90.1 tok/s,
+  7 scripts ALL node-ok, undef W 11, console errors 4, truncated 0/8.
+  Harness fix confirmed: B e2e 64.5-90.1 tok/s (was 17.9-30.4, the drain cap); P3 B clean parse end to end.
+  Remaining B defects are real model/contract issues: lanes use W hooks the core never exports (P2 THREE/hooks/mats,
+  P3 future/cleanup), one P2 lane emitted a whole HTML doc inside its script, P1 core truncated at 4096.
+  Review pairs republished /var/www/strand/review/lanes/{P1,P2,P3}/; docs/lanes/E1-quality.md + out/ overwritten
+  with the fixed run; report() node-failure side label bug fixed too (B script 0 was printed as A).

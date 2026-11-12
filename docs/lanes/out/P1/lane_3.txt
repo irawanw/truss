@@ -1,1656 +1,208 @@
-```
-javascript
-
-
-(function
- ()
- {
-
-
- 
- const
- W
- =
- window
-.W
-;
-
-
- 
- const
- THREE
- =
- W
-.TH
-REE
-;
-
-
- 
- const
- scene
- =
- W
-.scene
-;
-
-
- 
- const
- clock
- =
- W
-.clock
-;
-
-
- 
- const
- hooks
- =
- W
-.h
-ooks
-;
-
-
-
- 
- //
- ----------
- helpers
- ----------
-
-
- 
- function
- hash
-2
-(x
-,
- y
-)
- {
-
-
-   
- let
- h
- =
- Math
-.sin
-(x
- *
- 
-1
-2
-7
-.
-1
- +
- y
- *
- 
-3
-1
-1
-.
-7
-)
- *
- 
-4
-3
-7
-5
-8
-.
-5
-4
-5
-3
-1
-2
-3
-;
-
-
-   
- return
- h
- -
- Math
-.floor
-(h
-);
-
-
- 
- }
-
-
- 
- function
- v
-noise
-(x
-,
- y
-)
- {
-
-
-   
- const
- xi
- =
- Math
-.floor
-(x
-),
- yi
- =
- Math
-.floor
-(y
-);
-
-
-   
- const
- xf
- =
- x
- -
- xi
-,
- y
-f
- =
- y
- -
- yi
-;
-
-
-   
- const
- u
- =
- xf
- *
- xf
- *
- (
-3
- -
- 
-2
- *
- xf
-);
-
-
-   
- const
- v
- =
- y
-f
- *
- y
-f
- *
- (
-3
- -
- 
-2
- *
- y
-f
-);
-
-
-   
- const
- a
- =
- hash
-2
-(xi
-,
- yi
-);
-
-
-   
- const
- b
- =
- hash
-2
-(xi
- +
- 
-1
-,
- yi
-);
-
-
-   
- const
- c
- =
- hash
-2
-(xi
-,
- yi
- +
- 
-1
-);
-
-
-   
- const
- d
- =
- hash
-2
-(xi
- +
- 
-1
-,
- yi
- +
- 
-1
-);
-
-
-   
- return
- a
- +
- (
-b
- -
- a
-)
- *
- u
- +
- (
-c
- -
- a
-)
- *
- v
- +
- (
-a
- -
- b
- -
- c
- +
- d
-)
- *
- u
- *
- v
-;
-
-
- 
- }
-
-
- 
- function
- fb
-m
-(x
-,
- y
-)
- {
-
-
-   
- let
- s
- =
- 
-0
-,
- a
- =
- 
-0
-.
-5
-,
- f
- =
- 
-1
-;
-
-
-   
- for
- (
-let
- i
- =
- 
-0
-;
- i
- <
- 
-5
-;
- i
-++)
- {
- s
- +=
- a
- *
- v
-noise
-(x
- *
- f
-,
- y
- *
- f
-);
- f
- *=
- 
-2
-;
- a
- *=
- 
-0
-.
-5
-;
- }
-
-
-   
- return
- s
-;
-
-
- 
- }
-
-
-
- 
- //
- ----------
- fog
- ----------
-
-
- 
- scene
-.f
-og
- =
- new
- THREE
-.F
-og
-Exp
-2
-(
-0
-x
-0
-a
-0
-f
-2
-2
-,
- 
-0
-.
-0
-0
-3
-2
-);
-
-
-
- 
- //
- ----------
- ground
- ----------
-
-
- 
- const
- ground
-Geo
- =
- new
- THREE
-.Pl
-ane
-Geometry
-(
-1
-2
-0
-0
-,
- 
-1
-2
-0
-0
-,
- 
-2
-2
-0
-,
- 
-2
-2
-0
-);
-
-
- 
- ground
-Geo
-.rotate
-X
-(-
-Math
-.PI
- /
- 
-2
-);
-
-
- 
- const
- pos
- =
- ground
-Geo
-.attributes
-.position
-;
-
-
- 
- const
- colors
- =
- [];
-
-
- 
- const
- c
-Low
- =
- new
- THREE
-.Color
-(
-0
-x
-0
-b
-1
-2
-2
-0
-);
-
-
- 
- const
- c
-Mid
- =
- new
- THREE
-.Color
-(
-0
-x
-1
-4
-2
-0
-3
-a
-);
-
-
- 
- const
- c
-High
- =
- new
- THREE
-.Color
-(
-0
-x
-2
-4
-3
-a
-5
-e
-);
-
-
- 
- const
- tmp
- =
- new
- THREE
-.Color
-();
-
-
- 
- for
- (
-let
- i
- =
- 
-0
-;
- i
- <
- pos
-.count
-;
- i
-++)
- {
-
-
-   
- const
- x
- =
- pos
-.getX
-(i
-),
- z
- =
- pos
-.getZ
-(i
-);
-
-
-   
- const
- d
- =
- Math
-.sqrt
-(x
- *
- x
- +
- z
- *
- z
-);
-
-
-   
- let
- h
- =
- fb
-m
-(x
- *
- 
-0
-.
-0
-0
-6
-,
- z
- *
- 
-0
-.
-0
-0
-6
-)
- *
- 
-1
-4
-;
-
-
-   
- h
- +=
- fb
-m
-(x
- *
- 
-0
-.
-0
-2
-,
- z
- *
- 
-0
-.
-0
-2
-)
- *
- 
-3
-;
-
-
-   
- //
- flatten
- near
- center
- for
- the
- castle
- /
- great
- hall
- area
-
-
-   
- const
- flat
- =
- Math
-.min
-(
-1
-,
- d
- /
- 
-1
-2
-0
-);
-
-
-   
- h
- *=
- flat
-;
-
-
-   
- pos
-.setY
-(i
-,
- h
-);
-
-
-   
- const
- t
- =
- Math
-.min
-(
-1
-,
- Math
-.max
-(
-0
-,
- (
-h
- +
- 
-4
-)
- /
- 
-1
-8
-));
-
-
-   
- tmp
-.copy
-(c
-Low
-).
-ler
-p
-(c
-Mid
-,
- t
-);
-
-
-   
- tmp
-.l
-erp
-(c
-High
-,
- Math
-.max
-(
-0
-,
- t
- -
- 
-0
-.
-6
-)
- /
- 
-0
-.
-4
-);
-
-
-   
- colors
-.push
-(tmp
-.r
-,
- tmp
-.g
-,
- tmp
-.b
-);
-
-
- 
- }
-
-
- 
- ground
-Geo
-.setAttribute
-('
-color
-',
- new
- THREE
-.Float
-3
-2
-Buffer
-Attribute
-(colors
-,
- 
-3
-));
-
-
- 
- ground
-Geo
-.compute
-Vertex
-Normals
-();
-
-
-
- 
- const
- ground
-Mat
- =
- new
- THREE
-.Mesh
-Standard
-Material
-({
-
-
-   
- vertex
-Colors
-:
- true
-,
-
-
-   
- rough
-ness
-:
- 
-0
-.
-9
-5
-,
-
-
-   
- metal
-ness
-:
- 
-0
-.
-0
-5
-,
-
-
-   
- flat
-Sh
-ading
-:
- false
-
-
- 
- });
-
-
- 
- const
- ground
- =
- new
- THREE
-.Mesh
-(
-ground
-Geo
-,
- ground
-Mat
-);
-
-
- 
- ground
-.receive
-Shadow
- =
- true
-;
-
-
- 
- scene
-.add
-(
-ground
-);
-
-
-
- 
- //
- ----------
- sky
- ----------
-
-
- 
- const
- sky
-Uniform
-s
- =
- {
-
-
-   
- u
-Time
-:
- {
- value
-:
- 
-0
- },
-
-
-   
- u
-Top
-:
- {
- value
-:
- new
- THREE
-.Color
-(
-0
-x
-0
-5
-0
-7
-0
-f
-)
- },
-
-
-   
- u
-Mid
-:
- {
- value
-:
- new
- THREE
-.Color
-(
-0
-x
-1
-a
-2
-a
-5
-5
-)
- },
-
-
-   
- u
-Hor
-izon
-:
- {
- value
-:
- new
- THREE
-.Color
-(
-0
-x
-3
-a
-2
-a
-5
-a
-)
- },
-
-
-   
- u
-A
-ur
-ora
-:
- {
- value
-:
- new
- THREE
-.Color
-(
-0
-x
-2
-fd
-6
-c
-0
-)
- },
-
-
-   
- u
-A
-ur
-ora
-2
-:
- {
- value
-:
- new
- THREE
-.Color
-(
-0
-x
-7
-a
-4
-bff
-)
- }
-
-
- 
- };
-
-
-
- 
- const
- sky
-Mat
- =
- new
- THREE
-.Sh
-ader
-Material
-({
-
-
-   
- uniforms
-:
- sky
-Uniform
-s
-,
-
-
-   
- side
-:
- THREE
-.Back
-Side
-,
-
-
-   
- depth
-Write
-:
- false
-,
-
-
-   
- fog
-:
- false
-,
-
-
-   
- vertex
-Shader
-:
- `
-
-
-     
- varying
- vec
-3
- v
-Dir
-;
-
-
-     
- void
- main
-()
- {
-
-
-       
- v
-Dir
- =
- normalize
-(position
-);
-
-
-       
- gl
-_Position
- =
- projection
-Matrix
- *
- model
-View
-Matrix
- *
- vec
-4
-(position
-,
- 
-1
-.
-0
-);
-
-
-     
- }
-
-
-   
- `,
-
-
-   
- fragment
-Shader
-:
- `
-
-
-     
- precision
- high
-p
- float
-;
-
-
-     
- varying
- vec
-3
- v
-Dir
-;
-
-
-     
- uniform
- float
- u
-Time
-;
-
-
-     
- uniform
- vec
-3
- u
-Top
-,
- u
-Mid
-,
- u
-Hor
-izon
-,
- u
-A
-ur
-ora
-,
- u
-A
-ur
-ora
-2
-;
-
-
-
-     
- float
- hash
-(vec
-2
- p
-){
- return
- fract
-(sin
-(dot
-(p
-,
- vec
-2
-(
-1
-2
-7
-.
-1
-,
-3
-1
-1
-.
-7
-))
-)*
-4
-3
-7
-5
-8
-.
-5
-4
-5
-3
-);
- }
-
-
-     
- float
- noise
-(vec
-2
- p
-){
-
-
-       
- vec
-2
- i
-=f
-loor
-(p
-),
- f
-=
-fr
-act
-(p
-);
-
-
-       
- vec
-2
- u
-=f
-*f
-*(
-3
-.
-0
--
-2
-.
-0
-*f
-);
-
-
-       
- return
- mix
-(m
-ix
-(hash
-(i
-),
-hash
-(i
-+
-vec
-2
-(
-1
-,
-0
-)),
-u
-.x
-),
-
-
-                  
- mix
-(hash
-(i
-+
-vec
-2
-(
-0
-,
-1
-)),
-hash
-(i
-+
-vec
-2
-(
-1
-,
-1
-)),
-u
-.x
-),
-u
-.y
-);
-
-
-     
- }
-
-
-     
- float
- fb
-m
-(vec
-2
- p
-){
-
-
-       
- float
- s
-=
-0
-.
-0
-,a
-=
-0
-.
-5
-;
-
-
-       
- for
-(int
- i
-=
-0
-;i
-<
-5
-;i
-++){
- s
-+=
-a
-*
-noise
-(p
-);
- p
-*=
-2
-.
-0
-;
- a
-*=
-0
-.
-5
-;
- }
-
-
-       
- return
- s
-;
-
-
-     
- }
-
-
-
-     
- void
- main
-()
- {
-
-
-       
- vec
-3
- dir
- =
- normalize
-(v
-Dir
-);
-
-
-       
- float
- h
- =
- clamp
-(dir
-.y
- *
- 
-0
-.
-5
- +
- 
-0
-.
-5
-,
- 
-0
-.
-0
-,
- 
-1
-.
-0
-);
-
-
-
-       
- //
- base
- vertical
- gradient
-
-
-       
- vec
-3
- col
- =
- mix
-(u
-Hor
-izon
-,
- u
-Mid
-,
- smooth
-step
-(
-0
-.
-0
-,
- 
-0
-.
-5
-5
-,
- h
-));
-
-
-       
- col
- =
- mix
-(col
-,
- u
-Top
-,
- smooth
-step
-(
-0
-.
-4
-5
-,
- 
-1
-.
-0
-,
- h
-));
-
-
-
-       
- //
- aur
-ora
- rib
-bons
- in
- upper
- sky
-
-
-       
- float
- band
- =
- smooth
-step
-(
-0
-.
-3
-5
-,
- 
-0
-.
-9
-5
-,
- h
-);
-
-
-       
- float
- flow
- =
- fb
-m
-(vec
-2
-(dir
-.x
- *
- 
-2
-.
-0
- +
- u
-Time
- *
- 
-0
-.
-0
-5
-,
- dir
-.z
- *
+```javascript
+(function () {
+  var W = window.W;
+  if (!W) return;
+  var THREE = W.THREE;
+  var scene = W.scene;
+  var clock = W.clock;
+  var hooks = W.hooks;
+  var state = W.state;
+
+  var HOUSE_COLORS = {
+    gryffindor: 0xd3a634,
+    slytherin: 0x2a623d,
+    ravenclaw: 0x222f5b,
+    hufflepuff: 0xffd620
+  };
+
+  var HOUSE_NAMES = ['gryffindor', 'slytherin', 'ravenclaw', 'hufflepuff'];
+
+  var ROOM = { w: 46, d: 120, h: 26 };
+  var HW = ROOM.w / 2;
+  var HD = ROOM.d / 2;
+
+  var candles = [];
+  var candleLights = [];
+  var candleMeshes = [];
+  var candleGroup = new THREE.Group();
+  var ceilingStars = null;
+  var ceilingStarsMat = null;
+  var ceilingStarsBase = null;
+  var ceilingStarsPhase = null;
+  var ceilingStarsSpeed = null;
+  var ceilingStarsCount = 0;
+  var ceilingStarsTime = 0;
+  var ceilingStarsPos = null;
+  var ceilingStarsGeo = null;
+  var ceilingStarsGeoBase = null;
+  var ceilingStarsGeoPhase = null;
+  var ceilingStarsGeoSpeed = null;
+  var ceilingStarsGeoCount = 0;
+  var ceilingStarsGeoTime = 0;
+  var ceilingStarsGeoPos = null;
+  var ceilingStarsGeoGeo = null;
+  var ceilingStarsGeoGeoBase = null;
+  var ceilingStarsGeoGeoPhase = null;
+  var ceilingStarsGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoCount = 0;
+  var ceilingStarsGeoGeoTime = 0;
+  var ceilingStarsGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoCount = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoTime = 0;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPos = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeo = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoBase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoPhase = null;
+  var ceilingStarsGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoGeoSpeed = null;
+  var ceilingStarsGeo

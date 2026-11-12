@@ -1,410 +1,85 @@
-```
-javascript
-
-
-//
- Lane
- 
-6
-:
- Save
-/
-Load
- JSON
-
-
-W
-.save
- =
- function
-()
- {
-
-
- 
- const
- data
- =
- {
-
-
-   
- grid
-:
- W
-.grid
-,
-
-
-   
- palette
-:
- W
-.palette
-,
-
-
-   
- version
-:
- 
-1
-,
-
-
-   
- timestamp
-:
- Date
-.now
-()
-
-
- 
- };
-
-
- 
- const
- json
- =
- JSON
-.stringify
-(data
-,
- null
-,
- 
-2
-);
-
-
- 
- const
- blob
- =
- new
- Blob
-([
-json
-],
- {
- type
-:
- '
-application
-/json
-'
- });
-
-
- 
- const
- url
- =
- URL
-.createObject
-URL
-(blob
-);
-
-
- 
- const
- a
- =
- document
-.createElement
-('
-a
-');
-
-
- 
- a
-.href
- =
- url
-;
-
-
- 
- a
-.download
- =
- '
-pixel
--level
--'
- +
- Date
-.now
-()
- +
- '.
-json
-';
-
-
- 
- document
-.body
-.appendChild
-(a
-);
-
-
- 
- a
-.click
-();
-
-
- 
- document
-.body
-.removeChild
-(a
-);
-
-
- 
- URL
-.re
-voke
-Object
-URL
-(url
-);
-
-
-};
-
-
-
-W
-.load
- =
- function
-()
- {
-
-
- 
- const
- input
- =
- document
-.createElement
-('
-input
-');
-
-
- 
- input
-.type
- =
- '
-file
-';
-
-
- 
- input
-.accept
- =
- '.
-json
-,application
-/json
-';
-
-
- 
- input
-.on
-change
- =
- function
-(e
-)
- {
-
-
-   
- const
- file
- =
- e
-.target
-.files
-[
-0
-];
-
-
-   
- if
- (!
-file
-)
- return
-;
-
-
-   
- const
- reader
- =
- new
- FileReader
-();
-
-
-   
- reader
-.onload
- =
- function
-(ev
-)
- {
-
-
-     
- try
- {
-
-
-       
- const
- data
- =
- JSON
-.parse
-(ev
-.target
-.result
-);
-
-
-       
- if
- (
-data
-.grid
-)
- {
-
-
-         
- W
-.grid
- =
- data
-.grid
-;
-
-
-       
- }
-
-
-       
- if
- (
-data
-.palette
-)
- {
-
-
-         
- W
-.palette
- =
- data
-.palette
-;
-
-
-       
- }
-
-
-       
- W
-.undo
-Stack
- =
- [];
-
-
-       
- W
-.red
-o
-Stack
- =
- [];
-
-
-       
- W
-.draw
-();
-
-
-     
- }
- catch
- (
-err
-)
- {
-
-
-       
- console
-.error
-('
-Failed
- to
- load
- JSON
-:',
- err
-);
-
-
-     
- }
-
-
-   
- };
-
-
-   
- reader
-.readAs
-Text
-(file
-);
-
-
- 
- };
-
-
- 
- input
-.click
-();
-
-
-};
-
-
+```html
+<script>
+(function () {
+  function saveJSON() {
+    var W = window.W;
+    if (!W) return;
+
+    var data = {
+      version: 1,
+      grid: W.state.grid,
+      palette: W.palette,
+      width: W.grid ? W.grid.width : 0,
+      height: W.grid ? W.grid.height : 0
+    };
+
+    var json = JSON.stringify(data, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'level.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    if (W.hooks && W.hooks.onSave) {
+      W.hooks.onSave.forEach(function (fn) {
+        try { fn(data); } catch (e) { console.error(e); }
+      });
+    }
+  }
+
+  function bindSaveButton() {
+    var W = window.W;
+    if (!W || !W.ui) return;
+
+    var saveBtn = document.getElementById('save-btn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveJSON();
+      });
+    }
+
+    // Also bind any button with data-action="save"
+    var allSaveBtns = document.querySelectorAll('[data-action="save"]');
+    allSaveBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        saveJSON();
+      });
+    });
+  }
+
+  function init() {
+    var W = window.W;
+    if (!W) {
+      setTimeout(init, 50);
+      return;
+    }
+
+    // Register saveJSON utility
+    W.utils.saveJSON = saveJSON;
+
+    // Register onSave hook if not already present
+    if (!W.hooks.onSave) {
+      W.hooks.onSave = [];
+    }
+
+    // Bind save button after DOM is ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bindSaveButton);
+    } else {
+      bindSaveButton();
+    }
+
+    // Also try binding after a short delay in case UI is built dynamically
+    setTimeout(bindSaveButton, 100);
+    setTimeout(bindSaveButton, 500);
+  }
+
+  init();
+})();
+</script>
 ```

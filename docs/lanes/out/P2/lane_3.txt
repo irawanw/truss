@@ -1,109 +1,117 @@
-try
-{
-const
- T
-=W
-.TH
-REE
-,
-scene
-=W
-.scene
-;
-const
- amb
-=new
- T
-.A
-mb
-ient
-Light
-(
-0
-xffffff
-,
-0
-.
-6
-);
-scene
-.add
-(
-amb
-);
-const
- sun
-=new
- T
-.D
-irectional
-Light
-(
-0
-xffffff
-,
-0
-.
-8
-);
-sun
-.position
-.set
-(
-5
-0
-,
-1
-0
-0
-,
-5
-0
-);
-scene
-.add
-(s
-un
-);
-const
- hem
-i
-=new
- T
-.H
-em
-isphere
-Light
-(
-0
-x
-8
-7
-CE
-EB
-,
-0
-x
-3
-a
-5
-f
-0
-b
-,
-0
-.
-4
-);
-scene
-.add
-(h
-emi
-);}
-catch
-(e
-){
-console
-.error
-(e
-)}
+```html
+<script>
+(function () {
+  const W = window.W;
+  const THREE = W.THREE;
+  const scene = W.scene;
+  const camera = W.camera;
+  const renderer = W.renderer;
+  const clock = W.clock;
+  const hooks = W.hooks;
+
+  // ---- Pointer lock + look (manual) ----
+  let yaw = 0;
+  let pitch = 0;
+  let locked = false;
+  const SENS = 0.0022;
+  const PITCH_LIMIT = Math.PI / 2 - 0.05;
+
+  function applyLook() {
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+    camera.rotation.z = 0;
+  }
+
+  function requestLock() {
+    const el = renderer.domElement;
+    if (el.requestPointerLock) el.requestPointerLock();
+  }
+
+  renderer.domElement.addEventListener('click', requestLock);
+
+  document.addEventListener('pointerlockchange', () => {
+    locked = document.pointerLockElement === renderer.domElement;
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!locked) return;
+    yaw -= e.movementX * SENS;
+    pitch -= e.movementY * SENS;
+    if (pitch > PITCH_LIMIT) pitch = PITCH_LIMIT;
+    if (pitch < -PITCH_LIMIT) pitch = -PITCH_LIMIT;
+    applyLook();
+  });
+
+  // ---- WASD key state ----
+  const keys = { w: false, a: false, s: false, d: false };
+  const keyMap = {
+    KeyW: 'w', ArrowUp: 'w',
+    KeyS: 's', ArrowDown: 's',
+    KeyA: 'a', ArrowLeft: 'a',
+    KeyD: 'd', ArrowRight: 'd',
+  };
+  document.addEventListener('keydown', (e) => {
+    const k = keyMap[e.code];
+    if (k) { keys[k] = true; e.preventDefault(); }
+  });
+  document.addEventListener('keyup', (e) => {
+    const k = keyMap[e.code];
+    if (k) { keys[k] = false; }
+  });
+
+  // ---- Movement ----
+  const SPEED = 6.0;
+  const RUN = 1.8;
+  const EYE = 1.7;
+  const MIN_Y = 1.0;
+  const fwd = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const move = new THREE.Vector3();
+
+  function updateMovement(dt) {
+    camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+    fwd.normalize();
+    right.crossVectors(fwd, camera.up).normalize();
+
+    move.set(0, 0, 0);
+    if (keys.w) move.add(fwd);
+    if (keys.s) move.sub(fwd);
+    if (keys.d) move.add(right);
+    if (keys.a) move.sub(right);
+
+    if (move.lengthSq() > 0) {
+      move.normalize();
+      const speed = SPEED * (keys.shift ? RUN : 1);
+      camera.position.addScaledVector(move, speed * dt);
+    }
+
+    if (camera.position.y < MIN_Y) camera.position.y = MIN_Y;
+  }
+
+  // ---- Init camera pose ----
+  camera.position.set(0, EYE, 8);
+  applyLook();
+
+  // ---- Main loop ----
+  let last = clock.getElapsedTime();
+  function loop() {
+    requestAnimationFrame(loop);
+    const now = clock.getElapsedTime();
+    let dt = now - last;
+    last = now;
+    if (dt > 0.1) dt = 0.1; // clamp big gaps (tab switch)
+
+    updateMovement(dt);
+
+    const onFrame = hooks.onFrame;
+    if (typeof onFrame === 'function') onFrame(dt, now);
+
+    renderer.render(scene, camera);
+  }
+  loop();
+})();
+</script>
+```

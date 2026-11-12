@@ -1,137 +1,75 @@
-try
-{
-const
- T
-=W
-.TH
-REE
-,
-scene
-=W
-.scene
-,m
-ats
-=W
-.m
-ats
-;
-for
-(let
- i
-=
-0
-;i
-<
-1
-5
-;i
-++){
-const
- trunk
-=new
- T
-.Mesh
-(new
- T
-.C
-ylinder
-Geometry
-(
-0
-.
-5
-,
-0
-.
-8
-,
-4
-,
-8
-),
-m
-ats
-.tr
-unk
-);
-const
- leaves
-=new
- T
-.Mesh
-(new
- T
-.C
-one
-Geometry
-(
-3
-,
-6
-,
-8
-),
-m
-ats
-.tree
-);
-const
- x
-=(
-Math
-.random
-()-
-0
-.
-5
-)*
-1
-8
-0
-,z
-=(
-Math
-.random
-()-
-0
-.
-5
-)*
-1
-8
-0
-;
-tr
-unk
-.position
-.set
-(x
-,
-2
-,z
-);
-le
-aves
-.position
-.set
-(x
-,
-6
-,z
-);
-scene
-.add
-(tr
-unk
-,
-le
-aves
-);
-}}
-catch
-(e
-){
-console
-.error
-(e
-)}
+(function(W){
+  const THREE = W.THREE;
+  const scene = W.scene;
+  const mats = W.mats;
+  const hooks = W.hooks;
+
+  const rockMat = mats.rock || new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.9, metalness: 0.05, flatShading: true });
+
+  const rockGeos = [
+    new THREE.IcosahedronGeometry(1, 0),
+    new THREE.DodecahedronGeometry(1, 0),
+    new THREE.IcosahedronGeometry(1, 1)
+  ];
+
+  // Deform vertices for a more natural, irregular look
+  rockGeos.forEach(geo => {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const noise = 0.7 + Math.random() * 0.6;
+      pos.setXYZ(i, x * noise, y * noise * 0.7, z * noise);
+    }
+    geo.computeVertexNormals();
+  });
+
+  const rockGroup = new THREE.Group();
+  rockGroup.name = 'Rocks';
+
+  const numRocks = 25;
+  const spread = 40;
+
+  for (let i = 0; i < numRocks; i++) {
+    const geo = rockGeos[Math.floor(Math.random() * rockGeos.length)];
+    const mesh = new THREE.Mesh(geo, rockMat);
+
+    // Random position on terrain
+    const x = (Math.random() - 0.5) * spread * 2;
+    const z = (Math.random() - 0.5) * spread * 2;
+
+    // Random scale
+    const scale = 0.3 + Math.random() * 1.2;
+    mesh.scale.set(
+      scale * (0.8 + Math.random() * 0.4),
+      scale * (0.5 + Math.random() * 0.5),
+      scale * (0.8 + Math.random() * 0.4)
+    );
+
+    // Random rotation
+    mesh.rotation.set(
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2
+    );
+
+    // Sit on ground: y adjusted by scale so bottom touches y=0
+    const minY = -mesh.scale.y;
+    mesh.position.set(x, minY, z);
+
+    rockGroup.add(mesh);
+  }
+
+  scene.add(rockGroup);
+
+  if (hooks && hooks.places) {
+    rockGroup.children.forEach(child => {
+      hooks.places.push({
+        pos: child.position.clone(),
+        rot: child.rotation.clone(),
+        scale: child.scale.clone()
+      });
+    });
+  }
+})(W);

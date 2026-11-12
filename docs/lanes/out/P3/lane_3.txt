@@ -1,616 +1,85 @@
-```
-javascript
-
-
-//
- Lane
- 
-3
-:
- Rendering
- Engine
-
-
-function
- draw
-()
- {
-
-
- 
- const
- {
- canvas
-,
- ctx
-,
- grid
-,
- palette
- }
- =
- window
-;
-
-
- 
- const
- cols
- =
- grid
-[
-0
-].
-length
-;
-
-
- 
- const
- rows
- =
- grid
-.length
-;
-
-
- 
- const
- tileSize
- =
- Math
-.floor
-(Math
-.min
-(canvas
-.width
- /
- cols
-,
- canvas
-.height
- /
- rows
-));
-
-
- 
- const
- offsetX
- =
- Math
-.floor
-((
-canvas
-.width
- -
- cols
- *
- tileSize
-)
- /
- 
-2
-);
-
-
- 
- const
- offsetY
- =
- Math
-.floor
-((
-canvas
-.height
- -
- rows
- *
- tileSize
-)
- /
- 
-2
-);
-
-
-
- 
- //
- Clear
- canvas
-
-
- 
- ctx
-.fillStyle
- =
- '#
-1
-a
-1
-a
-2
-e
-';
-
-
- 
- ctx
-.fillRect
-(
-0
-,
- 
-0
-,
- canvas
-.width
-,
- canvas
-.height
-);
-
-
-
- 
- //
- Draw
- tiles
-
-
- 
- for
- (
-let
- r
- =
- 
-0
-;
- r
- <
- rows
-;
- r
-++)
- {
-
-
-   
- for
- (
-let
- c
- =
- 
-0
-;
- c
- <
- cols
-;
- c
-++)
- {
-
-
-     
- const
- tile
-Id
- =
- grid
-[r
-][
-c
-];
-
-
-     
- const
- x
- =
- offsetX
- +
- c
- *
- tileSize
-;
-
-
-     
- const
- y
- =
- offsetY
- +
- r
- *
- tileSize
-;
-
-
-
-     
- if
- (
-tile
-Id
- !==
- null
- &&
- tile
-Id
- !==
- undefined
- &&
- palette
-[t
-ile
-Id
-])
- {
-
-
-       
- ctx
-.fillStyle
- =
- palette
-[t
-ile
-Id
-].
-color
- ||
- '#
-0
-0
-0
-';
-
-
-       
- ctx
-.fillRect
-(x
-,
- y
-,
- tileSize
-,
- tileSize
-);
-
-
-     
- }
- else
- {
-
-
-       
- //
- Empty
- cell
- background
-
-
-       
- ctx
-.fillStyle
- =
- '#
-1
-6
-2
-1
-3
-e
-';
-
-
-       
- ctx
-.fillRect
-(x
-,
- y
-,
- tileSize
-,
- tileSize
-);
-
-
-     
- }
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- //
- Draw
- grid
- lines
-
-
- 
- ctx
-.strokeStyle
- =
- '
-rgba
-(
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-0
-.
-1
-)
-';
-
-
- 
- ctx
-.lineWidth
- =
- 
-1
-;
-
-
-
- 
- for
- (
-let
- r
- =
- 
-0
-;
- r
- <=
- rows
-;
- r
-++)
- {
-
-
-   
- const
- y
- =
- offsetY
- +
- r
- *
- tileSize
-;
-
-
-   
- ctx
-.beginPath
-();
-
-
-   
- ctx
-.moveTo
-(offset
-X
-,
- y
-);
-
-
-   
- ctx
-.lineTo
-(offset
-X
- +
- cols
- *
- tileSize
-,
- y
-);
-
-
-   
- ctx
-.stroke
-();
-
-
- 
- }
-
-
-
- 
- for
- (
-let
- c
- =
- 
-0
-;
- c
- <=
- cols
-;
- c
-++)
- {
-
-
-   
- const
- x
- =
- offsetX
- +
- c
- *
- tileSize
-;
-
-
-   
- ctx
-.beginPath
-();
-
-
-   
- ctx
-.moveTo
-(x
-,
- offsetY
-);
-
-
-   
- ctx
-.lineTo
-(x
-,
- offsetY
- +
- rows
- *
- tileSize
-);
-
-
-   
- ctx
-.stroke
-();
-
-
- 
- }
-
-
-
- 
- //
- Draw
- border
- around
- grid
-
-
- 
- ctx
-.strokeStyle
- =
- '
-rgba
-(
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-0
-.
-3
-)
-';
-
-
- 
- ctx
-.lineWidth
- =
- 
-2
-;
-
-
- 
- ctx
-.stroke
-Rect
-(offset
-X
-,
- offsetY
-,
- cols
- *
- tileSize
-,
- rows
- *
- tileSize
-);
-
-
-}
-
-
-
-function
- update
-()
- {
-
-
- 
- draw
-();
-
-
- 
- request
-AnimationFrame
-(update
-);
-
-
-}
-
-
+```javascript
+// Lane 3: Palette & Selection
+(function () {
+  const W = window.W;
+
+  function buildPalette() {
+    const container = W.ui.paletteContainer;
+    if (!container) return;
+    container.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.className = 'palette-title';
+    title.textContent = 'Palette';
+    container.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'palette-grid';
+    container.appendChild(grid);
+
+    W.palette.forEach((tile, index) => {
+      const btn = document.createElement('button');
+      btn.className = 'palette-btn';
+      btn.dataset.index = index;
+      btn.title = tile.name || `Tile ${index}`;
+
+      const swatch = document.createElement('span');
+      swatch.className = 'palette-swatch';
+      swatch.style.backgroundColor = tile.color || '#000';
+      if (tile.pattern) {
+        swatch.style.backgroundImage = tile.pattern;
+      }
+      btn.appendChild(swatch);
+
+      const label = document.createElement('span');
+      label.className = 'palette-label';
+      label.textContent = tile.name || `#${index}`;
+      btn.appendChild(label);
+
+      btn.addEventListener('click', () => {
+        W.state.selectedTile = index;
+        W.utils.updateUI();
+      });
+
+      grid.appendChild(btn);
+    });
+  }
+
+  function highlightActive() {
+    const container = W.ui.paletteContainer;
+    if (!container) return;
+    const buttons = container.querySelectorAll('.palette-btn');
+    buttons.forEach((btn) => {
+      const idx = parseInt(btn.dataset.index, 10);
+      if (idx === W.state.selectedTile) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
+  }
+
+  // Register hooks
+  W.hooks.onRender = W.hooks.onRender || [];
+  W.hooks.onRender.push(() => {
+    highlightActive();
+  });
+
+  W.hooks.onInput = W.hooks.onInput || [];
+  W.hooks.onInput.push(() => {
+    // Palette clicks are handled via DOM listeners; nothing extra needed here.
+  });
+
+  // Initialize palette once DOM is ready
+  function init() {
+    buildPalette();
+    highlightActive();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
 ```

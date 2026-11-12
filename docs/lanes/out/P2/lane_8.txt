@@ -1,59 +1,230 @@
-<script
->
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meadow Walk — Three.js</title>
+<style>
+  :root{
+    --ink:#f4f1e8;
+    --ink-dim:#b9b3a4;
+    --panel:rgba(16,20,17,.62);
+    --panel-solid:rgba(16,20,17,.9);
+    --line:rgba(244,241,232,.16);
+    --accent:#e8b23c;
+    --accent-2:#7fb069;
+    --shadow:0 18px 50px rgba(0,0,0,.45);
+    --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#0b0f0c;color:var(--ink);font-family:var(--sans)}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
 
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+  .panel{
+    position:absolute;background:var(--panel);border:1px solid var(--line);
+    backdrop-filter:blur(9px) saturate(1.1);-webkit-backdrop-filter:blur(9px) saturate(1.1);
+    box-shadow:var(--shadow);border-radius:14px;
+    opacity:0;transform:translateY(10px);transition:opacity .5s ease,transform .5s ease;
+  }
+  #hud.ready .panel{opacity:1;transform:none}
+  #hud.ready .tl{transition-delay:.05s}
+  #hud.ready .tr{transition-delay:.14s}
+  #hud.ready .bl{transition-delay:.22s}
+  #hud.ready .br{transition-delay:.30s}
 
-try
-{
-const
- W
-=
-window
-.W
-;
-function
- animate
-(){
-request
-AnimationFrame
-(
-animate
-);
-const
- dt
-=W
-.clock
-.get
-Delta
-();
-W
-.on
-Frame
-.forEach
-(f
-=>
-f
-(dt
-));
-W
-.renderer
-.render
-(W
-.scene
-,W
-.camera
-);}
-animate
-();
-}
-catch
-(e
-){
-console
-.error
-(e
-)}
+  .tl{top:20px;left:20px;padding:16px 18px;min-width:210px}
+  .tr{top:20px;right:20px;padding:14px 16px;min-width:150px}
+  .bl{bottom:20px;left:20px;padding:14px 16px}
+  .br{bottom:20px;right:20px;padding:12px 14px}
 
+  .brand{display:flex;align-items:center;gap:11px}
+  .brand .mark{width:34px;height:34px;flex:0 0 auto}
+  .brand h1{font-size:15px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;line-height:1}
+  .brand p{font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-dim);margin-top:4px}
 
-</
-script
->
+  .stat{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:5px 0}
+  .stat + .stat{border-top:1px solid var(--line)}
+  .stat .k{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-dim)}
+  .stat .v{font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+  .stat .v small{font-size:10px;color:var(--ink-dim);font-weight:400;margin-left:3px}
+  .fps .v{color:var(--accent)}
+
+  .keys{display:flex;gap:14px;align-items:center}
+  .keycap{display:flex;flex-direction:column;align-items:center;gap:5px}
+  .row{display:flex;gap:5px}
+  .cap{
+    min-width:30px;height:30px;padding:0 8px;display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.05em;
+    background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03));
+    border:1px solid var(--line);border-bottom-color:rgba(0,0,0,.4);border-radius:7px;
+    box-shadow:0 2px 0 rgba(0,0,0,.35);transition:transform .08s ease,background .12s ease,color .12s ease;
+  }
+  .cap.on{background:linear-gradient(180deg,var(--accent),#c9922a);color:#1a1405;border-color:transparent;transform:translateY(2px);box-shadow:0 0 14px rgba(232,178,60,.5)}
+  .hint{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-top:10px}
+
+  .br .cap{min-width:26px;height:26px;font-size:11px}
+  .br .lbl{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:8px}
+
+  /* ---------- Crosshair ---------- */
+  #cross{position:fixed;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);z-index:4;pointer-events:none;opacity:0;transition:opacity .3s ease}
+  #cross.on{opacity:.85}
+  #cross::before,#cross::after{content:"";position:absolute;background:var(--ink);box-shadow:0 0 6px rgba(0,0,0,.6)}
+  #cross::before{left:50%;top:0;width:1.5px;height:100%;transform:translateX(-50%)}
+  #cross::after{top:50%;left:0;height:1.5px;width:100%;transform:translateY(-50%)}
+  #cross .dot{position:absolute;left:50%;top:50%;width:3px;height:3px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%);box-shadow:0 0 8px var(--accent)}
+
+  /* ---------- Overlay ---------- */
+  #overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(120% 120% at 50% 30%,rgba(10,14,11,.35),rgba(6,9,7,.82));
+    transition:opacity .5s ease,visibility .5s ease}
+  #overlay.hidden{opacity:0;visibility:hidden}
+  .card{
+    width:min(560px,90vw);padding:38px 40px;background:var(--panel-solid);
+    border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    animation:rise .7s cubic-bezier(.2,.8,.2,1) both;
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}
+  .card .eyebrow{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  .card h2{font-size:clamp(30px,6vw,46px);font-weight:800;letter-spacing:-.02em;line-height:1.02;margin:12px 0 14px}
+  .card h2 em{font-style:normal;color:var(--accent-2)}
+  .card p{font-size:14.5px;line-height:1.6;color:var(--ink-dim);max-width:44ch}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0 26px}
+  .legend .item{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--ink-dim)}
+  .legend .cap{min-width:26px;height:26px;font-size:11px}
+  .cta{
+    display:inline-flex;align-items:center;gap:12px;padding:14px 26px;border:none;cursor:pointer;
+    font-family:var(--sans);font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+    color:#1a1405;background:linear-gradient(180deg,var(--accent),#d29a2c);border-radius:12px;
+    box-shadow:0 10px 30px rgba(232,178,60,.35);transition:transform .15s ease,box-shadow .15s ease,filter .15s ease;
+  }
+  .cta:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(232,178,60,.5);filter:brightness(1.05)}
+  .cta:active{transform:translateY(0)}
+  .cta .pulse{width:9px;height:9px;border-radius:50%;background:#1a1405;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+  .foot{margin-top:22px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim)}
+  .foot b{color:var(--ink);font-weight:600}
+
+  /* ---------- Loader ---------- */
+  #loader{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#0b0f0c;transition:opacity .6s ease,visibility .6s ease}
+  #loader.hidden{opacity:0;visibility:hidden}
+  .spinner{width:46px;height:46px;border-radius:50%;border:3px solid rgba(244,241,232,.14);border-top-color:var(--accent);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loader .lt{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:var(--ink-dim)}
+  #loader.err .spinner{border-top-color:#e05a4a;animation:none}
+  #loader.err .lt{color:#e05a4a}
+
+  @media (max-width:640px){
+    .tr,.br{display:none}
+    .card{padding:28px 24px}
+  }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="cross"><span class="dot"></span></div>
+
+  <div id="hud">
+    <div class="panel tl">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 40 40" fill="none">
+          <circle cx="20" cy="14" r="7" fill="#e8b23c"/>
+          <path d="M2 34c6-9 12-9 18-9s12 0 18 9" stroke="#7fb069" stroke-width="3" stroke-linecap="round"/>
+          <path d="M2 34c6-6 12-6 18-6s12 0 18 6" stroke="#5c8a4a" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+        </svg>
+        <div>
+          <h1>Meadow Walk</h1>
+          <p>Three.js · Pointer Lock</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel tr">
+      <div class="stat fps"><span class="k">FPS</span><span class="v" id="fps">—</span></div>
+      <div class="stat"><span class="k">Speed</span><span class="v" id="spd">0.0<small>m/s</small></span></div>
+      <div class="stat"><span class="k">Heading</span><span class="v" id="hdg">0°</span></div>
+      <div class="stat"><span class="k">Altitude</span><span class="v" id="alt">0.0<small>m</small></span></div>
+    </div>
+
+    <div class="panel bl">
+      <div class="keys">
+        <div class="keycap">
+          <div class="row"><span class="cap" data-key="KeyW">W</span></div>
+          <div class="row"><span class="cap" data-key="KeyA">A</span><span class="cap" data-key="KeyS">S</span><span class="cap" data-key="KeyD">D</span></div>
+        </div>
+        <div class="keycap">
+          <div class="row"><span class="cap" data-key="ShiftLeft">⇧ Shift</span></div>
+          <div class="row"><span class="cap" data-key="Space">Space</span></div>
+        </div>
+      </div>
+      <div class="hint">Move · Sprint · Jump · Look with mouse</div>
+    </div>
+
+    <div class="panel br">
+      <div class="lbl">Controls</div>
+      <div class="keys">
+        <span class="cap" data-key="KeyH">H</span>
+        <span class="cap" data-key="KeyM">M</span>
+        <span class="cap" data-key="KeyP">P</span>
+      </div>
+      <div class="hint">HUD · Motion · Pause</div>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <div class="eyebrow">Interactive Scene</div>
+      <h2>Wander the <em>meadow</em></h2>
+      <p>A hand-built world of swaying grass, scattered boulders and quiet trees under a bright day sky. Grab the pointer and roam freely.</p>
+      <div class="legend">
+        <div class="item"><span class="cap">W</span><span class="cap">A</span><span class="cap">S</span><span class="cap">D</span> Move</div>
+        <div class="item"><span class="cap">⇧</span> Sprint</div>
+        <div class="item"><span class="cap">␣</span> Jump</div>
+        <div class="item"><span class="cap">Mouse</span> Look</div>
+      </div>
+      <button class="cta" id="enter"><span class="pulse"></span> Enter the meadow</button>
+      <div class="foot">Press <b>Esc</b> to release the cursor · <b>H</b> toggles the HUD</div>
+    </div>
+  </div>
+
+  <div id="loader">
+    <div class="spinner"></div>
+    <div class="lt" id="loadtext">Growing the meadow…</div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+  (function(){
+    "use strict";
+
+    /* ============================================================
+       LANE 8 — POLISH & FINALIZE
+       Owns: the W contract object, the animation loop, pointer-lock
+       look, WASD movement, day-sky lighting, and the HUD.
+       Lanes 3–7 (plugins) read/write window.W and register hooks.
+       ============================================================ */
+
+    var loader = document.getElementById('loader');
+    var loadtext = document.getElementById('loadtext');
+
+    function fail(msg){
+      loader.classList.add('err');
+      loadtext.textContent = msg;
+    }
+
+    if (typeof THREE === 'undefined'){ fail('Three.js failed to load'); return; }
+
+    /* ---------- Renderer ---------- */
+    var renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+    } catch(e){ fail('WebGL is not available'); return; }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight

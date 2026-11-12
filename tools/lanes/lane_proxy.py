@@ -12,9 +12,14 @@ single-slot TRUSS server at :8113 (model flashnext-x31):
              All lanes share the prompt+contract prefix so the server's prompt cache makes lanes 2..N cheap.
              --par concurrent (default 1: the live server has one slot).
   3. stream - round-robin chunks to the client, each a fenced js block headed `// -- lane k/N · topic --`.
-  4. join  - the file is assembled in lane order into --out-dir, then the receipt line:
+             E1-fix: deltas accumulate in a per-lane buffer and only COMPLETE lines are chunked out
+             (unfinished tail flushed when the lane ends); the old per-delta chunking made every token
+             its own chunk -- mangled client-side rebuilds and capped throughput at the client drain rate.
+  4. join  - the file is assembled in lane order into --out-dir; each lane's raw text is additionally
+             saved to <out-dir>/<ts>-lane_k.txt and <ts>-manifest.json records per-lane tok/secs/finish.
+             Receipt line:
              `N lanes · T tok in S s · per-lane tok/s min/mean/max · e2e tok/s · plan ms · tail ms`
-             (per-lane and aggregate always together, per the reporting rule).
+             followed by `· lanes k=path ...` (per-lane and aggregate always together, per the rules).
 
 The server's SSE delta is choices[0].delta.content; usage arrives in the last chunk. stdlib only, <= 400 lines.
 """
@@ -36,7 +41,7 @@ AP.add_argument("--upstream-model", default="flashnext-x31")
 AP.add_argument("--model", default="paw125b-lanes")
 AP.add_argument("--par", type=int, default=1, help="concurrent lane calls (the live server has one slot)")
 AP.add_argument("--out-dir", default="/tmp/lanes/proxy-out")
-AP.add_argument("--max-tokens", type=int, default=12288, help="total budget; each lane gets budget // N")
+AP.add_argument("--max-tokens", type=int, default=32768, help="total budget; each lane gets budget // N (E1-fix: 32768 = 8 x 4096)")
 AP.add_argument("--plan-max-tokens", type=int, default=1400)
 A = None   # filled in main(); keeps the module importable (quality.py imports assemble)
 
@@ -154,20 +159,36 @@ def chunk_lines(text, max_lines=6, max_chars=360):
     return out
 
 
+def strip_lane_wrappers(text):
+    """E1-fix: lanes sometimes fence (```js) or wrap themselves in <script>; assemble() adds its own wrapper,
+    so strip those outer layers -- otherwise node --check fails on the wrapper, not on the model's JS."""
+    t = text.strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+    t = re.sub(r"\s*```\s*$", "", t)
+    t = re.sub(r"^<script\b[^>]*>\s*", "", t, flags=re.I)
+    t = re.sub(r"\s*</script>\s*$", "", t, flags=re.I)
+    return t
+
+
 def assemble(lanes):
     """lanes: [(k, topic, text)] in lane order -> the single HTML file."""
     if not lanes:
         return ""
-    head_shell = lanes[0][2]
+    head_shell = re.sub(r"^\s*```[a-zA-Z]*\s*", "", lanes[0][2])   # E1-fix: shell lane may open with a fence
     m = re.search(r"/\*\s*LANES\s*\*/", head_shell)
     if m:
         head, tail = head_shell[:m.start()], head_shell[m.end():]
     else:
         i = head_shell.rfind("</body>")
         head, tail = (head_shell[:i], head_shell[i:]) if i >= 0 else (head_shell, "")
+    # E1-fix: if the shell wrapped the LANES marker inside its own <script>, drop that dangling open/close
+    # tag -- otherwise the first lane part becomes `<script><script>` and every node --check fails on it.
+    head = re.sub(r"<script\b[^>]*>\s*$", "", head, flags=re.I)
+    tail = re.sub(r"^\s*</script>", "", tail, count=1, flags=re.I)
     parts = []
     for k, topic, text in lanes[1:]:
-        parts.append(f"<script>\n// -- lane {k} · {topic} --\n{text}\n</script>\n")
+        parts.append(f"<script>\n// -- lane {k} · {topic} --\n{strip_lane_wrappers(text)}\n</script>\n")
+    tail = re.sub(r"\s*```\s*$", "", tail)   # E1-fix: shell lane may close with a fence
     return head + "".join(parts) + tail
 
 
@@ -176,10 +197,10 @@ def run_lanes(task, plan, budget, emit, log, stop):
     Returns (assembled, stats)."""
     n = len(plan["lanes"])
     per_max = max(256, budget // n)
-    state = {}   # k -> {q, done, topic, text, tok, t0, t1, usage}
+    state = {}   # k -> {q, done, topic, text, pend, tok, t0, t1, usage, finish}
     for ln in plan["lanes"]:
-        state[ln["id"]] = {"q": deque(), "done": False, "topic": ln["topic"], "text": "", "tok": 0,
-                           "t0": 0.0, "t1": 0.0}
+        state[ln["id"]] = {"q": deque(), "done": False, "topic": ln["topic"], "text": "", "pend": "", "tok": 0,
+                           "t0": 0.0, "t1": 0.0, "finish": ""}
 
     def worker(ln):
         st = state[ln["id"]]
@@ -196,16 +217,30 @@ def run_lanes(task, plan, budget, emit, log, stop):
                     if ev.get("usage"):
                         st["tok"] = int((ev["usage"] or {}).get("completion_tokens") or 0)
                     for ch in (ev.get("choices") or []):
+                        fr = ch.get("finish_reason")
+                        if fr:
+                            st["finish"] = fr          # stop | length: length -> lane truncated (E1-fix)
                         d = (ch.get("delta") or {}).get("content")
                         if not d:
                             continue
                         st["text"] += d
-                        for c in chunk_lines(d, max_lines=2):   # small blocks: the demo's "a few lines"
-                            st["q"].append(c)
+                        # E1-fix: buffer deltas per lane and emit only COMPLETE lines. The old code ran
+                        # chunk_lines on each delta (one token), so every token became its own labelled
+                        # chunk -- which mangled client-side rebuilds and capped throughput at the client
+                        # drain rate (~20 chunks/s).
+                        st["pend"] += d
+                        i = st["pend"].rfind("\n")
+                        if i >= 0:
+                            complete, st["pend"] = st["pend"][:i + 1], st["pend"][i + 1:]
+                            for c in chunk_lines(complete, max_lines=2):   # small blocks: the demo's "a few lines"
+                                st["q"].append(c)
                         while len(st["q"]) > 400:               # client gone / far ahead: hold, do not drop
                             time.sleep(0.02)
         except (urllib.error.URLError, OSError) as e:
             st["q"].append(f"\n// lane {ln['id']} upstream error: {e}\n")
+        if st["pend"]:                     # flush the unfinished last line when the lane ends
+            st["q"].append(st["pend"])
+            st["pend"] = ""
         st["t1"] = time.time()
         st["done"] = True
 
@@ -256,7 +291,9 @@ def run_lanes(task, plan, budget, emit, log, stop):
     stats = {"lanes": n, "tok": sum(s["tok"] or len(s["text"].split()) for s in state.values()),
              "rate": rate, "tail_ms": (ends[-1] - ends[-2]) * 1e3 if n > 1 else 0.0,
              "per_lane": [(ln["id"], ln["topic"], ln["est_tokens"], state[ln["id"]]["tok"])
-                          for ln in plan["lanes"]]}
+                          for ln in plan["lanes"]],
+             "lane_finish": {ln["id"]: state[ln["id"]]["finish"] for ln in plan["lanes"]},
+             "lane_secs": {ln["id"]: state[ln["id"]]["t1"] - state[ln["id"]]["t0"] for ln in plan["lanes"]}}
     return file_html, lanes, stats
 
 
@@ -347,8 +384,23 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.join(A.out_dir, f"{int(t0)}-{name}")
         with open(path, "w", encoding="utf-8") as f:
             f.write(file_html)
+        lane_paths = {}   # E1-fix: each lane's RAW text is saved too; consumers must read these, not the stream
+        for k, topic, text in lanes:
+            lp = os.path.join(A.out_dir, f"{int(t0)}-lane_{k}.txt")
+            with open(lp, "w", encoding="utf-8") as f:
+                f.write(text)
+            lane_paths[k] = lp
         secs = time.time() - t0
         line = receipt(stats, secs, plan_ms)
+        line += " · lanes " + " ".join(f"{k}={lane_paths[k]}" for k in sorted(lane_paths))
+        manifest = {"ts": t0, "file": path, "receipt": line, "plan_ms": plan_ms, "secs": secs,
+                    "lane_finish": stats["lane_finish"],
+                    "lanes": [{"k": k, "topic": t, "path": lane_paths[k], "tok": stats["per_lane"][i][3],
+                               "est_tokens": stats["per_lane"][i][2], "secs": stats["lane_secs"][k],
+                               "finish": stats["lane_finish"][k]}
+                              for i, (k, t) in enumerate((x[0], x[1]) for x in lanes)]}
+        with open(os.path.join(A.out_dir, f"{int(t0)}-manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=1, ensure_ascii=False)
         with open(os.path.join(A.out_dir, "receipts.txt"), "a") as f:
             f.write(f"{time.strftime('%F %T')} · {line} · file {path}\n")
         self.log(line)

@@ -1,7834 +1,1169 @@
-```
-html
-
-
-<!
-DOCTYPE
- html
->
-
-
-<html
- lang
-="
-en
-">
-
-
-<head
->
-
-
-<meta
- charset
-="
-UTF
--
-8
-">
-
-
-<meta
- name
-="
-viewport
-"
- content
-="
-width
-=device
--width
-,
- initial
--scale
-=
-1
-.
-0
-">
-
-
-<title
->
-Pixel
- Forge
- —
- Tile
- Level
- Editor
-</
-title
->
-
-
-<link
- rel
-="
-pre
-connect
-"
- href
-="
-https
-://
-fonts
-.googleapis
-.com
-">
-
-
-<link
- rel
-="
-pre
-connect
-"
- href
-="
-https
-://
-fonts
-.gstatic
-.com
-"
- crossorigin
->
-
-
-<link
- href
-="
-https
-://
-fonts
-.googleapis
-.com
-/css
-2
-?family
-=
-Press
-+
-Start
-+
-2
-P
-&
-family
-=
-Space
-+
-Gro
-tes
-k
-:w
-ght
-@
-4
-0
-0
-;
-5
-0
-0
-;
-6
-0
-0
-;
-7
-0
-0
-&display
-=
-swap
-"
- rel
-="
-stylesheet
-">
-
-
-<style
->
-
-
- 
- :
-root
-{
-
-
-   
- --
-bg
-:#
-0
-b
-0
-e
-1
-4
-;
-
-
-   
- --
-bg
--
-2
-:#
-0
-e
-1
-2
-1
-b
-;
-
-
-   
- --
-panel
-:#
-1
-4
-1
-a
-2
-6
-;
-
-
-   
- --
-panel
--
-2
-:#
-1
-a
-2
-2
-3
-1
-;
-
-
-   
- --
-panel
--
-3
-:#
-2
-1
-2
-b
-3
-d
-;
-
-
-   
- --
-line
-:#
-2
-a
-3
-5
-4
-7
-;
-
-
-   
- --
-line
--
-soft
-:#
-1
-e
-2
-6
-3
-5
-;
-
-
-   
- --
-ink
-:#
-e
-9
-e
-ef
-7
-;
-
-
-   
- --
-ink
--d
-im
-:#
-9
-aa
-7
-bd
-;
-
-
-   
- --
-ink
--f
-aint
-:#
-6
-6
-7
-4
-8
-c
-;
-
-
-   
- --
-amber
-:#
-ffb
-4
-5
-4
-;
-
-
-   
- --
-amber
--
-2
-:#
-ff
-8
-a
-3
-d
-;
-
-
-   
- --
-te
-al
-:#
-3
-9
-d
-0
-c
-4
-;
-
-
-   
- --
-green
-:#
-7
-bd
-8
-8
-f
-;
-
-
-   
- --
-red
-:#
-ff
-6
-b
-6
-b
-;
-
-
-   
- --
-blue
-:#
-5
-b
-9
-dff
-;
-
-
-   
- --
-shadow
-:
-0
- 
-1
-8
-px
- 
-4
-0
-px
- -
-1
-8
-px
- rgba
-(
-0
-,
-0
-,
-0
-,.
-7
-);
-
-
-   
- --
-radius
-:
-1
-4
-px
-;
-
-
-   
- --
-radius
--sm
-:
-9
-px
-;
-
-
-   
- --
-font
--display
-:"
-Press
- Start
- 
-2
-P
-",
- ui
--mon
-ospace
-,
- mon
-ospace
-;
-
-
-   
- --
-font
--body
-:"
-Space
- Gro
-tes
-k
-",
- system
--ui
-,
- sans
--serif
-;
-
-
- 
- }
-
-
-
- 
- *
-{
-box
--sizing
-:border
--box
-;margin
-:
-0
-;padding
-:
-0
-}
-
-
- 
- html
-,body
-{
-height
-:
-1
-0
-0
-%
-}
-
-
- 
- body
-{
-
-
-   
- font
--family
-:
-var
-(--
-font
--body
-);
-
-
-   
- color
-:
-var
-(--
-ink
-);
-
-
-   
- background
-:
-
-
-     
- radial
--gradient
-(
-1
-2
-0
-0
-px
- 
-6
-0
-0
-px
- at
- 
-1
-5
-%
- -
-1
-0
-%,
- rgba
-(
-2
-5
-5
-,
-1
-8
-0
-,
-8
-4
-,.
-1
-0
-),
- transparent
- 
-6
-0
-%),
-
-
-     
- radial
--gradient
-(
-9
-0
-0
-px
- 
-5
-0
-0
-px
- at
- 
-1
-0
-0
-%
- 
-0
-%,
- rgba
-(
-5
-7
-,
-2
-0
-8
-,
-1
-9
-6
-,.
-0
-8
-),
- transparent
- 
-5
-5
-%),
-
-
-     
- var
-(--
-bg
-);
-
-
-   
- min
--height
-:
-1
-0
-0
-vh
-;
-
-
-   
- display
-:flex
-;
-
-
-   
- flex
--direction
-:
-column
-;
-
-
-   
- overflow
-:hidden
-;
-
-
-   
- -
-webkit
--font
--sm
-oothing
-:
-ant
-iali
-ased
-;
-
-
- 
- }
-
-
-
- 
- /*
- ----------
- ambient
- background
- ----------
- */
-
-
- 
- .
-bg
--grid
-{
-
-
-   
- position
-:
-fixed
-;
-in
-set
-:
-0
-;z
--index
-:
-0
-;
-pointer
--events
-:none
-;
-
-
-   
- background
--image
-:
-
-
-     
- linear
--gradient
-(
-rgba
-(
-2
-5
-5
-,
-2
-5
-5
-,
-2
-5
-5
-,.
-0
-2
-5
-)
- 
-1
-px
-,
- transparent
- 
-1
-px
-),
-
-
-     
- linear
--gradient
-(
-9
-0
-deg
-,
- rgba
-(
-2
-5
-5
-,
-2
-5
-5
-,
-2
-5
-5
-,.
-0
-2
-5
-)
- 
-1
-px
-,
- transparent
- 
-1
-px
-);
-
-
-   
- background
--size
-:
-3
-4
-px
- 
-3
-4
-px
-;
-
-
-   
- mask
--image
-:
-rad
-ial
--gradient
-(circle
- at
- 
-5
-0
-%
- 
-4
-0
-%,
- #
-0
-0
-0
- 
-3
-0
-%,
- transparent
- 
-8
-5
-%
-);
-
-
-   
- animation
-:
-dr
-ift
- 
-4
-0
-s
- linear
- infinite
-;
-
-
- 
- }
-
-
- 
- @
-key
-frames
- drift
-{
-to
-{
-background
--position
-:
-3
-4
-px
- 
-3
-4
-px
-,
- 
-3
-4
-px
- 
-3
-4
-px
-}}
-
-
- 
- .
-bg
--s
-can
-{
-
-
-   
- position
-:
-fixed
-;
-in
-set
-:
-0
-;z
--index
-:
-0
-;
-pointer
--events
-:none
-;
-opacity
-:.
-5
-;
-
-
-   
- background
-:
-re
-peating
--linear
--gradient
-(
-0
-deg
-,
- rgba
-(
-0
-,
-0
-,
-0
-,.
-1
-4
-)
- 
-0
- 
-1
-px
-,
- transparent
- 
-1
-px
- 
-3
-px
-);
-
-
-   
- mix
--bl
-end
--mode
-:
-overlay
-;
-
-
- 
- }
-
-
-
- 
- /*
- ----------
- top
- bar
- ----------
- */
-
-
- 
- .
-top
-bar
-{
-
-
-   
- position
-:relative
-;z
--index
-:
-5
-;
-
-
-   
- display
-:flex
-;
-align
--items
-:center
-;
-gap
-:
-2
-0
-px
-;
-
-
-   
- padding
-:
-1
-4
-px
- 
-2
-2
-px
-;
-
-
-   
- background
-:
-linear
--gradient
-(
-1
-8
-0
-deg
-,
- rgba
-(
-2
-0
-,
-2
-6
-,
-3
-8
-,.
-9
-2
-),
- rgba
-(
-1
-4
-,
-1
-8
-,
-2
-7
-,.
-8
-6
-));
-
-
-   
- border
--bottom
-:
-1
-px
- solid
- var
-(--
-line
-);
-
-
-   
- backdrop
--filter
-:
-blur
-(
-6
-px
-);
-
-
-   
- box
--shadow
-:
-var
-(--
-shadow
-);
-
-
- 
- }
-
-
- 
- .
-brand
-{
-display
-:flex
-;
-align
--items
-:center
-;
-gap
-:
-1
-4
-px
-;
-min
--width
-:
-0
-}
-
-
- 
- .
-logo
-{
-
-
-   
- width
-:
-4
-4
-px
-;height
-:
-4
-4
-px
-;
-flex
-:none
-;border
--radius
-:
-1
-1
-px
-;
-
-
-   
- background
-:
-linear
--gradient
-(
-1
-3
-5
-deg
-,var
-(--
-amber
-),
-var
-(--
-amber
--
-2
-));
-
-
-   
- display
-:
-grid
-;
-place
--items
-:center
-;
-
-
-   
- box
--shadow
-:
-0
- 
-0
- 
-0
- 
-1
-px
- rgba
-(
-2
-5
-5
-,
-2
-5
-5
-,
-2
-5
-5
-,.
-1
-5
-)
- inset
-,
- 
-0
- 
-8
-px
- 
-2
-0
-px
- -
-8
-px
- var
-(--
-amber
--
-2
-);
-
-
-   
- position
-:relative
-;
-overflow
-:hidden
-;
-
-
- 
- }
-
-
- 
- .
-logo
-::
-after
-{
-
-
-   
- content
-:"
-";
-position
-:absolute
-;
-in
-set
-:
-0
-;
-
-
-   
- background
-:
-re
-peating
--linear
--gradient
-(
-4
-5
-deg
-,
- rgba
-(
-0
-,
-0
-,
-0
-,.
-1
-8
-)
- 
-0
- 
-4
-px
-,
- transparent
- 
-4
-px
- 
-8
-px
-);
-
-
-   
- opacity
-:.
-5
-;
-
-
- 
- }
-
-
- 
- .
-logo
- span
-{
-font
--family
-:
-var
-(--
-font
--display
-);
-font
--size
-:
-1
-5
-px
-;color
-:#
-1
-a
-1
-2
-0
-6
-;
-position
-:relative
-;z
--index
-:
-1
-}
-
-
- 
- .
-brand
- h
-1
-{
-
-
-   
- font
--family
-:
-var
-(--
-font
--display
-);
-font
--size
-:
-1
-5
-px
-;
-letter
--spacing
-:.
-5
-px
-;line
--height
-:
-1
-.
-4
-;
-
-
-   
- color
-:
-var
-(--
-ink
-);
-
-
- 
- }
-
-
- 
- .
-brand
- h
-1
- b
-{
-color
-:
-var
-(--
-amber
-)}
-
-
- 
- .
-brand
- p
-{
-font
--size
-:
-1
-2
-px
-;color
-:
-var
-(--
-ink
--f
-aint
-);
-margin
--top
-:
-5
-px
-;
-letter
--spacing
-:.
-3
-px
-}
-
-
-
- 
- .
-top
-bar
- .
-spacer
-{
-flex
-:
-1
-}
-
-
-
- 
- .
-actions
-{
-display
-:flex
-;
-align
--items
-:center
-;
-gap
-:
-1
-0
-px
-;
-flex
--wrap
-:
-wrap
-}
-
-
- 
- .
-btn
-{
-
-
-   
- font
--family
-:
-var
-(--
-font
--body
-);
-font
--weight
-:
-6
-0
-0
-;font
--size
-:
-1
-3
-px
-;
-
-
-   
- color
-:
-var
-(--
-ink
-);
-
-
-   
- background
-:
-var
-(--
-panel
--
-2
-);
-
-
-   
- border
-:
-1
-px
- solid
- var
-(--
-line
-);
-
-
-   
- padding
-:
-1
-0
-px
- 
-1
-4
-px
-;border
--radius
-:
-var
-(--
-radius
--sm
-);
-
-
-   
- cursor
-:pointer
-;display
-:inline
--flex
-;
-align
--items
-:center
-;
-gap
-:
-8
-px
-;
-
-
-   
- transition
-:
-transform
- .
-1
-2
-s
- ease
-,
- background
- .
-1
-8
-s
- ease
-,
- border
--color
- .
-1
-8
-s
- ease
-,
- box
--shadow
- .
-1
-8
-s
- ease
-;
-
-
-   
- position
-:relative
-;
-
-
- 
- }
-
-
- 
- .
-btn
- svg
-{
-width
-:
-1
-<script>
-// -- lane 2 · Core State & Init --
-```
-javascript
-
-
-//
- Lane
- 
-2
-:
- Core
- State
- &
- Init
-
-
-const
- W
- =
- {
-
-
- 
- canvas
-:
- null
-,
-
-
- 
- ctx
-:
- null
-,
-
-
- 
- grid
-:
- [],
-
-
- 
- palette
-:
- [],
-
-
- 
- undo
-Stack
-:
- [],
-
-
- 
- redo
-Stack
-:
- [],
-
-
- 
- save
-:
- null
-,
-
-
- 
- load
-:
- null
-,
-
-
- 
- undo
-:
- null
-,
-
-
- 
- redo
-:
- null
-,
-
-
- 
- draw
-:
- null
-,
-
-
- 
- update
-:
- null
-,
-
-
- 
- init
-:
- null
-
-
-};
-
-
-
-//
- Grid
- configuration
-
-
-const
- GRID
-_COLS
- =
- 
-3
-2
-;
-
-
-const
- GRID
-_ROWS
- =
- 
-2
-4
-;
-
-
-const
- TILE
-_SIZE
- =
- 
-1
-6
-;
-
-
-
-//
- Initialize
- grid
- with
- empty
- tiles
- (
-0
- =
- empty
-)
-
-
-function
- init
-Grid
-()
- {
-
-
- 
- W
-.grid
- =
- [];
-
-
- 
- for
- (
-let
- r
- =
- 
-0
-;
- r
- <
- GRID
-_ROWS
-;
- r
-++)
- {
-
-
-   
- W
-.grid
-[r
-]
- =
- [];
-
-
-   
- for
- (
-let
- c
- =
- 
-0
-;
- c
- <
- GRID
-_COLS
-;
- c
-++)
- {
-
-
-     
- W
-.grid
-[r
-][
-c
-]
- =
- 
-0
-;
-
-
-   
- }
-
-
- 
- }
-
-
-}
-
-
-
-//
- Palette
- colors
- (
-index
- 
-0
- is
- empty
-/
-transparent
-)
-
-
-function
- init
-Palette
-()
- {
-
-
- 
- W
-.palette
- =
- [
-
-
-   
- {
- name
-:
- '
-Empty
-',
- color
-:
- '
-transparent
-'
- },
-
-
-   
- {
- name
-:
- '
-Black
-',
- color
-:
- '#
-0
-0
-0
-0
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-White
-',
- color
-:
- '#
-FFFFFF
-'
- },
-
-
-   
- {
- name
-:
- '
-Red
-',
- color
-:
- '#
-FF
-0
-0
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-Green
-',
- color
-:
- '#
-0
-0
-FF
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-Blue
-',
- color
-:
- '#
-0
-0
-0
-0
-FF
-'
- },
-
-
-   
- {
- name
-:
- '
-Yellow
-',
- color
-:
- '#
-FFFF
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-C
-yan
-',
- color
-:
- '#
-0
-0
-FFFF
-'
- },
-
-
-   
- {
- name
-:
- '
-M
-agenta
-',
- color
-:
- '#
-FF
-0
-0
-FF
-'
- },
-
-
-   
- {
- name
-:
- '
-Orange
-',
- color
-:
- '#
-FF
-8
-8
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-Purple
-',
- color
-:
- '#
-8
-8
-0
-0
-FF
-'
- },
-
-
-   
- {
- name
-:
- '
-Brown
-',
- color
-:
- '#
-8
-8
-4
-4
-0
-0
-'
- },
-
-
-   
- {
- name
-:
- '
-Gray
-',
- color
-:
- '#
-8
-8
-8
-8
-8
-8
-'
- },
-
-
-   
- {
- name
-:
- '
-Light
- Gray
-',
- color
-:
- '#
-CCCCCC
-'
- },
-
-
-   
- {
- name
-:
- '
-Dark
- Gray
-',
- color
-:
- '#
-4
-4
-4
-4
-4
-4
-'
- },
-
-
-   
- {
- name
-:
- '
-Pink
-',
- color
-:
- '#
-FF
-8
-8
-CC
-'
- }
-
-
- 
- ];
-
-
-}
-
-
-
-//
- Current
- state
- variables
-
-
-let
- current
-Tile
-Index
- =
- 
-1
-;
- //
- Default
- to
- first
- non
--empty
- tile
-
-
-let
- is
-Drawing
- =
- false
-;
-
-
-let
- last
-Draw
-n
-Cell
- =
- null
-;
-
-
-
-//
- Get
- canvas
- context
-
-
-function
- init
-Canvas
-()
- {
-
-
- 
- W
-.canvas
- =
- document
-.getElementById
-('
-game
-Canvas
-');
-
-
- 
- if
- (!
-W
-.canvas
-)
- {
-
-
-   
- console
-.error
-('
-Canvas
- element
- not
- found
-');
-
-
-   
- return
-;
-
-
- 
- }
-
-
- 
- W
-.ctx
- =
- W
-.canvas
-.getContext
-('
-2
-d
-');
-
-
- 
- W
-.canvas
-.width
- =
- GRID
-_COLS
- *
- TILE
-_SIZE
-;
-
-
- 
- W
-.canvas
-.height
- =
- GRID
-_ROWS
- *
- TILE
-_SIZE
-;
-
-
-}
-
-
-
-//
- Convert
- mouse
- coordinates
- to
- grid
- cell
-
-
-function
- get
-Grid
-Cell
-(e
-)
- {
-
-
- 
- const
- rect
- =
- W
-.canvas
-.getBoundingClientRect
-();
-
-
- 
- const
- x
- =
- e
-.clientX
- -
- rect
-.left
-;
-
-
- 
- const
- y
- =
- e
-.clientY
- -
- rect
-.top
-;
-
-
- 
- const
- col
- =
- Math
-.floor
-(x
- /
- TILE
-_SIZE
-);
-
-
- 
- const
- row
- =
- Math
-.floor
-(y
- /
- TILE
-_SIZE
-);
-
-
- 
- if
- (
-col
- >=
- 
-0
- &&
- col
- <
- GRID
-_COLS
- &&
- row
- >=
- 
-0
- &&
- row
- <
- GRID
-_ROWS
-)
- {
-
-
-   
- return
- {
- row
-,
- col
- };
-
-
- 
- }
-
-
- 
- return
- null
-;
-
-
-}
-
-
-
-//
- Save
- current
- grid
- state
- to
- undo
- stack
-
-
-function
- push
-Undo
-State
-()
- {
-
-
- 
- const
- state
- =
- W
-.grid
-.map
-(row
- =>
- [...
-row
-]);
-
-
- 
- W
-.undo
-Stack
-.push
-(state
-);
-
-
- 
- //
- Clear
- redo
- stack
- when
- new
- action
- is
- performed
-
-
- 
- W
-.red
-o
-Stack
- =
- [];
-
-
- 
- //
- Limit
- undo
- stack
- size
-
-
- 
- if
- (
-W
-.undo
-Stack
-.length
- >
- 
-5
-0
-)
- {
-
-
-   
- W
-.undo
-Stack
-.shift
-();
-
-
- 
- }
-
-
-}
-
-
-
-//
- Undo
- function
-
-
-W
-.undo
- =
- function
-()
- {
-
-
- 
- if
- (
-W
-.undo
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
- 
- //
- Save
- current
- state
- to
- redo
- stack
-
-
- 
- const
- currentState
- =
- W
-.grid
-.map
-(row
- =>
- [...
-row
-]);
-
-
- 
- W
-.red
-o
-Stack
-.push
-(current
-State
-);
-
-
- 
- //
- Restore
- previous
- state
-
-
- 
- W
-.grid
- =
- W
-.undo
-Stack
-.pop
-();
-
-
- 
- if
- (
-W
-.draw
-)
- W
-.draw
-();
-
-
-};
-
-
-
-//
- Red
-o
- function
-
-
-W
-.red
-o
- =
- function
-()
- {
-
-
- 
- if
- (
-W
-.red
-o
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
- 
- //
- Save
- current
- state
- to
- undo
- stack
-
-
- 
- const
- currentState
- =
- W
-.grid
-.map
-(row
- =>
- [...
-row
-]);
-
-
- 
- W
-.undo
-Stack
-.push
-(current
-State
-);
-
-
- 
- //
- Restore
- next
- state
-
-
- 
- W
-.grid
- =
- W
-.red
-o
-Stack
-.pop
-();
-
-
- 
- if
- (
-W
-.draw
-)
- W
-.draw
-();
-
-
-};
-
-
-
-//
- Save
- to
- JSON
-
-
-W
-.save
- =
- function
-()
- {
-
-
- 
- const
- data
- =
- {
-
-
-   
- grid
-:
- W
-.grid
-,
-
-
-   
- palette
-:
- W
-.palette
-,
-
-
-   
- cols
-:
- GRID
-_COLS
-,
-
-
-   
- rows
-:
- GRID
-_ROWS
-
-
- 
- };
-
-
- 
- const
- json
- =
- JSON
-.stringify
-(data
-,
- null
-,
- 
-2
-);
-
-
- 
- const
- blob
- =
- new
- Blob
-([
-json
-],
- {
- type
-:
- '
-application
-/json
-'
- });
-
-
- 
- const
- url
- =
- URL
-.createObject
-URL
-(blob
-);
-
-
- 
- const
- a
- =
- document
-.createElement
-('
-a
-');
-
-
- 
- a
-.href
- =
- url
-;
-
-
- 
- a
-.download
- =
- '
-level
-.json
-';
-
-
- 
- a
-.click
-();
-
-
- 
- URL
-.re
-voke
-Object
-URL
-(url
-);
-
-
-};
-
-
-
-//
- Load
- from
- JSON
-
-
-W
-.load
- =
- function
-(json
-String
-)
- {
-
-
- 
- try
- {
-
-
-   
- const
- data
- =
- JSON
-.parse
-(json
-String
-);
-
-
-   
- if
- (
-data
-.grid
- &&
- Array
-.isArray
-(data
-.grid
-))
- {
-
-
-     
- W
-.grid
- =
- data
-.grid
-;
-
-
-     
- if
- (
-data
-.palette
-)
- {
-
-
-       
- W
-.palette
- =
- data
-.palette
-;
-
-
-     
- }
-
-
-     
- if
- (
-W
-.draw
-)
- W
-.draw
-();
-
-
-   
- }
-
-
- 
- }
- catch
- (
-e
-)
- {
-
-
-   
- console
-.error
-('
-Failed
- to
- load
- level
-:',
- e
-);
-
-
- 
- }
-
-
-};
-
-
-
-//
- Mouse
- event
- handlers
-
-
-function
- onMouse
-Down
-(e
-)
- {
-
-
- 
- if
- (
-e
-.button
- ===
- 
-0
-)
- {
- //
- Left
- click
-
-
-   
- is
-Drawing
- =
- true
-;
-
-
-   
- push
-Undo
-State
-();
-
-
-   
- const
- cell
- =
- get
-Grid
-Cell
-(e
-);
-
-
-   
- if
- (
-cell
-)
- {
-
-
-     
- W
-.grid
-[cell
-.row
-][
-cell
-.col
-]
- =
- current
-Tile
-Index
-;
-
-
-     
- last
-Draw
-n
-Cell
- =
- cell
-;
-
-
-     
- if
- (
-W
-.draw
-)
- W
-.draw
-();
-
-
-   
- }
-
-
- 
- }
- else
- if
- (
-e
-.button
- ===
- 
-2
-)
- {
- //
- Right
- click
- -
- erase
-
-
-   
- is
-Drawing
- =
- true
-;
-
-
-   
- push
-Undo
-State
-();
-
-
-   
- const
- cell
- =
- get
-Grid
-Cell
-(e
-);
-
-
-   
- if
- (
-cell
-)
- {
-
-
-     
- W
-.grid
-[cell
-.row
-][
-cell
-.col
-]
- =
- 
-0
-;
-
-
-     
- last
-Draw
-n
-Cell
- =
- cell
-;
-
-
-     
- if
- (
-W
-.draw
-)
- W
-.draw
-();
-
-
-   
- }
-
-
- 
- }
-
-
-}
-
-
-
-function
- onMouse
-Move
-(e
-)
- {
-
-
- 
- if
- (!
-is
-Drawing
-)
- return
-;
-
-
- 
- const
- cell
- =
- get
-Grid
-Cell
-(e
-);
-
-
- 
- if
- (
-cell
- &&
- (!
-last
-Draw
-n
-Cell
- ||
- cell
-.row
- !==
- last
-Draw
-n
-Cell
-.row
- ||
- cell
-.col
- !==
- last
-Draw
-n
-Cell
-.col
-))
- {
-
-
-   
- const
- tile
-Index
- =
- e
-.buttons
- ===
- 
-2
- ?
- 
-0
- :
- current
-Tile
-Index
-;
-
-
-   
- W
-.grid
-[cell
-.row
-][
-cell
-.col
-]
- =
- tile
-Index
-;
-
-
-   
- last
-Draw
-n
-Cell
- =
-
-</script>
-<script>
-// -- lane 3 · Rendering Engine --
-```
-javascript
-
-
-//
- Lane
- 
-3
-:
- Rendering
- Engine
-
-
-function
- draw
-()
- {
-
-
- 
- const
- {
- canvas
-,
- ctx
-,
- grid
-,
- palette
- }
- =
- window
-;
-
-
- 
- const
- cols
- =
- grid
-[
-0
-].
-length
-;
-
-
- 
- const
- rows
- =
- grid
-.length
-;
-
-
- 
- const
- tileSize
- =
- Math
-.floor
-(Math
-.min
-(canvas
-.width
- /
- cols
-,
- canvas
-.height
- /
- rows
-));
-
-
- 
- const
- offsetX
- =
- Math
-.floor
-((
-canvas
-.width
- -
- cols
- *
- tileSize
-)
- /
- 
-2
-);
-
-
- 
- const
- offsetY
- =
- Math
-.floor
-((
-canvas
-.height
- -
- rows
- *
- tileSize
-)
- /
- 
-2
-);
-
-
-
- 
- //
- Clear
- canvas
-
-
- 
- ctx
-.fillStyle
- =
- '#
-1
-a
-1
-a
-2
-e
-';
-
-
- 
- ctx
-.fillRect
-(
-0
-,
- 
-0
-,
- canvas
-.width
-,
- canvas
-.height
-);
-
-
-
- 
- //
- Draw
- tiles
-
-
- 
- for
- (
-let
- r
- =
- 
-0
-;
- r
- <
- rows
-;
- r
-++)
- {
-
-
-   
- for
- (
-let
- c
- =
- 
-0
-;
- c
- <
- cols
-;
- c
-++)
- {
-
-
-     
- const
- tile
-Id
- =
- grid
-[r
-][
-c
-];
-
-
-     
- const
- x
- =
- offsetX
- +
- c
- *
- tileSize
-;
-
-
-     
- const
- y
- =
- offsetY
- +
- r
- *
- tileSize
-;
-
-
-
-     
- if
- (
-tile
-Id
- !==
- null
- &&
- tile
-Id
- !==
- undefined
- &&
- palette
-[t
-ile
-Id
-])
- {
-
-
-       
- ctx
-.fillStyle
- =
- palette
-[t
-ile
-Id
-].
-color
- ||
- '#
-0
-0
-0
-';
-
-
-       
- ctx
-.fillRect
-(x
-,
- y
-,
- tileSize
-,
- tileSize
-);
-
-
-     
- }
- else
- {
-
-
-       
- //
- Empty
- cell
- background
-
-
-       
- ctx
-.fillStyle
- =
- '#
-1
-6
-2
-1
-3
-e
-';
-
-
-       
- ctx
-.fillRect
-(x
-,
- y
-,
- tileSize
-,
- tileSize
-);
-
-
-     
- }
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- //
- Draw
- grid
- lines
-
-
- 
- ctx
-.strokeStyle
- =
- '
-rgba
-(
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-0
-.
-1
-)
-';
-
-
- 
- ctx
-.lineWidth
- =
- 
-1
-;
-
-
-
- 
- for
- (
-let
- r
- =
- 
-0
-;
- r
- <=
- rows
-;
- r
-++)
- {
-
-
-   
- const
- y
- =
- offsetY
- +
- r
- *
- tileSize
-;
-
-
-   
- ctx
-.beginPath
-();
-
-
-   
- ctx
-.moveTo
-(offset
-X
-,
- y
-);
-
-
-   
- ctx
-.lineTo
-(offset
-X
- +
- cols
- *
- tileSize
-,
- y
-);
-
-
-   
- ctx
-.stroke
-();
-
-
- 
- }
-
-
-
- 
- for
- (
-let
- c
- =
- 
-0
-;
- c
- <=
- cols
-;
- c
-++)
- {
-
-
-   
- const
- x
- =
- offsetX
- +
- c
- *
- tileSize
-;
-
-
-   
- ctx
-.beginPath
-();
-
-
-   
- ctx
-.moveTo
-(x
-,
- offsetY
-);
-
-
-   
- ctx
-.lineTo
-(x
-,
- offsetY
- +
- rows
- *
- tileSize
-);
-
-
-   
- ctx
-.stroke
-();
-
-
- 
- }
-
-
-
- 
- //
- Draw
- border
- around
- grid
-
-
- 
- ctx
-.strokeStyle
- =
- '
-rgba
-(
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-2
-5
-5
-,
- 
-0
-.
-3
-)
-';
-
-
- 
- ctx
-.lineWidth
- =
- 
-2
-;
-
-
- 
- ctx
-.stroke
-Rect
-(offset
-X
-,
- offsetY
-,
- cols
- *
- tileSize
-,
- rows
- *
- tileSize
-);
-
-
-}
-
-
-
-function
- update
-()
- {
-
-
- 
- draw
-();
-
-
- 
- request
-AnimationFrame
-(update
-);
-
-
-}
-
-
-```
-
-</script>
-<script>
-// -- lane 4 · Palette UI --
-```
-javascript
-
-
-//
- Lane
- 
-4
-:
- Palette
- UI
-
-
-(function
- ()
- {
-
-
- 
- var
- palette
-El
- =
- document
-.getElementById
-('
-palette
-');
-
-
- 
- var
- active
-Tile
- =
- 
-0
-;
-
-
-
- 
- function
- build
-Palette
-()
- {
-
-
-   
- if
- (!
-palette
-El
-)
- return
-;
-
-
-   
- palette
-El
-.innerHTML
- =
- '';
-
-
-   
- for
- (
-var
- i
- =
- 
-0
-;
- i
- <
- W
-.palette
-.length
-;
- i
-++)
- {
-
-
-     
- var
- btn
- =
- document
-.createElement
-('
-button
-');
-
-
-     
- btn
-.className
- =
- '
-palette
--btn
-';
-
-
-     
- btn
-.dataset
-.index
- =
- i
-;
-
-
-     
- btn
-.style
-.backgroundColor
- =
- W
-.palette
-[i
-];
-
-
-     
- btn
-.title
- =
- '
-Tile
- '
- +
- i
-;
-
-
-     
- if
- (
-i
- ===
- active
-Tile
-)
- btn
-.classList
-.add
-('
-active
-');
-
-
-     
- btn
-.addEventListener
-('
-click
-',
- function
- ()
- {
-
-
-       
- active
-Tile
- =
- parseInt
-(this
-.dataset
-.index
-,
- 
-1
-0
-);
-
-
-       
- update
-Active
-();
-
-
-     
- });
-
-
-     
- palette
-El
-.appendChild
-(btn
-);
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- function
- update
-Active
-()
- {
-
-
-   
- var
- btn
-s
- =
- palette
-El
- ?
- palette
-El
-.querySelectorAll
-('.
-palette
--btn
-')
- :
- [];
-
-
-   
- for
- (
-var
- i
- =
- 
-0
-;
- i
- <
- btn
-s
-.length
-;
- i
-++)
- {
-
-
-     
- if
- (
-parseInt
-(btn
-s
-[i
-].
-dataset
-.index
-,
- 
-1
-0
-)
- ===
- active
-Tile
-)
- {
-
-
-       
- btn
-s
-[i
-].
-classList
-.add
-('
-active
-');
-
-
-     
- }
- else
- {
-
-
-       
- btn
-s
-[i
-].
-classList
-.remove
-('
-active
-');
-
-
-     
- }
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- function
- get
-Active
-Tile
-()
- {
-
-
-   
- return
- active
-Tile
-;
-
-
- 
- }
-
-
-
- 
- function
- setActive
-Tile
-(idx
-)
- {
-
-
-   
- if
- (
-idx
- >=
- 
-0
- &&
- idx
- <
- W
-.palette
-.length
-)
- {
-
-
-     
- active
-Tile
- =
- idx
-;
-
-
-     
- update
-Active
-();
-
-
-   
- }
-
-
- 
- }
-
-
-
- 
- //
- Ex
-pose
- to
- global
- scope
- for
- other
- lanes
-
-
- 
- window
-.getActive
-Tile
- =
- get
-Active
-Tile
-;
-
-
- 
- window
-.set
-Active
-Tile
- =
- setActive
-Tile
-;
-
-
-
- 
- //
- Initialize
- palette
- when
- DOM
- is
- ready
-
-
- 
- if
- (
-document
-.readyState
- ===
- '
-loading
-')
- {
-
-
-   
- document
-.addEventListener
-('
-DOMContentLoaded
-',
- build
-Palette
-);
-
-
- 
- }
- else
- {
-
-
-   
- build
-Palette
-();
-
-
- 
- }
-
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Art Level Editor</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --panel: #16213e;
+    --panel-light: #0f3460;
+    --accent: #e94560;
+    --accent-hover: #ff6b6b;
+    --text: #eaeaea;
+    --text-dim: #a0a0b0;
+    --border: #2a2a4a;
+    --canvas-bg: #0d0d1a;
+    --success: #4ecca3;
+    --warning: #f9a826;
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    background: var(--panel);
+    padding: 12px 20px;
+    border-bottom: 2px solid var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--accent);
+  }
+
+  header .status {
+    font-size: 0.85rem;
+    color: var(--text-dim);
+  }
+
+  main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* Left Sidebar - Tile Palette */
+  .sidebar-left {
+    width: 220px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .sidebar-left h2 {
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-dim);
+    padding: 12px 16px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .palette-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    padding: 12px;
+  }
+
+  .palette-tile {
+    aspect-ratio: 1;
+    border-radius: 4px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: border-color 0.15s, transform 0.1s;
+    position: relative;
+  }
+
+  .palette-tile:hover {
+    transform: scale(1.08);
+    border-color: var(--text);
+  }
+
+  .palette-tile.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 8px rgba(233, 69, 96, 0.5);
+  }
+
+  .palette-tile::after {
+    content: attr(data-name);
+    position: absolute;
+    bottom: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+  }
+
+  .palette-tile:hover::after {
+    opacity: 1;
+  }
+
+  .palette-section {
+    padding: 8px 12px;
+  }
+
+  .palette-section h3 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+
+  /* Center - Canvas */
+  .canvas-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: var(--canvas-bg);
+    position: relative;
+    overflow: auto;
+  }
+
+  .canvas-wrapper {
+    position: relative;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+    border: 2px solid var(--border);
+    border-radius: 4px;
+    background: #000;
+  }
+
+  #editor-canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: crosshair;
+  }
+
+  .canvas-info {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    background: rgba(22, 33, 62, 0.8);
+    padding: 4px 8px;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  /* Right Sidebar - Tools */
+  .sidebar-right {
+    width: 200px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .sidebar-right h2 {
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-dim);
+    padding: 12px 16px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tool-group {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tool-group h3 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    background: var(--panel-light);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-family: inherit;
+    text-align: left;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .btn:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn.danger {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .btn.danger:hover {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .btn.success {
+    border-color: var(--success);
+    color: var(--success);
+  }
+
+  .btn.success:hover {
+    background: var(--success);
+    color: #fff;
+  }
+
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn:disabled:hover {
+    background: var(--panel-light);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .file-input-wrapper {
+    position: relative;
+    overflow: hidden;
+    display: inline-block;
+    width: 100%;
+  }
+
+  .file-input-wrapper input[type="file"] {
+    position: absolute;
+    left: 0;
+    top: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+  }
+
+  .file-input-wrapper .btn {
+    margin-bottom: 0;
+  }
+
+  .tool-info {
+    padding: 12px 16px;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .tool-info kbd {
+    background: var(--panel-light);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: monospace;
+    font-size: 0.7rem;
+    border: 1px solid var(--border);
+  }
+
+  /* Scrollbar styling */
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--panel-light);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+  }
+
+  /* Responsive adjustments */
+  @media (max-width: 900px) {
+    .sidebar-left { width: 160px; }
+    .sidebar-right { width: 160px; }
+    .palette-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  @media (max-width: 600px) {
+    main { flex-direction: column; }
+    .sidebar-left, .sidebar-right { width: 100%; max-height: 150px; }
+    .sidebar-left { border-right: none; border-bottom: 1px solid var(--border); }
+    .sidebar-right { border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Pixel Art Level Editor</h1>
+    <span class="status" id="status-text">Ready</span>
+  </header>
+  <main>
+    <aside class="sidebar-left">
+      <h2>Tile Palette</h2>
+      <div class="palette-section">
+        <h3>Selected Tile</h3>
+        <div id="selected-tile-preview" style="width:48px;height:48px;border-radius:4px;border:2px solid var(--accent);margin-bottom:8px;"></div>
+        <div id="selected-tile-name" style="font-size:0.8rem;color:var(--text);">Empty</div>
+      </div>
+      <div class="palette-section">
+        <h3>Palette</h3>
+        <div class="palette-grid" id="palette-grid"></div>
+      </div>
+    </aside>
+    <section class="canvas-container">
+      <div class="canvas-wrapper">
+        <canvas id="editor-canvas" width="640" height="480"></canvas>
+        <div class="canvas-info" id="canvas-info">0, 0</div>
+      </div>
+    </section>
+    <aside class="sidebar-right">
+      <h2>Tools</h2>
+      <div class="tool-group">
+        <h3>Actions</h3>
+        <button class="btn" id="btn-undo" disabled>↩ Undo</button>
+        <button class="btn" id="btn-redo" disabled>↪ Redo</button>
+        <button class="btn success" id="btn-save">💾 Save JSON</button>
+        <div class="file-input-wrapper">
+          <button class="btn">📂 Load JSON</button>
+          <input type="file" id="file-load" accept=".json,application/json">
+        </div>
+        <button class="btn danger" id="btn-clear">🗑 Clear Canvas</button>
+      </div>
+      <div class="tool-group">
+        <h3>Grid</h3>
+        <button class="btn" id="btn-toggle-grid">Toggle Grid</button>
+        <button class="btn" id="btn-zoom-in">Zoom In</button>
+        <button class="btn" id="btn-zoom-out">Zoom Out</button>
+      </div>
+      <div class="tool-info">
+        <p><kbd>Ctrl+Z</kbd> Undo</p>
+        <p><kbd>Ctrl+Y</kbd> Redo</p>
+        <p><kbd>Ctrl+S</kbd> Save</p>
+        <p><kbd>Ctrl+O</kbd> Load</p>
+        <p><kbd>G</kbd> Toggle Grid</p>
+        <p>Click to paint, right-click to erase</p>
+      </div>
+    </aside>
+  </main>
+  <script>
+// -- lane 2 · Core Engine Setup --
+(function () {
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d');
+
+  var GRID_W = 32;
+  var GRID_H = 32;
+  var TILE = 16;
+
+  var palette = [
+    '#000000', '#1a1a2e', '#16213e', '#0f3460', '#533483',
+    '#e94560', '#f77f00', '#fcbf49', '#eae2b7', '#f8f9fa',
+    '#2d6a4f', '#40916c', '#52b788', '#95d5b2', '#d8f3dc',
+    '#7f5539', '#936639', '#a68a64', '#b6ad90', '#6b705c',
+    '#3f37c9', '#4361ee', '#4895ef', '#4cc9f0', '#f72585',
+    '#b5179e', '#7209b7', '#560bad', '#480ca8', '#3a0ca3',
+    '#320677', '#ffffff'
+  ];
+
+  var grid = [];
+  for (var y = 0; y < GRID_H; y++) {
+    grid[y] = [];
+    for (var x = 0; x < GRID_W; x++) {
+      grid[y][x] = null;
+    }
+  }
+
+  var state = {
+    grid: grid,
+    selectedTile: palette[0],
+    history: [],
+    future: [],
+    tool: 'paint',
+    hoverX: -1,
+    hoverY: -1,
+    drawing: false,
+    lastX: -1,
+    lastY: -1
+  };
+
+  var tools = {
+    paint: true,
+    erase: false,
+    fill: false,
+    eyedropper: false
+  };
+
+  var ui = {
+    paletteEl: null,
+    statusEl: null,
+    toolBtns: {},
+    undoBtn: null,
+    redoBtn: null,
+    saveBtn: null,
+    loadBtn: null,
+    clearBtn: null
+  };
+
+  var hooks = {
+    onFrame: [],
+    onInput: [],
+    onRender: [],
+    onSave: [],
+    onLoad: []
+  };
+
+  function clearCanvas() {
+    ctx.fillStyle = '#111118';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawGrid() {
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    for (var x = 0; x <= GRID_W; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * TILE + 0.5, 0);
+      ctx.lineTo(x * TILE + 0.5, GRID_H * TILE);
+      ctx.stroke();
+    }
+    for (var y = 0; y <= GRID_H; y++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y * TILE + 0.5);
+      ctx.lineTo(GRID_W * TILE, y * TILE + 0.5);
+      ctx.stroke();
+    }
+  }
+
+  function drawTile(x, y, color) {
+    if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) return;
+    if (color === null || color === undefined) {
+      ctx.fillStyle = '#111118';
+    } else {
+      ctx.fillStyle = color;
+    }
+    ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+  }
+
+  function updateUI() {
+    if (ui.statusEl) {
+      ui.statusEl.textContent =
+        'Tool: ' + state.tool +
+        ' | Tile: ' + state.selectedTile +
+        ' | History: ' + state.history.length +
+        ' | Future: ' + state.future.length;
+    }
+    if (ui.undoBtn) {
+      ui.undoBtn.disabled = state.history.length === 0;
+    }
+    if (ui.redoBtn) {
+      ui.redoBtn.disabled = state.future.length === 0;
+    }
+  }
+
+  function saveJSON() {
+    var data = {
+      grid: state.grid,
+      gridW: GRID_W,
+      gridH: GRID_H,
+      tileSize: TILE,
+      palette: palette
+    };
+    for (var i = 0; i < hooks.onSave.length; i++) {
+      hooks.onSave[i](data);
+    }
+    return JSON.stringify(data);
+  }
+
+  function loadJSON(json) {
+    var data = typeof json === 'string' ? JSON.parse(json) : json;
+    if (data.grid) {
+      for (var y = 0; y < GRID_H; y++) {
+        for (var x = 0; x < GRID_W; x++) {
+          if (data.grid[y] && data.grid[y][x] !== undefined) {
+            state.grid[y][x] = data.grid[y][x];
+          } else {
+            state.grid[y][x] = null;
+          }
+        }
+      }
+    }
+    for (var i = 0; i < hooks.onLoad.length; i++) {
+      hooks.onLoad[i](data);
+    }
+  }
+
+  function undo() {
+    if (state.history.length === 0) return;
+    var snapshot = state.history.pop();
+    state.future.push(snapshot);
+    for (var y = 0; y < GRID_H; y++) {
+      for (var x = 0; x < GRID_W; x++) {
+        state.grid[y][x] = snapshot[y][x];
+      }
+    }
+    updateUI();
+  }
+
+  function redo() {
+    if (state.future.length === 0) return;
+    var snapshot = state.future.pop();
+    state.history.push(snapshot);
+    for (var y = 0; y < GRID_H; y++) {
+      for (var x = 0; x < GRID_W; x++) {
+        state.grid[y][x] = snapshot[y][x];
+      }
+    }
+    updateUI();
+  }
+
+  var W = {
+    canvas: canvas,
+    ctx: ctx,
+    grid: grid,
+    palette: palette,
+    history: state.history,
+    state: state,
+    tools: tools,
+    ui: ui,
+    hooks: hooks,
+    utils: {
+      drawTile: drawTile,
+      clearCanvas: clearCanvas,
+      updateUI: updateUI,
+      saveJSON: saveJSON,
+      loadJSON: loadJSON,
+      undo: undo,
+      redo: redo
+    },
+    GRID_W: GRID_W,
+    GRID_H: GRID_H,
+    TILE: TILE
+  };
+
+  window.W = W;
 })();
-
-
-```
-
 </script>
 <script>
-// -- lane 5 · Undo/Redo System --
-```
-javascript
-
-
-//
- Lane
- 
-5
-:
- Undo
-/
-Red
-o
- System
-
-
-(function
-(){
-
-
- 
- const
- MAX
-_STACK
- =
- 
-1
-0
-0
-;
-
-
-
- 
- function
- clone
-Grid
-(g
-){
-
-
-   
- return
- g
-.map
-(row
- =>
- row
-.slice
-());
-
-
- 
- }
-
-
-
- 
- function
- push
-State
-(){
-
-
-   
- undo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- if
-(
-undo
-Stack
-.length
- >
- MAX
-_STACK
-)
- undo
-Stack
-.shift
-();
-
-
-   
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
- 
- }
-
-
-
- 
- function
- undo
-(){
-
-
-   
- if
-(
-undo
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
-   
- redo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- grid
- =
- undo
-Stack
-.pop
-();
-
-
-   
- draw
-();
-
-
- 
- }
-
-
-
- 
- function
- redo
-(){
-
-
-   
- if
-(red
-o
-Stack
-.length
- ===
- 
-0
-)
- return
-;
-
-
-   
- undo
-Stack
-.push
-(clone
-Grid
-(grid
-));
-
-
-   
- grid
- =
- redo
-Stack
-.pop
-();
-
-
-   
- draw
-();
-
-
- 
- }
-
-
-
- 
- document
-.addEventListener
-('
-keydown
-',
- function
-(e
-){
-
-
-   
- if
-((
-e
-.ctrl
-Key
- ||
- e
-.meta
-Key
-)
- &&
- e
-.key
- ===
- '
-z
-'
- &&
- !
-e
-.shift
-Key
-){
-
-
-     
- e
-.preventDefault
-();
-
-
-     
- undo
-();
-
-
-   
- }
-
-
-   
- if
-((
-e
-.ctrl
-Key
- ||
- e
-.meta
-Key
-)
- &&
- (
-e
-.key
- ===
- '
-y
-'
- ||
- (
-e
-.key
- ===
- '
-z
-'
- &&
- e
-.shift
-Key
-))
-){
-
-
-     
- e
-.preventDefault
-();
-
-
-     
- redo
-();
-
-
-   
- }
-
-
- 
- });
-
-
-
- 
- window
-.undo
-Stack
- =
- undo
-Stack
-;
-
-
- 
- window
-.red
-o
-Stack
- =
- redo
-Stack
-;
-
-
- 
- window
-.push
-State
- =
- push
-State
-;
-
-
- 
- window
-.undo
- =
- undo
-;
-
-
- 
- window
-.red
-o
- =
- redo
-;
-
-
+// -- lane 3 · Palette & Selection --
+// Lane 3: Palette & Selection
+(function () {
+  const W = window.W;
+
+  function buildPalette() {
+    const container = W.ui.paletteContainer;
+    if (!container) return;
+    container.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.className = 'palette-title';
+    title.textContent = 'Palette';
+    container.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'palette-grid';
+    container.appendChild(grid);
+
+    W.palette.forEach((tile, index) => {
+      const btn = document.createElement('button');
+      btn.className = 'palette-btn';
+      btn.dataset.index = index;
+      btn.title = tile.name || `Tile ${index}`;
+
+      const swatch = document.createElement('span');
+      swatch.className = 'palette-swatch';
+      swatch.style.backgroundColor = tile.color || '#000';
+      if (tile.pattern) {
+        swatch.style.backgroundImage = tile.pattern;
+      }
+      btn.appendChild(swatch);
+
+      const label = document.createElement('span');
+      label.className = 'palette-label';
+      label.textContent = tile.name || `#${index}`;
+      btn.appendChild(label);
+
+      btn.addEventListener('click', () => {
+        W.state.selectedTile = index;
+        W.utils.updateUI();
+      });
+
+      grid.appendChild(btn);
+    });
+  }
+
+  function highlightActive() {
+    const container = W.ui.paletteContainer;
+    if (!container) return;
+    const buttons = container.querySelectorAll('.palette-btn');
+    buttons.forEach((btn) => {
+      const idx = parseInt(btn.dataset.index, 10);
+      if (idx === W.state.selectedTile) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
+  }
+
+  // Register hooks
+  W.hooks.onRender = W.hooks.onRender || [];
+  W.hooks.onRender.push(() => {
+    highlightActive();
+  });
+
+  W.hooks.onInput = W.hooks.onInput || [];
+  W.hooks.onInput.push(() => {
+    // Palette clicks are handled via DOM listeners; nothing extra needed here.
+  });
+
+  // Initialize palette once DOM is ready
+  function init() {
+    buildPalette();
+    highlightActive();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
-
-
-```
-
 </script>
 <script>
-// -- lane 6 · Save/Load JSON --
-```
-javascript
-
-
-//
- Lane
- 
-6
-:
- Save
-/
-Load
- JSON
-
-
-W
-.save
- =
- function
-()
- {
-
-
- 
- const
- data
- =
- {
-
-
-   
- grid
-:
- W
-.grid
-,
-
-
-   
- palette
-:
- W
-.palette
-,
-
-
-   
- version
-:
- 
-1
-,
-
-
-   
- timestamp
-:
- Date
-.now
-()
-
-
- 
- };
-
-
- 
- const
- json
- =
- JSON
-.stringify
-(data
-,
- null
-,
- 
-2
-);
-
-
- 
- const
- blob
- =
- new
- Blob
-([
-json
-],
- {
- type
-:
- '
-application
-/json
-'
- });
-
-
- 
- const
- url
- =
- URL
-.createObject
-URL
-(blob
-);
-
-
- 
- const
- a
- =
- document
-.createElement
-('
-a
-');
-
-
- 
- a
-.href
- =
- url
-;
-
-
- 
- a
-.download
- =
- '
-pixel
--level
--'
- +
- Date
-.now
-()
- +
- '.
-json
-';
-
-
- 
- document
-.body
-.appendChild
-(a
-);
-
-
- 
- a
-.click
-();
-
-
- 
- document
-.body
-.removeChild
-(a
-);
-
-
- 
- URL
-.re
-voke
-Object
-URL
-(url
-);
-
-
-};
-
-
-
-W
-.load
- =
- function
-()
- {
-
-
- 
- const
- input
- =
- document
-.createElement
-('
-input
-');
-
-
- 
- input
-.type
- =
- '
-file
-';
-
-
- 
- input
-.accept
- =
- '.
-json
-,application
-/json
-';
-
-
- 
- input
-.on
-change
- =
- function
-(e
-)
- {
-
-
-   
- const
- file
- =
- e
-.target
-.files
-[
-0
-];
-
-
-   
- if
- (!
-file
-)
- return
-;
-
-
-   
- const
- reader
- =
- new
- FileReader
-();
-
-
-   
- reader
-.onload
- =
- function
-(ev
-)
- {
-
-
-     
- try
- {
-
-
-       
- const
- data
- =
- JSON
-.parse
-(ev
-.target
-.result
-);
-
-
-       
- if
- (
-data
-.grid
-)
- {
-
-
-         
- W
-.grid
- =
- data
-.grid
-;
-
-
-       
- }
-
-
-       
- if
- (
-data
-.palette
-)
- {
-
-
-         
- W
-.palette
- =
- data
-.palette
-;
-
-
-       
- }
-
-
-       
- W
-.undo
-Stack
- =
- [];
-
-
-       
- W
-.red
-o
-Stack
- =
- [];
-
-
-       
- W
-.draw
-();
-
-
-     
- }
- catch
- (
-err
-)
- {
-
-
-       
- console
-.error
-('
-Failed
- to
- load
- JSON
-:',
- err
-);
-
-
-     
- }
-
-
-   
- };
-
-
-   
- reader
-.readAs
-Text
-(file
-);
-
-
- 
- };
-
-
- 
- input
-.click
-();
-
-
-};
-
-
-```
-
-</script>
-<script>
-// -- lane 7 · Mouse Interaction --
-```
-javascript
-
-
-//
- Lane
- 
-7
-:
- Mouse
- Interaction
-
-
-(function
-(){
-
-
- 
- let
- is
-Paint
-ing
- =
- false
-;
-
-
- 
- let
- is
-Er
-asing
- =
- false
-;
-
-
- 
- let
- last
-Paint
-ed
-Cell
- =
- null
-;
-
-
- 
- let
- hover
-Cell
- =
- null
-;
-
-
-
- 
- function
- get
-Grid
-Coords
-(e
-)
- {
-
-
-   
- const
- rect
- =
- canvas
-.getBoundingClientRect
-();
-
-
-   
- const
- scaleX
- =
- canvas
-.width
- /
- rect
-.width
-;
-
-
-   
- const
- scaleY
- =
- canvas
-.height
- /
- rect
-.height
-;
-
-
-   
- const
- x
- =
- (
-e
-.clientX
- -
- rect
-.left
-)
- *
- scaleX
-;
-
-
-   
- const
- y
- =
- (
-e
-.clientY
- -
- rect
-.top
-)
- *
- scaleY
-;
-
-
-   
- const
- col
- =
- Math
-.floor
-(x
- /
- grid
-.cell
-Size
-);
-
-
-   
- const
- row
- =
- Math
-.floor
-(y
- /
- grid
-.cell
-Size
-);
-
-
-   
- if
- (
-col
- >=
- 
-0
- &&
- col
- <
- grid
-.cols
- &&
- row
- >=
- 
-0
- &&
- row
- <
- grid
-.rows
-)
- {
-
-
-     
- return
- {
- col
-,
- row
- };
-
-
-   
- }
-
-
-   
- return
- null
-;
-
-
- 
- }
-
-
-
- 
- function
- paint
-Cell
-(col
-,
- row
-,
- tile
-Id
-)
- {
-
-
-   
- if
- (
-col
- <
- 
-0
- ||
- col
- >=
- grid
-.cols
- ||
- row
- <
- 
-0
- ||
- row
- >=
- grid
-.rows
-)
- return
-;
-
-
-   
- if
- (
-grid
-.data
-[row
-][
-col
-]
- ===
- tile
-Id
-)
- return
-;
-
-
-   
- grid
-.data
-[row
-][
-col
-]
- =
- tile
-Id
-;
-
-
-   
- last
-Paint
-ed
-Cell
- =
- {
- col
-,
- row
- };
-
-
- 
- }
-
-
-
- 
- function
- erase
-Cell
-(col
-,
- row
-)
- {
-
-
-   
- if
- (
-col
- <
- 
-0
- ||
- col
- >=
- grid
-.cols
- ||
- row
- <
- 
-0
- ||
- row
- >=
- grid
-.rows
-)
- return
-;
-
-
-   
- if
- (
-grid
-.data
-[row
-][
-col
-]
- ===
- 
-0
-)
- return
-;
-
-
-   
- grid
-.data
-[row
-][
-col
-]
- =
- 
-0
-;
-
-
-   
- last
-Paint
-ed
-Cell
- =
- {
- col
-,
- row
- };
-
-
- 
- }
-
-
-
- 
- function
- push
-Undo
-()
- {
-
-
-   
- const
- snapshot
- =
- grid
-.data
-.map
-(row
- =>
- [...
-row
-]);
-
-
-   
- undo
-Stack
-.push
-(snapshot
-);
-
-
-   
- if
- (
-undo
-Stack
-.length
- >
- 
-5
-0
-)
- undo
-Stack
-.shift
-();
-
-
-   
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
- 
- }
-
-
-
- 
- canvas
-.addEventListener
-('
-mousedown
-',
- function
-(e
-)
- {
-
-
-   
- e
-.preventDefault
-();
-
-
-   
- const
- coords
- =
- get
-Grid
-Coords
-(e
-);
-
-
-   
- if
- (!
-coords
-)
- return
-;
-
-
-
-   
- push
-Undo
-();
-
-
-
-   
- if
- (
-e
-.button
- ===
- 
-0
-)
- {
-
-
-     
- is
-Paint
-ing
- =
- true
-;
-
-
-     
- is
-Er
-asing
- =
- false
-;
-
-
-     
- paint
-Cell
-(coords
-.col
-,
- coords
-.row
-,
- palette
-.selected
-Tile
-);
-
-
-   
- }
- else
- if
- (
-e
-.button
- ===
- 
-2
-)
- {
-
-
-     
- is
-Er
-asing
- =
- true
-;
-
-
-     
- is
-Paint
-ing
- =
- false
-;
-
-
-     
- erase
-Cell
-(coords
-.col
-,
- coords
-.row
-);
-
-
-   
- }
-
-
-   
- last
-Paint
-ed
-Cell
- =
- coords
-;
-
-
- 
- });
-
-
-
- 
- canvas
-.addEventListener
-('
-mousemove
-',
- function
-(e
-)
- {
-
-
-   
- const
- coords
- =
- get
-Grid
-Coords
-(e
-);
-
-
-   
- hover
-Cell
- =
- coords
-;
-
-
-
-   
- if
- (
-is
-Paint
-ing
- &&
- coords
-)
- {
-
-
-     
- paint
-Cell
-(coords
-.col
-,
- coords
-.row
-,
- palette
-.selected
-Tile
-);
-
-
-   
- }
- else
- if
- (
-is
-Er
-asing
- &&
- coords
-)
- {
-
-
-     
- erase
-Cell
-(coords
-.col
-,
- coords
-.row
-);
-
-
-   
- }
-
-
- 
- });
-
-
-
- 
- canvas
-.addEventListener
-('
-mouseup
-',
- function
-(e
-)
- {
-
-
-   
- is
-Paint
-ing
- =
- false
-;
-
-
-   
- is
-Er
-asing
- =
- false
-;
-
-
-   
- last
-Paint
-ed
-Cell
- =
- null
-;
-
-
- 
- });
-
-
-
- 
- canvas
-.addEventListener
-('
-mouseleave
-',
- function
-(e
-)
- {
-
-
-   
- is
-Paint
-ing
- =
- false
-;
-
-
-   
- is
-Er
-asing
- =
- false
-;
-
-
-   
- hover
-Cell
- =
- null
-;
-
-
-   
- last
-Paint
-ed
-Cell
- =
- null
-;
-
-
- 
- });
-
-
-
- 
- canvas
-.addEventListener
-('
-context
-menu
-',
- function
-(e
-)
- {
-
-
-   
- e
-.preventDefault
-();
-
-
- 
- });
-
-
-
- 
- //
- Ex
-pose
- hover
-Cell
- for
- draw
- lane
- to
- use
-
-
- 
- window
-._
-hover
-Cell
- =
- function
-()
- {
-
-
-   
- return
- hover
-Cell
-;
-
-
- 
- };
-
-
-
- 
- window
-._
-is
-Paint
-ing
- =
- function
-()
- {
-
-
-   
- return
- is
-Paint
-ing
-;
-
-
- 
- };
-
-
-
- 
- window
-._
-is
-Er
-asing
- =
- function
-()
- {
-
-
-   
- return
- is
-Er
-asing
-;
-
-
- 
- };
-
-
+// -- lane 4 · Canvas Input & Drawing --
+// Lane 4: Canvas Input & Drawing
+(function () {
+  var canvas = W.canvas;
+  var state = W.state;
+  var utils = W.utils;
+
+  var isDrawing = false;
+  var lastGridX = -1;
+  var lastGridY = -1;
+
+  function getGridCoords(e) {
+    var rect = canvas.getBoundingClientRect();
+    var scaleX = canvas.width / rect.width;
+    var scaleY = canvas.height / rect.height;
+    var x = (e.clientX - rect.left) * scaleX;
+    var y = (e.clientY - rect.top) * scaleY;
+    var tileW = state.tileSize || 16;
+    var tileH = state.tileSize || 16;
+    var gx = Math.floor(x / tileW);
+    var gy = Math.floor(y / tileH);
+    return { gx: gx, gy: gy };
+  }
+
+  function isValidGrid(gx, gy) {
+    var cols = state.gridCols || 0;
+    var rows = state.gridRows || 0;
+    return gx >= 0 && gx < cols && gy >= 0 && gy < rows;
+  }
+
+  function pushHistory() {
+    var snapshot = JSON.parse(JSON.stringify(W.grid));
+    state.history.push(snapshot);
+    state.future = [];
+  }
+
+  function applyDraw(gx, gy) {
+    if (!isValidGrid(gx, gy)) return;
+    var tile = state.selectedTile;
+    if (W.grid[gy] && W.grid[gy][gx] !== tile) {
+      W.grid[gy][gx] = tile;
+      utils.drawTile(W.ctx, gx, gy, tile, state.tileSize || 16);
+    }
+  }
+
+  function onMouseDown(e) {
+    e.preventDefault();
+    var coords = getGridCoords(e);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    pushHistory();
+    isDrawing = true;
+    lastGridX = coords.gx;
+    lastGridY = coords.gy;
+    applyDraw(coords.gx, coords.gy);
+    utils.updateUI();
+  }
+
+  function onMouseMove(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    var coords = getGridCoords(e);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    if (coords.gx !== lastGridX || coords.gy !== lastGridY) {
+      applyDraw(coords.gx, coords.gy);
+      lastGridX = coords.gx;
+      lastGridY = coords.gy;
+    }
+  }
+
+  function onMouseUp(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    isDrawing = false;
+    lastGridX = -1;
+    lastGridY = -1;
+    utils.updateUI();
+  }
+
+  function onMouseLeave(e) {
+    if (isDrawing) {
+      isDrawing = false;
+      lastGridX = -1;
+      lastGridY = -1;
+    }
+  }
+
+  canvas.addEventListener('mousedown', onMouseDown);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('mouseup', onMouseUp);
+  canvas.addEventListener('mouseleave', onMouseLeave);
+
+  // Touch support
+  function onTouchStart(e) {
+    e.preventDefault();
+    var touch = e.touches[0];
+    var coords = getGridCoords(touch);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    pushHistory();
+    isDrawing = true;
+    lastGridX = coords.gx;
+    lastGridY = coords.gy;
+    applyDraw(coords.gx, coords.gy);
+    utils.updateUI();
+  }
+
+  function onTouchMove(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    var touch = e.touches[0];
+    var coords = getGridCoords(touch);
+    if (!isValidGrid(coords.gx, coords.gy)) return;
+
+    if (coords.gx !== lastGridX || coords.gy !== lastGridY) {
+      applyDraw(coords.gx, coords.gy);
+      lastGridX = coords.gx;
+      lastGridY = coords.gy;
+    }
+  }
+
+  function onTouchEnd(e) {
+    if (!isDrawing) return;
+    e.preventDefault();
+    isDrawing = false;
+    lastGridX = -1;
+    lastGridY = -1;
+    utils.updateUI();
+  }
+
+  canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+
+  // Register onInput hook
+  if (W.hooks && W.hooks.onInput) {
+    W.hooks.onInput.push(function (e) {
+      // Allow other lanes to react to input events
+    });
+  }
 })();
-
-
-```
-
 </script>
 <script>
-// -- lane 8 · Toolbar & Controls --
-```
-javascript
-
-
-//
- Lane
- 
-8
-:
- Toolbar
- &
- Controls
-
-
-(function
- ()
- {
-
-
- 
- const
- toolbar
- =
- document
-.createElement
-('
-div
-');
-
-
- 
- toolbar
-.id
- =
- '
-toolbar
-';
-
-
- 
- toolbar
-.style
-.css
-Text
- =
- '
-display
-:flex
-;
-align
--items
-:center
-;
-gap
-:
-8
-px
-;padding
-:
-8
-px
- 
-1
-2
-px
-;background
-:#
-2
-a
-2
-a
-2
-a
-;border
--bottom
-:
-1
-px
- solid
- #
-4
-4
-4
-;
-flex
--wrap
-:
-wrap
-;
-';
-
-
-
- 
- const
- clear
-Btn
- =
- document
-.createElement
-('
-button
-');
-
-
- 
- clear
-Btn
-.textContent
- =
- '
-Clear
-';
-
-
- 
- clear
-Btn
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-4
-px
-;background
-:#
-c
-0
-3
-9
-2
-b
-;color
-:#
-fff
-;border
-:none
-;border
--radius
-:
-4
-px
-;
-cursor
-:pointer
-;font
--size
-:
-1
-3
-px
-;
-';
-
-
- 
- clear
-Btn
-.addEventListener
-('
-click
-',
- ()
- =>
- {
-
-
-   
- if
- (
-typeof
- undo
-Stack
- !==
- '
-undefined
-'
- &&
- undo
-Stack
-)
- {
-
-
-     
- undo
-Stack
-.push
-(JSON
-.parse
-(JSON
-.stringify
-(grid
-)));
-
-
-     
- if
- (
-undo
-Stack
-.length
- >
- 
-5
-0
-)
- undo
-Stack
-.shift
-();
-
-
-   
- }
-
-
-   
- if
- (
-typeof
- redo
-Stack
- !==
- '
-undefined
-'
- &&
- redo
-Stack
-)
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
-   
- for
- (
-let
- y
- =
- 
-0
-;
- y
- <
- grid
-.length
-;
- y
-++)
- {
-
-
-     
- for
- (
-let
- x
- =
- 
-0
-;
- x
- <
- grid
-[y
-].
-length
-;
- x
-++)
- {
-
-
-       
- grid
-[y
-][
-x
-]
- =
- 
-0
-;
-
-
-     
- }
-
-
-   
- }
-
-
-   
- if
- (
-typeof
- draw
- ===
- '
-function
-')
- draw
-();
-
-
-   
- update
-Status
-('
-Grid
- cleared
-');
-
-
- 
- });
-
-
-
- 
- const
- undo
-Btn
- =
- document
-.createElement
-('
-button
-');
-
-
- 
- undo
-Btn
-.textContent
- =
- '
-Undo
-';
-
-
- 
- undo
-Btn
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-4
-px
-;background
-:#
-2
-9
-8
-0
-b
-9
-;color
-:#
-fff
-;border
-:none
-;border
--radius
-:
-4
-px
-;
-cursor
-:pointer
-;font
--size
-:
-1
-3
-px
-;
-';
-
-
- 
- undo
-Btn
-.addEventListener
-('
-click
-',
- ()
- =>
- {
-
-
-   
- if
- (
-typeof
- undo
- ===
- '
-function
-')
- undo
-();
-
-
-   
- update
-Status
-('
-Undo
-');
-
-
- 
- });
-
-
-
- 
- const
- redo
-Btn
- =
- document
-.createElement
-('
-button
-');
-
-
- 
- redo
-Btn
-.textContent
- =
- '
-Red
-o
-';
-
-
- 
- redo
-Btn
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-4
-px
-;background
-:#
-2
-9
-8
-0
-b
-9
-;color
-:#
-fff
-;border
-:none
-;border
--radius
-:
-4
-px
-;
-cursor
-:pointer
-;font
--size
-:
-1
-3
-px
-;
-';
-
-
- 
- redo
-Btn
-.addEventListener
-('
-click
-',
- ()
- =>
- {
-
-
-   
- if
- (
-typeof
- redo
- ===
- '
-function
-')
- redo
-();
-
-
-   
- update
-Status
-('
-Red
-o
-');
-
-
- 
- });
-
-
-
- 
- const
- grid
-Select
- =
- document
-.createElement
-('
-select
-');
-
-
- 
- grid
-Select
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-0
-px
-;background
-:#
-3
-3
-3
-;color
-:#
-eee
-;border
-:
-1
-px
- solid
- #
-5
-5
-5
-;border
--radius
-:
-4
-px
-;font
--size
-:
-1
-3
-px
-;
-cursor
-:pointer
-;
-';
-
-
- 
- const
- sizes
- =
- [
-8
-,
- 
-1
-6
-,
- 
-2
-4
-,
- 
-3
-2
-,
- 
-4
-8
-,
- 
-6
-4
-];
-
-
- 
- sizes
-.forEach
-(s
- =>
- {
-
-
-   
- const
- opt
- =
- document
-.createElement
-('
-option
-');
-
-
-   
- opt
-.value
- =
- s
-;
-
-
-   
- opt
-.textContent
- =
- `${
-s
-}
-x
-${
-s
-}`
-;
-
-
-   
- grid
-Select
-.appendChild
-(opt
-);
-
-
- 
- });
-
-
- 
- grid
-Select
-.value
- =
- grid
-.length
-;
-
-
- 
- grid
-Select
-.addEventListener
-('
-change
-',
- ()
- =>
- {
-
-
-   
- const
- newSize
- =
- parseInt
-(grid
-Select
-.value
-,
- 
-1
-0
-);
-
-
-   
- if
- (
-typeof
- undo
-Stack
- !==
- '
-undefined
-'
- &&
- undo
-Stack
-)
- {
-
-
-     
- undo
-Stack
-.push
-(JSON
-.parse
-(JSON
-.stringify
-(grid
-)));
-
-
-     
- if
- (
-undo
-Stack
-.length
- >
- 
-5
-0
-)
- undo
-Stack
-.shift
-();
-
-
-   
- }
-
-
-   
- if
- (
-typeof
- redo
-Stack
- !==
- '
-undefined
-'
- &&
- redo
-Stack
-)
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
-   
- const
- new
-Grid
- =
- [];
-
-
-   
- for
- (
-let
- y
- =
- 
-0
-;
- y
- <
- newSize
-;
- y
-++)
- {
-
-
-     
- new
-Grid
-[y
-]
- =
- [];
-
-
-     
- for
- (
-let
- x
- =
- 
-0
-;
- x
- <
- newSize
-;
- x
-++)
- {
-
-
-       
- if
- (
-y
- <
- grid
-.length
- &&
- x
- <
- grid
-[y
-].
-length
-)
- {
-
-
-         
- new
-Grid
-[y
-][
-x
-]
- =
- grid
-[y
-][
-x
-];
-
-
-       
- }
- else
- {
-
-
-         
- new
-Grid
-[y
-][
-x
-]
- =
- 
-0
-;
-
-
-       
- }
-
-
-     
- }
-
-
-   
- }
-
-
-   
- grid
-.length
- =
- 
-0
-;
-
-
-   
- for
- (
-let
- y
- =
- 
-0
-;
- y
- <
- newSize
-;
- y
-++)
- {
-
-
-     
- grid
-.push
-(new
-Grid
-[y
-]);
-
-
-   
- }
-
-
-   
- if
- (
-typeof
- draw
- ===
- '
-function
-')
- draw
-();
-
-
-   
- update
-Status
-(`
-Grid
- resized
- to
- ${
-new
-Size
-}
-x
-${
-new
-Size
-}`
-);
-
-
- 
- });
-
-
-
- 
- const
- export
-Btn
- =
- document
-.createElement
-('
-button
-');
-
-
- 
- export
-Btn
-.textContent
- =
- '
-Export
- JSON
-';
-
-
- 
- export
-Btn
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-4
-px
-;background
-:#
-2
-7
-ae
-6
-0
-;color
-:#
-fff
-;border
-:none
-;border
--radius
-:
-4
-px
-;
-cursor
-:pointer
-;font
--size
-:
-1
-3
-px
-;
-';
-
-
- 
- export
-Btn
-.addEventListener
-('
-click
-',
- ()
- =>
- {
-
-
-   
- try
- {
-
-
-     
- const
- data
- =
- JSON
-.stringify
-({
- grid
-,
- palette
-:
- typeof
- palette
- !==
- '
-undefined
-'
- ?
- palette
- :
- []
- },
- null
-,
- 
-2
-);
-
-
-     
- const
- blob
- =
- new
- Blob
-([
-data
-],
- {
- type
-:
- '
-application
-/json
-'
- });
-
-
-     
- const
- url
- =
- URL
-.createObject
-URL
-(blob
-);
-
-
-     
- const
- a
- =
- document
-.createElement
-('
-a
-');
-
-
-     
- a
-.href
- =
- url
-;
-
-
-     
- a
-.download
- =
- '
-level
-.json
-';
-
-
-     
- document
-.body
-.appendChild
-(a
-);
-
-
-     
- a
-.click
-();
-
-
-     
- document
-.body
-.removeChild
-(a
-);
-
-
-     
- URL
-.re
-voke
-Object
-URL
-(url
-);
-
-
-     
- update
-Status
-('
-Export
-ed
- level
-.json
-');
-
-
-   
- }
- catch
- (
-e
-)
- {
-
-
-     
- update
-Status
-('
-Export
- failed
-:
- '
- +
- e
-.message
-,
- true
-);
-
-
-   
- }
-
-
- 
- });
-
-
-
- 
- const
- import
-Btn
- =
- document
-.createElement
-('
-button
-');
-
-
- 
- import
-Btn
-.textContent
- =
- '
-Import
- JSON
-';
-
-
- 
- import
-Btn
-.style
-.css
-Text
- =
- '
-padding
-:
-6
-px
- 
-1
-4
-px
-;background
-:#
-8
-e
-4
-4
-ad
-;color
-:#
-fff
-;border
-:none
-;border
--radius
-:
-4
-px
-;
-cursor
-:pointer
-;font
--size
-:
-1
-3
-px
-;
-';
-
-
- 
- const
- file
-Input
- =
- document
-.createElement
-('
-input
-');
-
-
- 
- file
-Input
-.type
- =
- '
-file
-';
-
-
- 
- file
-Input
-.accept
- =
- '.
-json
-,application
-/json
-';
-
-
- 
- file
-Input
-.style
-.display
- =
- '
-none
-';
-
-
- 
- import
-Btn
-.addEventListener
-('
-click
-',
- ()
- =>
- file
-Input
-.click
-());
-
-
- 
- file
-Input
-.addEventListener
-('
-change
-',
- (
-e
-)
- =>
- {
-
-
-   
- const
- file
- =
- e
-.target
-.files
-[
-0
-];
-
-
-   
- if
- (!
-file
-)
- return
-;
-
-
-   
- const
- reader
- =
- new
- FileReader
-();
-
-
-   
- reader
-.onload
- =
- (
-ev
-)
- =>
- {
-
-
-     
- try
- {
-
-
-       
- const
- data
- =
- JSON
-.parse
-(ev
-.target
-.result
-);
-
-
-       
- if
- (!
-data
-.grid
- ||
- !
-Array
-.isArray
-(data
-.grid
-))
- {
-
-
-         
- throw
- new
- Error
-('
-Invalid
- format
-:
- missing
- grid
- array
-');
-
-
-       
- }
-
-
-       
- if
- (
-typeof
- undo
-Stack
- !==
- '
-undefined
-'
- &&
- undo
-Stack
-)
- {
-
-
-         
- undo
-Stack
-.push
-(JSON
-.parse
-(JSON
-.stringify
-(grid
-)));
-
-
-         
- if
- (
-undo
-Stack
-.length
- >
- 
-5
-0
-)
- undo
-Stack
-.shift
-();
-
-
-       
- }
-
-
-       
- if
- (
-typeof
- redo
-Stack
- !==
- '
-undefined
-'
- &&
- redo
-Stack
-)
- redo
-Stack
-.length
- =
- 
-0
-;
-
-
-       
- grid
-.length
- =
- 
-0
-;
-
-
-       
- for
- (
-let
- y
- =
- 
-0
-;
- y
- <
- data
-.grid
-.length
-;
- y
-++)
- {
-
-
-         
- grid
-.push
-([...
-data
-.grid
-[y
-]]
-);
-
-
-       
- }
-
-
-       
- if
- (
-data
-.palette
- &&
- typeof
- palette
- !==
- '
-undefined
-')
- {
-
-
-         
- palette
-.length
- =
- 
-0
-;
-
-
-         
- for
- (
-let
- i
- =
- 
-0
-;
- i
- <
- data
-.palette
-.length
-;
- i
-++)
- {
-
-
-           
- palette
-.push
-(data
-.palette
-[i
-]);
-
-
-         
- }
-
-
-       
- }
-
-
-       
- grid
-Select
-.value
- =
-
+// -- lane 5 · Undo/Redo Logic --
+// Lane 5: Undo/Redo Logic
+(function() {
+  W.utils.undo = function() {
+    if (W.history.length === 0) return;
+    // Push current grid state to future
+    W.future.push(W.grid.map(function(row) { return row.slice(); }));
+    // Pop from history and restore
+    var prev = W.history.pop();
+    W.grid = prev.map(function(row) { return row.slice(); });
+    W.utils.drawGrid();
+    W.utils.updateUI();
+  };
+
+  W.utils.redo = function() {
+    if (W.future.length === 0) return;
+    // Push current grid state to history
+    W.history.push(W.grid.map(function(row) { return row.slice(); }));
+    // Pop from future and restore
+    var next = W.future.pop();
+    W.grid = next.map(function(row) { return row.slice(); });
+    W.utils.drawGrid();
+    W.utils.updateUI();
+  };
+
+  // Bind undo/redo buttons in UI
+  function bindUndoRedoButtons() {
+    var undoBtn = document.getElementById('undo-btn');
+    var redoBtn = document.getElementById('redo-btn');
+
+    if (undoBtn) {
+      undoBtn.addEventListener('click', function() {
+        W.utils.undo();
+      });
+    }
+
+    if (redoBtn) {
+      redoBtn.addEventListener('click', function() {
+        W.utils.redo();
+      });
+    }
+
+    // Also bind keyboard shortcuts
+    document.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        W.utils.undo();
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        W.utils.redo();
+      }
+    });
+  }
+
+  // Initialize bindings when DOM is ready
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindUndoRedoButtons);
+  } else {
+    bindUndoRedoButtons();
+  }
+
+  // Ensure future array exists
+  if (!W.future) {
+    W.future = [];
+  }
+
+  // Ensure history array exists
+  if (!W.history) {
+    W.history = [];
+  }
+})();
 </script>
+<script>
+// -- lane 6 · Save to JSON --
+(function () {
+  function saveJSON() {
+    var W = window.W;
+    if (!W) return;
+
+    var data = {
+      version: 1,
+      grid: W.state.grid,
+      palette: W.palette,
+      width: W.grid ? W.grid.width : 0,
+      height: W.grid ? W.grid.height : 0
+    };
+
+    var json = JSON.stringify(data, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'level.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    if (W.hooks && W.hooks.onSave) {
+      W.hooks.onSave.forEach(function (fn) {
+        try { fn(data); } catch (e) { console.error(e); }
+      });
+    }
+  }
+
+  function bindSaveButton() {
+    var W = window.W;
+    if (!W || !W.ui) return;
+
+    var saveBtn = document.getElementById('save-btn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveJSON();
+      });
+    }
+
+    // Also bind any button with data-action="save"
+    var allSaveBtns = document.querySelectorAll('[data-action="save"]');
+    allSaveBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        saveJSON();
+      });
+    });
+  }
+
+  function init() {
+    var W = window.W;
+    if (!W) {
+      setTimeout(init, 50);
+      return;
+    }
+
+    // Register saveJSON utility
+    W.utils.saveJSON = saveJSON;
+
+    // Register onSave hook if not already present
+    if (!W.hooks.onSave) {
+      W.hooks.onSave = [];
+    }
+
+    // Bind save button after DOM is ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bindSaveButton);
+    } else {
+      bindSaveButton();
+    }
+
+    // Also try binding after a short delay in case UI is built dynamically
+    setTimeout(bindSaveButton, 100);
+    setTimeout(bindSaveButton, 500);
+  }
+
+  init();
+})();
+</script>
+<script>
+// -- lane 7 · Load from JSON --
+(function () {
+  const W = window.W;
+
+  function validateStructure(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (!Array.isArray(data.grid)) return false;
+    if (data.grid.length === 0) return false;
+    if (!Array.isArray(data.grid[0])) return false;
+    if (typeof data.width !== 'number' || typeof data.height !== 'number') return false;
+    if (data.width !== data.grid[0].length || data.height !== data.grid.length) return false;
+    for (let y = 0; y < data.height; y++) {
+      if (!Array.isArray(data.grid[y])) return false;
+      if (data.grid[y].length !== data.width) return false;
+      for (let x = 0; x < data.width; x++) {
+        if (typeof data.grid[y][x] !== 'number') return false;
+      }
+    }
+    return true;
+  }
+
+  function handleFileChange(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        const data = JSON.parse(e.target.result);
+        if (!validateStructure(data)) {
+          console.error('Invalid JSON structure for level data.');
+          return;
+        }
+
+        W.state.grid = data.grid;
+        W.state.width = data.width;
+        W.state.height = data.height;
+
+        W.history.past = [];
+        W.history.future = [];
+
+        W.utils.drawGrid();
+        W.utils.updateUI();
+
+        if (W.hooks.onLoad) {
+          W.hooks.onLoad.forEach(function (hook) {
+            hook(data);
+          });
+        }
+      } catch (err) {
+        console.error('Failed to parse JSON file:', err);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function registerLoadHandler() {
+    const fileInput = document.getElementById('load-file-input');
+    if (fileInput) {
+      fileInput.addEventListener('change', handleFileChange);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', registerLoadHandler);
+  } else {
+    registerLoadHandler();
+  }
+})();
+</script>
+<script>
+// -- lane 8 · Render Loop & Cleanup --
+(function () {
+  var W = window.W;
+  if (!W) return;
+
+  var rafId = null;
+  var lastTime = 0;
+
+  // --- Clear button logic ---
+  function clearGrid() {
+    if (!W.grid) return;
+    var rows = W.grid.length;
+    var cols = W.grid[0] ? W.grid[0].length : 0;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        W.grid[r][c] = null;
+      }
+    }
+    if (W.history) {
+      W.history.push(JSON.parse(JSON.stringify(W.grid)));
+    }
+    if (W.state) {
+      W.state.dirty = true;
+    }
+    if (W.utils && W.utils.updateUI) {
+      W.utils.updateUI();
+    }
+  }
+
+  // Attach clear button if UI exists
+  if (W.ui && W.ui.clearBtn) {
+    W.ui.clearBtn.addEventListener('click', clearGrid);
+  } else if (W.ui && W.ui.buttons && W.ui.buttons.clear) {
+    W.ui.buttons.clear.addEventListener('click', clearGrid);
+  }
+
+  // --- Render Loop ---
+  function renderLoop(timestamp) {
+    rafId = requestAnimationFrame(renderLoop);
+
+    var dt = timestamp - lastTime;
+    lastTime = timestamp;
+
+    // Call onFrame hook
+    if (W.hooks && W.hooks.onFrame) {
+      W.hooks.onFrame(dt, timestamp);
+    }
+
+    // Check dirty flag
+    if (W.state && W.state.dirty) {
+      // Clear canvas
+      if (W.utils && W.utils.clearCanvas) {
+        W.utils.clearCanvas();
+      } else if (W.ctx && W.canvas) {
+        W.ctx.clearRect(0, 0, W.canvas.width, W.canvas.height);
+      }
+
+      // Redraw grid
+      if (W.hooks && W.hooks.onRender) {
+        W.hooks.onRender();
+      } else if (W.grid && W.ctx) {
+        var rows = W.grid.length;
+        var cols = W.grid[0] ? W.grid[0].length : 0;
+        var tileSize = W.state && W.state.tileSize ? W.state.tileSize : 16;
+
+        for (var r = 0; r < rows; r++) {
+          for (var c = 0; c < cols; c++) {
+            var tile = W.grid[r][c];
+            if (tile !== null && tile !== undefined) {
+              if (W.utils && W.utils.drawTile) {
+                W.utils.drawTile(c, r, tile);
+              } else if (W.ctx) {
+                var color = typeof tile === 'string' ? tile : (tile.color || '#000');
+                W.ctx.fillStyle = color;
+                W.ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+              }
+            }
+          }
+        }
+      }
+
+      // Reset dirty flag
+      if (W.state) {
+        W.state.dirty = false;
+      }
+    }
+  }
+
+  // Start the loop
+  rafId = requestAnimationFrame(renderLoop);
+
+  // --- Cleanup ---
+  function cleanup() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  // Attach cleanup to window unload
+  window.addEventListener('beforeunload', cleanup);
+
+  // Also expose cleanup on W for manual invocation
+  if (W) {
+    W.cleanup = cleanup;
+  }
+
+  // --- Finalize W object export ---
+  if (W && !W._finalized) {
+    W._finalized = true;
+    W.renderLoop = renderLoop;
+    W.clearGrid = clearGrid;
+    W.cleanup = cleanup;
+  }
+})();
+</script>
+
+</body>
+</html>

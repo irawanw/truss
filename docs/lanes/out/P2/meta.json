@@ -1,8 +1,8 @@
 {
  "prompt": "build a single html file three.js walking demo: a meadow with grass, rocks, a few trees, WASD + pointer-lock look, day sky.",
  "A": {
-  "tok": 12288,
-  "secs": 103.78739404678345,
+  "tok": 32768,
+  "secs": 359.9711174964905,
   "scripts": 0,
   "syntax_ok": false,
   "chk": [],
@@ -12,73 +12,52 @@
   "console": 0,
   "errors": 0,
   "error_lines": [],
-  "receipt": ""
+  "receipt": "",
+  "finish": "length",
+  "truncated": true,
+  "lane_finish": {}
  },
  "B": {
-  "tok": 1037,
-  "secs": 34.0882613658905,
-  "scripts": 7,
+  "tok": 9478,
+  "secs": 111.99067687988281,
+  "scripts": 8,
   "syntax_ok": false,
   "chk": [
    {
     "script": 0,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_0.js:15",
-     "0",
-     "^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 1,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_1.js:24",
-     "0",
-     "^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 2,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_2.js:28",
-     "2",
-     "^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 3,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_3.js:28",
-     "0",
-     "^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 4,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_4.js:28",
-     "5",
-     "^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 5,
     "kind": "classic",
-    "ok": false,
-    "err": [
-     "/tmp/lanes/quality/P2/chk_5.js:29",
-     "('",
-     " ^"
-    ]
+    "ok": true,
+    "err": []
    },
    {
     "script": 6,
@@ -86,28 +65,55 @@
     "ok": false,
     "err": [
      "/tmp/lanes/quality/P2/chk_6.js:3",
-     "<script",
+     "<!DOCTYPE html>",
      "^"
+    ]
+   },
+   {
+    "script": 7,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P2/chk_7.js:29",
+     "    renderer.setSize(window.innerWidth, window.innerHeight",
+     "                                               ^^^^^^^^^^^"
     ]
    }
   ],
-  "W_defined": [
-   "places",
-   "renderer",
-   "scene"
-  ],
-  "W_undef": {},
-  "undef_count": 0,
-  "console": 7,
-  "errors": 7,
+  "W_defined": [],
+  "W_undef": {
+   "THREE": 5,
+   "scene": 5,
+   "camera": 1,
+   "renderer": 1,
+   "clock": 1,
+   "hooks": 4,
+   "mats": 4,
+   "skyColor": 1
+  },
+  "undef_count": 22,
+  "console": 8,
+  "errors": 8,
   "error_lines": [
-   "Uncaught SyntaxError: missing ) after argument list",
-   "Uncaught SyntaxError: missing ) after argument list",
-   "Uncaught SyntaxError: missing ) after argument list",
-   "Uncaught SyntaxError: Unexpected number",
-   "Uncaught SyntaxError: Unexpected number",
-   "Uncaught SyntaxError: Invalid or unexpected token"
+   "Uncaught TypeError: Cannot read properties of undefined (reading 'Scene')",
+   "Uncaught TypeError: Cannot read properties of undefined (reading 'THREE')",
+   "Uncaught ReferenceError: W is not defined",
+   "Uncaught ReferenceError: W is not defined",
+   "Uncaught ReferenceError: W is not defined",
+   "Uncaught ReferenceError: W is not defined"
   ],
-  "receipt": "2026-11-12 17:43:27 \u00b7 8 lanes \u00b7 1037 tok in 34.1 s \u00b7 per-lane tok/s 53.6/74.7/90.1 \u00b7 e2e 30.4 tok/s \u00b7 plan 20450 ms \u00b7 tail 1097 ms \u00b7 file /tmp/lanes/proxy-out/1794480173-index.html"
+  "receipt": "2026-11-12 18:41:18 \u00b7 8 lanes \u00b7 9478 tok in 112.0 s \u00b7 per-lane tok/s 116.7/127.7/138.0 \u00b7 e2e 84.6 tok/s \u00b7 plan 37163 ms \u00b7 tail 33094 ms \u00b7 lanes 1=/tmp/lanes/proxy-out/1794483566-lane_1.txt 2=/tmp/lanes/proxy-out/1794483566-lane_2.txt 3=/tmp/lanes/proxy-out/1794483566-lane_3.txt 4=/tmp/lanes/proxy-out/1794483566-lane_4.txt 5=/tmp/lanes/proxy-out/1794483566-lane_5.txt 6=/tmp/lanes/proxy-out/1794483566-lane_6.txt 7=/tmp/lanes/proxy-out/1794483566-lane_7.txt 8=/tmp/lanes/proxy-out/1794483566-lane_8.txt \u00b7 file /tmp/lanes/proxy-out/1794483566-index.html",
+  "finish": "stop",
+  "truncated": "1/8",
+  "lane_finish": {
+   "1": "stop",
+   "2": "stop",
+   "3": "stop",
+   "4": "stop",
+   "5": "stop",
+   "6": "stop",
+   "7": "stop",
+   "8": "length"
+  }
  }
 }

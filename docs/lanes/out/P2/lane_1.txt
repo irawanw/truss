@@ -1,88 +1,57 @@
-<!
-DOCTYPE
- html
-><
-html
-><
-head
-><
-meta
- charset
-=utf
--
-8
-><
-title
->M
-ead
-ow
-</
-title
-><
-style
->
-body
-{
-margin
-:
-0
-;
-overflow
-:hidden
-}
-canvas
-{
-display
-:block
-}</
-style
-></
-head
-><
-body
-><
-div
- id
-=
-ui
-></
-div
-><
-script
- src
-=https
-://
-un
-pkg
-.com
-/th
-ree
-@
-0
-.
-1
-6
-0
-.
-0
-/build
-/th
-ree
-.min
-.js
-></
-script
-><
-script
->
-/*
- LAN
-ES
- */
-</
-script
-></
-body
-></
-html
->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Three.js Meadow</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #ui {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      color: #fff;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 10px 14px;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 8px;
+      pointer-events: none;
+      user-select: none;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    }
+
+    #ui strong {
+      color: #ffd54a;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <strong>Three.js Meadow</strong><br>
+    WASD to move &middot; Click to lock
+  </div>
+
+  /* LANES */
+</body>
+</html>

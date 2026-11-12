@@ -1,116 +1,63 @@
-try
-{
-const
- T
-=W
-.TH
-REE
-,
-scene
-=W
-.scene
-,m
-ats
-=W
-.m
-ats
-;
-for
-(let
- i
-=
-0
-;i
-<
-2
-0
-;i
-++){
-const
- geo
-=new
- T
-.D
-ode
-ca
-hed
-ron
-Geometry
-(Math
-.random
-()*
-2
-+
-0
-.
-5
-,
-0
-);
-const
- rock
-=new
- T
-.Mesh
-(
-geo
-,m
-ats
-.
-rock
-);
-rock
-.position
-.set
-((
-Math
-.random
-()-
-0
-.
-5
-)*
-1
-8
-0
-,
-0
-.
-5
-,(
-Math
-.random
-()-
-0
-.
-5
-)*
-1
-8
-0
-);
-rock
-.rotation
-.set
-(Math
-.random
-(),
-Math
-.random
-(),
-Math
-.random
-());
-scene
-.add
-(
-rock
-);
-}}
-catch
-(e
-){
-console
-.error
-(e
-)}
+```javascript
+// Lane 5: Grass Instancing
+(function () {
+  const THREE = W.THREE;
+  const scene = W.scene;
+  const mats = W.mats;
+
+  const COUNT = 12000;
+  const RADIUS = 50;
+
+  // Grass blade geometry: a thin tapered cone
+  const bladeGeo = new THREE.ConeGeometry(0.04, 0.5, 4, 1);
+  // Shift so the base sits at y=0
+  bladeGeo.translate(0, 0.25, 0);
+
+  const grassMesh = new THREE.InstancedMesh(bladeGeo, mats.grass, COUNT);
+  grassMesh.castShadow = false;
+  grassMesh.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+
+  for (let i = 0; i < COUNT; i++) {
+    // Random position within radius
+    const angle = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * RADIUS;
+    const x = Math.cos(angle) * r;
+    const z = Math.sin(angle) * r;
+
+    // Random rotation around Y
+    const rotY = Math.random() * Math.PI * 2;
+
+    // Random scale variation
+    const scaleY = 0.6 + Math.random() * 0.8;
+    const scaleXZ = 0.7 + Math.random() * 0.5;
+
+    dummy.position.set(x, 0, z);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(scaleXZ, scaleY, scaleXZ);
+    dummy.updateMatrix();
+    grassMesh.setMatrixAt(i, dummy.matrix);
+
+    // Slight color variation for natural look
+    const hue = 0.28 + Math.random() * 0.08;
+    const sat = 0.5 + Math.random() * 0.3;
+    const light = 0.35 + Math.random() * 0.25;
+    color.setHSL(hue, sat, light);
+    grassMesh.setColorAt(i, color);
+  }
+
+  grassMesh.instanceMatrix.needsUpdate = true;
+  grassMesh.instanceColor.needsUpdate = true;
+
+  scene.add(grassMesh);
+
+  // Optional: gentle wind sway via onFrame hook
+  W.hooks.addSpell(function (dt, time) {
+    // Subtle global sway effect by rotating the mesh slightly
+    grassMesh.rotation.z = Math.sin(time * 0.5) * 0.02;
+    grassMesh.rotation.x = Math.cos(time * 0.3) * 0.01;
+  });
+})();
+```
