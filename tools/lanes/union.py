@@ -78,13 +78,21 @@ def main():
         raise SystemExit("no lane sequences found")
     print(f"{len(all_lanes)} lanes · {L} layers · {E} experts · K={K} · round = {A.rows} rows/lane · "
           f"usage {A.usage.split('/')[-1]}")
+    # E2: with TRUSS_LAYER_SPLIT the header counts only the last stage's layers and records carry the true
+    # model layer as model_layer (24..47 here). A layer with no usage row (ml >= nlayers_u, e.g. the MTP
+    # drafter's layer, resident 512/512) is not part of the target model's round cost: skip it, do not wrap.
+    layers = sorted({l for _, lane in all_lanes for l in lane})
+    skipped = [l for l in layers if l >= nlayers_u]
+    layers = [l for l in layers if l < nlayers_u]
+    if skipped:
+        print(f"skipping layers without a usage row (not target-model MoE): {skipped}")
     csv_rows = []
     for Ln in sizes:
         use = all_lanes[:min(Ln, len(all_lanes))]
         note = "" if len(use) == Ln else f" (only {len(use)} lanes available)"
         layer_stats, u_all = [], []
         share = {T: {"d": [], "t": []} for T in tops}
-        for l in range(L):
+        for l in layers:
             arrs = [lane[l] for _, lane in use if l in lane]
             if not arrs or len(arrs) < min(2, len(use)):
                 continue
@@ -102,7 +110,7 @@ def main():
                 us.append(len(u))
                 union_n += len(u)
                 for T in tops:
-                    rs = set(rank_lists[T][l % nlayers_u].tolist())
+                    rs = set(rank_lists[T][l].tolist())
                     union_in[T] += sum(1 for x in u if x in rs)
                     for a in arrs:
                         traffic[T] += sum(1 for x in a[j * A.rows:(j + 1) * A.rows].reshape(-1).tolist()

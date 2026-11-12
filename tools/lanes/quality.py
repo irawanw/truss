@@ -48,6 +48,10 @@ AP.add_argument("--report-only", action="store_true", help="rebuild E1-quality.m
 AP.add_argument("--recheck", default="", help="E1-fix: no generation; re-run the checkers on these "
                                               "proxy-out index.html files (comma list)")
 AP.add_argument("--recheck-all", action="store_true", help="E1-fix: --recheck over every file in receipts.txt")
+AP.add_argument("--proxy-url", default="http://127.0.0.1:8115/v1/chat/completions",
+                help="E2: B-side endpoint (point it at a second proxy instance, e.g. :8116 --core-first)")
+AP.add_argument("--b-only", action="store_true", help="E2: re-run only the B side; never touch or regenerate A")
+AP.add_argument("--report-path", default="", help="E2: write the report here instead of docs/lanes/E1-quality.md")
 A = AP.parse_args()
 
 DIRECT = "http://127.0.0.1:8113/v1/chat/completions"
@@ -115,7 +119,7 @@ def run_b(prompt):
     before = len(receipts_lines())
     payload = {"model": "paw125b-lanes", "messages": [{"role": "user", "content": prompt}],
                "truss_lanes": A.lanes, "temperature": 0.0, "max_tokens": A.max_tokens, "stream": True}
-    text, usage, secs, finish = post_stream(PROXY, payload)
+    text, usage, secs, finish = post_stream(A.proxy_url, payload)
     new = receipts_lines()[before:]
     receipt = new[-1] if new else ""
     html, lanes, lane_finish, manifest_path = "", [], {}, ""
@@ -261,14 +265,18 @@ def main():
         prompt = open(os.path.join(A.repo, "docs", "lanes", "prompts", f"{p}.txt")).read().strip()
         pdir = os.path.join(A.out_root, p)
         os.makedirs(pdir, exist_ok=True)
-        print(f"== {p}: A serial (budget {A.max_tokens})", flush=True)
-        try:
-            a = run_a(prompt)
-        except Exception as e:   # keep the suite going; the row records the failure
-            a = {"text": "", "tok": 0, "secs": 0.0, "finish": "", "truncated": False, "error": repr(e)}
-        a_html = extract_html(a["text"])
-        open(os.path.join(pdir, "A.raw.txt"), "w").write(a["text"])
-        open(os.path.join(pdir, "A.html"), "w").write(a_html)
+        print(f"== {p}: {'B only' if A.b_only else 'A serial (budget %d)' % A.max_tokens}", flush=True)
+        if A.b_only:   # E2: B-only rerun; the A side and its artifacts are never touched
+            a, a_html = {"text": "", "tok": 0, "secs": 0.0, "finish": "", "truncated": False,
+                         "error": "skipped (b-only)"}, ""
+        else:
+            try:
+                a = run_a(prompt)
+            except Exception as e:   # keep the suite going; the row records the failure
+                a = {"text": "", "tok": 0, "secs": 0.0, "finish": "", "truncated": False, "error": repr(e)}
+            a_html = extract_html(a["text"])
+            open(os.path.join(pdir, "A.raw.txt"), "w").write(a["text"])
+            open(os.path.join(pdir, "A.html"), "w").write(a_html)
         print(f"== {p}: B proxy {A.lanes} lanes", flush=True)
         try:
             b = run_b(prompt)
@@ -282,7 +290,8 @@ def main():
         if b.get("manifest") and os.path.exists(b["manifest"]):
             shutil.copy(b["manifest"], os.path.join(pdir, "manifest.json"))   # W1 resolves lane paths here
         row = {"prompt": prompt}
-        for side, html, res in (("A", a_html, a), ("B", b["html"], b)):
+        sides = (("B", b["html"], b),) if A.b_only else (("A", a_html, a), ("B", b["html"], b))
+        for side, html, res in sides:
             scripts = extract_scripts(html)
             chk = node_check(scripts, pdir)
             defined, used, undef = w_refs(scripts)
@@ -302,10 +311,11 @@ def main():
                   f"syntax_ok={row[side]['syntax_ok']} undefW={row[side]['undef_count']} errors={len(errs)} "
                   f"truncated={row[side]['truncated']}", flush=True)
         json.dump(row, open(os.path.join(pdir, "meta.json"), "w"), indent=1)
-        if not A.no_publish:
+        if not A.no_publish and not A.b_only:   # E2: b-only has no A side; publish stays an E1 step
             publish(pdir, p)
         rows[p] = row
-    report(rows)
+    if not A.b_only:   # E2: the B-only rerun writes meta.json only; E2-results.md is written by hand
+        report(rows)
 
 
 def recheck():
@@ -381,7 +391,7 @@ def report(rows):
             if r[side]["error_lines"]:
                 out.append(f"{side} console errors: " + " | ".join(x[:120] for x in r[side]["error_lines"][:3]))
         out.append("")
-    path = os.path.join(A.repo, "docs", "lanes", "E1-quality.md")
+    path = A.report_path or os.path.join(A.repo, "docs", "lanes", "E1-quality.md")
     open(path, "w").write("\n".join(out) + "\n")
     print("wrote", path)
 

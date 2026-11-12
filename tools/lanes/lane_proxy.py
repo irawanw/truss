@@ -20,6 +20,9 @@ single-slot TRUSS server at :8113 (model flashnext-x31):
              Receipt line:
              `N lanes · T tok in S s · per-lane tok/s min/mean/max · e2e tok/s · plan ms · tail ms`
              followed by `· lanes k=path ...` (per-lane and aggregate always together, per the rules).
+  E2 --core-first: the core lane (2) runs first and alone; the other lanes then get the core's ACTUAL code
+             in their prompt instead of the contract text (E1's undefined `W.<name>` refs came from lanes
+             inventing hooks the core never exported).
 
 The server's SSE delta is choices[0].delta.content; usage arrives in the last chunk. stdlib only, <= 400 lines.
 """
@@ -43,6 +46,10 @@ AP.add_argument("--par", type=int, default=1, help="concurrent lane calls (the l
 AP.add_argument("--out-dir", default="/tmp/lanes/proxy-out")
 AP.add_argument("--max-tokens", type=int, default=32768, help="total budget; each lane gets budget // N (E1-fix: 32768 = 8 x 4096)")
 AP.add_argument("--plan-max-tokens", type=int, default=1400)
+AP.add_argument("--core-first", action="store_true",
+                help="E2 quality fix: the core lane (2) runs first and alone; every other lane gets the "
+                     "core's ACTUAL code in its prompt instead of the contract text (undefined W hooks in "
+                     "E1 came from lanes inventing names the core never exported)")
 A = None   # filled in main(); keeps the module importable (quality.py imports assemble)
 
 PLAN_SYSTEM = ("You are the planner of a parallel code generator. You output a build plan as one strict JSON "
@@ -202,9 +209,22 @@ def run_lanes(task, plan, budget, emit, log, stop):
         state[ln["id"]] = {"q": deque(), "done": False, "topic": ln["topic"], "text": "", "pend": "", "tok": 0,
                            "t0": 0.0, "t1": 0.0, "finish": ""}
 
+    # E2 --core-first: lane 2 (the core + window.W) runs first and alone; the other lanes then write against
+    # the core's REAL code (its exported names), not the plan's contract text.
+    core_k = 2 if (A.core_first and n >= 2 and any(ln["id"] == 2 for ln in plan["lanes"])) else None
+    core_text = [""]
+    core_done = threading.Event()
+
+    def contract_for(ln):
+        if core_k is None or ln["id"] == core_k or not core_text[0].strip():
+            return plan["contract"]   # contract mode (also the fallback if the core produced nothing)
+        return (f"The core lane (lane {core_k}) is ALREADY WRITTEN -- its actual code follows. Use ONLY the "
+                f"names it puts on window.W, exactly as spelled there; register through its hooks; never "
+                f"redefine the core.\n\n{core_text[0]}")
+
     def worker(ln):
         st = state[ln["id"]]
-        payload = {"model": A.upstream_model, "messages": lane_messages(task, plan["contract"], ln["id"], n, ln),
+        payload = {"model": A.upstream_model, "messages": lane_messages(task, contract_for(ln), ln["id"], n, ln),
                    "temperature": 0.0, "max_tokens": per_max, "stream": True,
                    "stream_options": {"include_usage": True},
                    "chat_template_kwargs": {"enable_thinking": False}}
@@ -248,10 +268,17 @@ def run_lanes(task, plan, budget, emit, log, stop):
     sem = threading.Semaphore(max(1, A.par))
 
     def guarded(ln):
+        if core_k is not None and ln["id"] != core_k:
+            core_done.wait()          # E2: no lane starts against a core that is not finished yet
         with sem:
             worker(ln)
+        if ln["id"] == core_k:
+            core_text[0] = state[core_k]["text"]
+            core_done.set()
 
-    for ln in plan["lanes"]:
+    order = ([ln for ln in plan["lanes"] if ln["id"] == core_k]
+             + [ln for ln in plan["lanes"] if ln["id"] != core_k])
+    for ln in order:
         w = threading.Thread(target=guarded, args=(ln,), daemon=True)
         w.start()
         workers.append(w)
@@ -394,6 +421,7 @@ class Handler(BaseHTTPRequestHandler):
         line = receipt(stats, secs, plan_ms)
         line += " · lanes " + " ".join(f"{k}={lane_paths[k]}" for k in sorted(lane_paths))
         manifest = {"ts": t0, "file": path, "receipt": line, "plan_ms": plan_ms, "secs": secs,
+                    "core_first": bool(A.core_first),
                     "lane_finish": stats["lane_finish"],
                     "lanes": [{"k": k, "topic": t, "path": lane_paths[k], "tok": stats["per_lane"][i][3],
                                "est_tokens": stats["per_lane"][i][2], "secs": stats["lane_secs"][k],

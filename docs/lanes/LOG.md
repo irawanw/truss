@@ -54,3 +54,14 @@
   are reclaimable cache, not RSS) => hard need ~35 GiB (the pinned copy), #72's 47 GB load peak is reclaimable.
   Fix: `${CAP_GB}G` everywhere, a 24G canary BEFORE pm2 stop (137=unit, 75=no room), and cap = min(84, MemAvailable-16)
   recomputed after the stop, refused below 56G. bash -n ok. Doorbell W1-debug DONE + W1 READY.
+- 19:20 E2 started. union.py fixed (header L=25 vs keys 24..48 + drafter layer 48: iterate real model layers,
+  map usage rows by model layer, skip 48) and run over /tmp/lanes/w1 traces: lanes U(8/16/24)=198/295/341
+  (p90 230/337/390), resident @185 32.8/41.0/43.6%, @280 52.3/59.8/62.1%; control U(8)=170 @185 61.2%.
+  G0 FAIL (U(16)=295>250 and share<85%). Lane-corpus-chosen residency tops out at 80.5%@185 / 92.1%@280 traffic
+  but the set itself is 295 wide. m2_r8 passlog: 42.7 ms/pass host, 4.53 tok/pass, rows=8 47.5 ms mean,
+  total=15.9+3.93x rows (cold; M1 adapted 31.15 ms and 3.46 tok/pass), CPU-tier 0.055 ms per distinct
+  non-resident expert-layer-call. rc 134: moe_window.cu:648 caps the traced window at n_rows 8 (16 -> abort);
+  R=8 synthetic 227.2 us/launch. --core-first added to lane_proxy.py (flag, off), P2/P3 B-only re-run on :8116:
+  P2 undef W 22->0, tail 33.1->1.8 s, console 8->12; P3 undef W 11->95 (core exports no W + core lane hit
+  4096=length). Flag kept off; second bug found: module core vs classic plugin lanes = execution order.
+  Docs: docs/lanes/E2-results.md, out/e2_union_{lanes,control}.csv.
