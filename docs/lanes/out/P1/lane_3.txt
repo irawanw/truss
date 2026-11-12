@@ -1,0 +1,1656 @@
+```
+javascript
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+ 
+ const
+ scene
+ =
+ W
+.scene
+;
+
+
+ 
+ const
+ clock
+ =
+ W
+.clock
+;
+
+
+ 
+ const
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+
+ 
+ //
+ ----------
+ helpers
+ ----------
+
+
+ 
+ function
+ hash
+2
+(x
+,
+ y
+)
+ {
+
+
+   
+ let
+ h
+ =
+ Math
+.sin
+(x
+ *
+ 
+1
+2
+7
+.
+1
+ +
+ y
+ *
+ 
+3
+1
+1
+.
+7
+)
+ *
+ 
+4
+3
+7
+5
+8
+.
+5
+4
+5
+3
+1
+2
+3
+;
+
+
+   
+ return
+ h
+ -
+ Math
+.floor
+(h
+);
+
+
+ 
+ }
+
+
+ 
+ function
+ v
+noise
+(x
+,
+ y
+)
+ {
+
+
+   
+ const
+ xi
+ =
+ Math
+.floor
+(x
+),
+ yi
+ =
+ Math
+.floor
+(y
+);
+
+
+   
+ const
+ xf
+ =
+ x
+ -
+ xi
+,
+ y
+f
+ =
+ y
+ -
+ yi
+;
+
+
+   
+ const
+ u
+ =
+ xf
+ *
+ xf
+ *
+ (
+3
+ -
+ 
+2
+ *
+ xf
+);
+
+
+   
+ const
+ v
+ =
+ y
+f
+ *
+ y
+f
+ *
+ (
+3
+ -
+ 
+2
+ *
+ y
+f
+);
+
+
+   
+ const
+ a
+ =
+ hash
+2
+(xi
+,
+ yi
+);
+
+
+   
+ const
+ b
+ =
+ hash
+2
+(xi
+ +
+ 
+1
+,
+ yi
+);
+
+
+   
+ const
+ c
+ =
+ hash
+2
+(xi
+,
+ yi
+ +
+ 
+1
+);
+
+
+   
+ const
+ d
+ =
+ hash
+2
+(xi
+ +
+ 
+1
+,
+ yi
+ +
+ 
+1
+);
+
+
+   
+ return
+ a
+ +
+ (
+b
+ -
+ a
+)
+ *
+ u
+ +
+ (
+c
+ -
+ a
+)
+ *
+ v
+ +
+ (
+a
+ -
+ b
+ -
+ c
+ +
+ d
+)
+ *
+ u
+ *
+ v
+;
+
+
+ 
+ }
+
+
+ 
+ function
+ fb
+m
+(x
+,
+ y
+)
+ {
+
+
+   
+ let
+ s
+ =
+ 
+0
+,
+ a
+ =
+ 
+0
+.
+5
+,
+ f
+ =
+ 
+1
+;
+
+
+   
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ 
+5
+;
+ i
+++)
+ {
+ s
+ +=
+ a
+ *
+ v
+noise
+(x
+ *
+ f
+,
+ y
+ *
+ f
+);
+ f
+ *=
+ 
+2
+;
+ a
+ *=
+ 
+0
+.
+5
+;
+ }
+
+
+   
+ return
+ s
+;
+
+
+ 
+ }
+
+
+
+ 
+ //
+ ----------
+ fog
+ ----------
+
+
+ 
+ scene
+.f
+og
+ =
+ new
+ THREE
+.F
+og
+Exp
+2
+(
+0
+x
+0
+a
+0
+f
+2
+2
+,
+ 
+0
+.
+0
+0
+3
+2
+);
+
+
+
+ 
+ //
+ ----------
+ ground
+ ----------
+
+
+ 
+ const
+ ground
+Geo
+ =
+ new
+ THREE
+.Pl
+ane
+Geometry
+(
+1
+2
+0
+0
+,
+ 
+1
+2
+0
+0
+,
+ 
+2
+2
+0
+,
+ 
+2
+2
+0
+);
+
+
+ 
+ ground
+Geo
+.rotate
+X
+(-
+Math
+.PI
+ /
+ 
+2
+);
+
+
+ 
+ const
+ pos
+ =
+ ground
+Geo
+.attributes
+.position
+;
+
+
+ 
+ const
+ colors
+ =
+ [];
+
+
+ 
+ const
+ c
+Low
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+0
+b
+1
+2
+2
+0
+);
+
+
+ 
+ const
+ c
+Mid
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+1
+4
+2
+0
+3
+a
+);
+
+
+ 
+ const
+ c
+High
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+2
+4
+3
+a
+5
+e
+);
+
+
+ 
+ const
+ tmp
+ =
+ new
+ THREE
+.Color
+();
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ pos
+.count
+;
+ i
+++)
+ {
+
+
+   
+ const
+ x
+ =
+ pos
+.getX
+(i
+),
+ z
+ =
+ pos
+.getZ
+(i
+);
+
+
+   
+ const
+ d
+ =
+ Math
+.sqrt
+(x
+ *
+ x
+ +
+ z
+ *
+ z
+);
+
+
+   
+ let
+ h
+ =
+ fb
+m
+(x
+ *
+ 
+0
+.
+0
+0
+6
+,
+ z
+ *
+ 
+0
+.
+0
+0
+6
+)
+ *
+ 
+1
+4
+;
+
+
+   
+ h
+ +=
+ fb
+m
+(x
+ *
+ 
+0
+.
+0
+2
+,
+ z
+ *
+ 
+0
+.
+0
+2
+)
+ *
+ 
+3
+;
+
+
+   
+ //
+ flatten
+ near
+ center
+ for
+ the
+ castle
+ /
+ great
+ hall
+ area
+
+
+   
+ const
+ flat
+ =
+ Math
+.min
+(
+1
+,
+ d
+ /
+ 
+1
+2
+0
+);
+
+
+   
+ h
+ *=
+ flat
+;
+
+
+   
+ pos
+.setY
+(i
+,
+ h
+);
+
+
+   
+ const
+ t
+ =
+ Math
+.min
+(
+1
+,
+ Math
+.max
+(
+0
+,
+ (
+h
+ +
+ 
+4
+)
+ /
+ 
+1
+8
+));
+
+
+   
+ tmp
+.copy
+(c
+Low
+).
+ler
+p
+(c
+Mid
+,
+ t
+);
+
+
+   
+ tmp
+.l
+erp
+(c
+High
+,
+ Math
+.max
+(
+0
+,
+ t
+ -
+ 
+0
+.
+6
+)
+ /
+ 
+0
+.
+4
+);
+
+
+   
+ colors
+.push
+(tmp
+.r
+,
+ tmp
+.g
+,
+ tmp
+.b
+);
+
+
+ 
+ }
+
+
+ 
+ ground
+Geo
+.setAttribute
+('
+color
+',
+ new
+ THREE
+.Float
+3
+2
+Buffer
+Attribute
+(colors
+,
+ 
+3
+));
+
+
+ 
+ ground
+Geo
+.compute
+Vertex
+Normals
+();
+
+
+
+ 
+ const
+ ground
+Mat
+ =
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ vertex
+Colors
+:
+ true
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+
+
+   
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+   
+ flat
+Sh
+ading
+:
+ false
+
+
+ 
+ });
+
+
+ 
+ const
+ ground
+ =
+ new
+ THREE
+.Mesh
+(
+ground
+Geo
+,
+ ground
+Mat
+);
+
+
+ 
+ ground
+.receive
+Shadow
+ =
+ true
+;
+
+
+ 
+ scene
+.add
+(
+ground
+);
+
+
+
+ 
+ //
+ ----------
+ sky
+ ----------
+
+
+ 
+ const
+ sky
+Uniform
+s
+ =
+ {
+
+
+   
+ u
+Time
+:
+ {
+ value
+:
+ 
+0
+ },
+
+
+   
+ u
+Top
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+0
+5
+0
+7
+0
+f
+)
+ },
+
+
+   
+ u
+Mid
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+1
+a
+2
+a
+5
+5
+)
+ },
+
+
+   
+ u
+Hor
+izon
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+3
+a
+2
+a
+5
+a
+)
+ },
+
+
+   
+ u
+A
+ur
+ora
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+2
+fd
+6
+c
+0
+)
+ },
+
+
+   
+ u
+A
+ur
+ora
+2
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+7
+a
+4
+bff
+)
+ }
+
+
+ 
+ };
+
+
+
+ 
+ const
+ sky
+Mat
+ =
+ new
+ THREE
+.Sh
+ader
+Material
+({
+
+
+   
+ uniforms
+:
+ sky
+Uniform
+s
+,
+
+
+   
+ side
+:
+ THREE
+.Back
+Side
+,
+
+
+   
+ depth
+Write
+:
+ false
+,
+
+
+   
+ fog
+:
+ false
+,
+
+
+   
+ vertex
+Shader
+:
+ `
+
+
+     
+ varying
+ vec
+3
+ v
+Dir
+;
+
+
+     
+ void
+ main
+()
+ {
+
+
+       
+ v
+Dir
+ =
+ normalize
+(position
+);
+
+
+       
+ gl
+_Position
+ =
+ projection
+Matrix
+ *
+ model
+View
+Matrix
+ *
+ vec
+4
+(position
+,
+ 
+1
+.
+0
+);
+
+
+     
+ }
+
+
+   
+ `,
+
+
+   
+ fragment
+Shader
+:
+ `
+
+
+     
+ precision
+ high
+p
+ float
+;
+
+
+     
+ varying
+ vec
+3
+ v
+Dir
+;
+
+
+     
+ uniform
+ float
+ u
+Time
+;
+
+
+     
+ uniform
+ vec
+3
+ u
+Top
+,
+ u
+Mid
+,
+ u
+Hor
+izon
+,
+ u
+A
+ur
+ora
+,
+ u
+A
+ur
+ora
+2
+;
+
+
+
+     
+ float
+ hash
+(vec
+2
+ p
+){
+ return
+ fract
+(sin
+(dot
+(p
+,
+ vec
+2
+(
+1
+2
+7
+.
+1
+,
+3
+1
+1
+.
+7
+))
+)*
+4
+3
+7
+5
+8
+.
+5
+4
+5
+3
+);
+ }
+
+
+     
+ float
+ noise
+(vec
+2
+ p
+){
+
+
+       
+ vec
+2
+ i
+=f
+loor
+(p
+),
+ f
+=
+fr
+act
+(p
+);
+
+
+       
+ vec
+2
+ u
+=f
+*f
+*(
+3
+.
+0
+-
+2
+.
+0
+*f
+);
+
+
+       
+ return
+ mix
+(m
+ix
+(hash
+(i
+),
+hash
+(i
++
+vec
+2
+(
+1
+,
+0
+)),
+u
+.x
+),
+
+
+                  
+ mix
+(hash
+(i
++
+vec
+2
+(
+0
+,
+1
+)),
+hash
+(i
++
+vec
+2
+(
+1
+,
+1
+)),
+u
+.x
+),
+u
+.y
+);
+
+
+     
+ }
+
+
+     
+ float
+ fb
+m
+(vec
+2
+ p
+){
+
+
+       
+ float
+ s
+=
+0
+.
+0
+,a
+=
+0
+.
+5
+;
+
+
+       
+ for
+(int
+ i
+=
+0
+;i
+<
+5
+;i
+++){
+ s
++=
+a
+*
+noise
+(p
+);
+ p
+*=
+2
+.
+0
+;
+ a
+*=
+0
+.
+5
+;
+ }
+
+
+       
+ return
+ s
+;
+
+
+     
+ }
+
+
+
+     
+ void
+ main
+()
+ {
+
+
+       
+ vec
+3
+ dir
+ =
+ normalize
+(v
+Dir
+);
+
+
+       
+ float
+ h
+ =
+ clamp
+(dir
+.y
+ *
+ 
+0
+.
+5
+ +
+ 
+0
+.
+5
+,
+ 
+0
+.
+0
+,
+ 
+1
+.
+0
+);
+
+
+
+       
+ //
+ base
+ vertical
+ gradient
+
+
+       
+ vec
+3
+ col
+ =
+ mix
+(u
+Hor
+izon
+,
+ u
+Mid
+,
+ smooth
+step
+(
+0
+.
+0
+,
+ 
+0
+.
+5
+5
+,
+ h
+));
+
+
+       
+ col
+ =
+ mix
+(col
+,
+ u
+Top
+,
+ smooth
+step
+(
+0
+.
+4
+5
+,
+ 
+1
+.
+0
+,
+ h
+));
+
+
+
+       
+ //
+ aur
+ora
+ rib
+bons
+ in
+ upper
+ sky
+
+
+       
+ float
+ band
+ =
+ smooth
+step
+(
+0
+.
+3
+5
+,
+ 
+0
+.
+9
+5
+,
+ h
+);
+
+
+       
+ float
+ flow
+ =
+ fb
+m
+(vec
+2
+(dir
+.x
+ *
+ 
+2
+.
+0
+ +
+ u
+Time
+ *
+ 
+0
+.
+0
+5
+,
+ dir
+.z
+ *

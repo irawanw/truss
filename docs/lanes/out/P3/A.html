@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PIXEL FORGE — Level Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0f16; --bg2:#0e1420; --panel:#141c29; --panel2:#1a2434; --panel3:#212d40;
+  --line:#26344a; --line2:#33455f;
+  --ink:#e9eef7; --ink-dim:#93a3bd; --ink-faint:#5f7089;
+  --amber:#ffb454; --amber2:#ff8a3d; --teal:#37d6c4; --coral:#ff6b6b; --lime:#a6e22e; --blue:#5aa9ff;
+  --shadow:0 18px 40px -18px rgba(0,0,0,.7);
+  --mono:'Space Grotesk',ui-monospace,monospace;
+  --pix:'Press Start 2P',monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--mono); font-size:14px; overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* ambient background */
+body::before{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(1100px 620px at 12% -8%, rgba(255,180,84,.10), transparent 60%),
+    radial-gradient(900px 560px at 108% 112%, rgba(55,214,196,.10), transparent 60%),
+    radial-gradient(700px 500px at 90% -10%, rgba(90,169,255,.06), transparent 60%);
+}
+body::after{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.5;
+  background-image:
+    linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.022) 1px, transparent 1px);
+  background-size:26px 26px;
+  mask-image:radial-gradient(circle at 50% 40%, #000 30%, transparent 85%);
+}
+.app{position:relative; z-index:1; height:100vh; display:flex; flex-direction:column}
+
+/* ---------- topbar ---------- */
+.topbar{
+  display:flex; align-items:center; gap:18px; padding:12px 18px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg, rgba(20,28,41,.9), rgba(14,20,32,.9));
+  backdrop-filter:blur(6px);
+}
+.brand{display:flex; align-items:center; gap:12px; min-width:0}
+.logo{
+  width:38px; height:38px; border-radius:9px; flex:none;
+  background:linear-gradient(135deg,var(--amber),var(--amber2));
+  box-shadow:0 6px 18px -6px rgba(255,138,61,.7), inset 0 0 0 1px rgba(255,255,255,.25);
+  display:grid; place-items:center; position:relative;
+}
+.logo::before{content:""; width:16px; height:16px; background:var(--bg);
+  box-shadow:6px 0 0 var(--bg),0 6px 0 var(--bg),6px 6px 0 var(--bg);
+  transform:translate(-3px,-3px)}
+.logo::after{content:""; position:absolute; width:6px; height:6px; background:var(--teal);
+  box-shadow:6px 0 0 var(--teal),0 6px 0 var(--teal),6px 6px 0 var(--teal);
+  transform:translate(3px,3px)}
+.brand h1{font-family:var(--pix); font-size:15px; margin:0; letter-spacing:1px; line-height:1.4}
+.brand h1 b{color:var(--amber)}
+.brand .sub{font-size:11px; color:var(--ink-faint); letter-spacing:2px; text-transform:uppercase; margin-top:3px}
+.spacer{flex:1}
+.top-actions{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+
+/* ---------- buttons ---------- */
+.btn{
+  font-family:var(--mono); font-weight:600; font-size:12.5px; letter-spacing:.3px;
+  color:var(--ink); background:var(--panel2); border:1px solid var(--line2);
+  padding:8px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:7px;
+  transition:transform .12s, background .15s, border-color .15s, box-shadow .15s;
+}
+.btn:hover{background:var(--panel3); border-color:var(--amber); transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn svg{width:15px; height:15px}
+.btn.primary{background:linear-gradient(135deg,var(--amber),var(--amber2)); color:#20140a; border-color:transparent;
+  box-shadow:0 8px 20px -8px rgba(255,138,61,.6)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent}
+.btn.icon{padding:8px; width:36px; height:36px; justify-content:center}
+.btn:disabled{opacity:.4; cursor:not-allowed; transform:none}
+.btn:focus-visible{outline:2px solid var(--teal); outline-offset:2px}
+
+/* ---------- workspace ---------- */
+.workspace{flex:1; display:grid; grid-template-columns:266px 1fr 266px; min-height:0}
+.panel{
+  background:linear-gradient(180deg, rgba(20,28,41,.72), rgba(14,20,32,.72));
+  border-right:1px solid var(--line); overflow-y:auto; padding:16px;
+}
+.panel.right{border-right:none; border-left:1px solid var(--line)}
+.panel::-webkit-scrollbar{width:10px}
+.panel::-webkit-scrollbar-thumb{background:var(--line2); border-radius:6px; border:2px solid transparent; background-clip:padding-box}
+.panel::-webkit-scrollbar-track{background:transparent}
+
+.sec{margin-bottom:22px}
+.sec-h{display:flex; align-items:center; justify-content:space-between; margin-bottom:11px}
+.sec-h h2{font-family:var(--pix); font-size:10px; letter-spacing:1px; color:var(--ink-dim); margin:0; text-transform:uppercase}
+.sec-h .hint{font-size:10.5px; color:var(--ink-faint)}
+
+/* palette */
+.palette{display:grid; grid-template-columns:repeat(6,1fr); gap:7px}
+.swatch{
+  aspect-ratio:1; border-radius:7px; cursor:pointer; position:relative;
+  border:1px solid rgba(255,255,255,.12); box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);
+  transition:transform .1s, box-shadow .15s;
+}
+.swatch:hover{transform:translateY(-2px) scale(1.04)}
+.swatch.sel{box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--amber), 0 6px 14px -4px rgba(255,180,84,.6)}
+.swatch .num{position:absolute; left:3px; top:2px; font-size:8px; font-weight:700; color:rgba(0,0,0,.55); text-shadow:0 0 2px rgba(255,255,255,.4)}
+.swatch.empty{background:
+  linear-gradient(45deg,#2a3547 25%,transparent 25%,transparent 75%,#2a3547 75%),
+  linear-gradient(45deg,#2a3547 25%,#1a2434 25%,#1a2434 75%,#2a3547 75%);
+  background-size:10px 10px; background-position:0 0,5px 5px}
+.swatch.empty.sel{box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--coral)}
+
+/* tools */
+.tools{display:grid; grid-template-columns:repeat(4,1fr); gap:7px}
+.tool{
+  aspect-ratio:1; border-radius:9px; background:var(--panel2); border:1px solid var(--line2);
+  color:var(--ink-dim); cursor:pointer; display:grid; place-items:center; position:relative;
+  transition:transform .1s, background .15s, color .15s, border-color .15s;
+}
+.tool svg{width:20px; height:20px}
+.tool:hover{background:var(--panel3); color:var(--ink); transform:translateY(-2px)}
+.tool.sel{background:linear-gradient(135deg,rgba(255,180,84,.22),rgba(255,138,61,.14)); border-color:var(--amber); color:var(--amber);
+  box-shadow:0 6px 16px -6px rgba(255,180,84,.5)}
+.tool .k{position:absolute; right:4px; bottom:3px; font-size:8px; color:var(--ink-faint); font-weight:700}
+.tool.sel .k{color:var(--amber)}
+
+/* layers */
+.layers{display:flex; flex-direction:column; gap:6px}
+.layer{
+  display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:8px;
+  background:var(--panel2); border:1px solid var(--line); cursor:pointer; transition:border-color .15s, background .15s;
+}
+.layer:hover{border-color:var(--line2)}
+.layer.sel{border-color:var(--teal); background:linear-gradient(135deg,rgba(55,214,196,.14),rgba(55,214,196,.05))}
+.layer .eye{width:20px; height:20px; border:none; background:none; color:var(--ink-dim); cursor:pointer; display:grid; place-items:center; padding:0}
+.layer .eye svg{width:16px; height:16px}
+.layer .eye.off{color:var(--ink-faint); opacity:.5}
+.layer .lname{flex:1; font-size:12.5px; font-weight:600}
+.layer .lname input{width:100%; background:transparent; border:none; color:var(--ink); font:inherit; font-weight:600; outline:none}
+.layer .lname input:focus{border-bottom:1px solid var(--teal)}
+.layer .cnt{font-size:10px; color:var(--ink-faint); font-variant-numeric:tabular-nums}
+.layer .del{width:20px; height:20px; border:none; background:none; color:var(--ink-faint); cursor:pointer; display:grid; place-items:center; padding:0; border-radius:5px}
+.layer .del:hover{color:var(--coral); background:rgba(255,107,107,.12)}
+.layer .del svg{width:14px; height:14px}
+.layer .del:disabled{opacity:.25; cursor:not-allowed}
+.add-layer{margin-top:8px; width:100%; justify-content:center}
+
+/* ---------- stage ---------- */
+.stage{display:flex; flex-direction:column; min-width:0; min-height:0}
+.stage-bar{
+  display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid var(--line);
+  background:rgba(11,15,22,.5); flex-wrap:wrap;
+}
+.zoom{display:flex; align-items:center; gap:2px; background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:3px}
+.zoom button{width:30px; height:28px; border:none; background:none; color:var(--ink-dim); cursor:pointer; border-radius:6px; font-weight:700; font-size:15px}
+.zoom button:hover{background:var(--panel3); color:var(--ink)}
+.zoom .zval{min-width:52px; text-align:center; font-size:12px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums}
+.toggles{display:flex; gap:6px}
+.tog{font-size:11px; font-weight:600; padding:6px 10px; border-radius:7px; border:1px solid var(--line2); background:var(--panel2); color:var(--ink-dim); cursor:pointer; transition:.15s}
+.tog:hover{color:var(--ink)}
+.tog.on{background:linear-gradient(135deg,rgba(55,214,196,.2),rgba(55,214,196,.08)); border-color:var(--teal); color:var(--teal)}
+.readout{margin-left:auto; display:flex; gap:16px; font-size:11.5px; color:var(--ink-dim); font-variant-numeric:tabular-nums}
+.readout b{color:var(--ink); font-weight:700}
+.readout .k{color:var(--ink-faint); text-transform:uppercase; letter-spacing:1px; font-size:9.5px; margin-right:5px}
+
+.canvas-wrap{flex:1; position:relative; overflow:auto; display:grid; place-items:center; padding:26px;
+  background:
+    radial-gradient(600px 400px at 50% 40%, rgba(255,255,255,.02), transparent 70%);
+}
+.canvas-wrap::-webkit-scrollbar{width:12px; height:12px}
+.canvas-wrap::-webkit-scrollbar-thumb{background:var(--line2); border-radius:8px; border:3px solid transparent; background-clip:padding-box}
+#board{
+  image-rendering:pixelated; image-rendering:crisp-edges;
+  border-radius:4px; cursor:crosshair; touch-action:none;
+  box-shadow:0 0 0 1px var(--line2), 0 30px 60px -20px rgba(0,0,0,.8), 0 0 0 6px rgba(0,0,0,.25);
+  transition:box-shadow .2s;
+}
+#board.flash{box-shadow:0 0 0 1px var(--teal), 0 0 40px 4px rgba(55,214,196,.5), 0 30px 60px -20px rgba(0,0,0,.8)}
+
+/* ---------- inspector ---------- */
+.field{margin-bottom:12px}
+.field label{display:block; font-size:10px; text-transform:uppercase; letter-spacing:1.5px; color:var(--ink-faint); margin-bottom:6px}
+.field input[type=text]{width:100%; background:var(--panel2); border:1px solid var(--line2); color:var(--ink);
+  padding:9px 11px; border-radius:8px; font:inherit; font-weight:600; outline:none; transition:border-color .15s}
+.field input[type=text]:focus{border-color:var(--amber)}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.num{display:flex; align-items:center; gap:6px; background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:4px}
+.num input{width:100%; background:none; border:none; color:var(--ink); font:inherit; font-weight:700; text-align:center; outline:none; font-variant-numeric:tabular-nums}
+.num .step{width:26px; height:26px; border:none; background:var(--panel3); color:var(--ink-dim); border-radius:6px; cursor:pointer; font-weight:700}
+.num .step:hover{color:var(--amber)}
+.stat{display:flex; justify-content:space-between; align-items:center; padding:9px 11px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; margin-bottom:8px}
+.stat .lab{font-size:11px; color:var(--ink-dim); text-transform:uppercase; letter-spacing:1px}
+.stat .val{font-weight:700; font-variant-numeric:tabular-nums}
+.stat .val.big{font-family:var(--pix); font-size:16px; color:var(--amber)}
+.stat .val.teal{color:var(--teal)}
+.stat .val.coral{color:var(--coral)}
+.stat .val.lime{color:var(--lime)}
+.stat .val.blue{color:var(--blue)}
+.mini{font-size:11px; color:var(--ink-faint); line-height:1.5}
+.mini kbd{background:var(--panel3); border:1px solid var(--line2); border-radius:4px; padding:1px 5px; font-family:var(--mono); font-size:10px; color:var(--ink-dim)}
+
+/* ---------- statusbar ---------- */
+.statusbar{
+  display:flex; align-items:center; gap:16px; padding:8px 18px; border-top:1px solid var(--line);
+  background:rgba(11,15,22,.7); font-size:11.5px; color:var(--ink-dim);
+}
+.statusbar .dot{width:8px; height:8px; border-radius:50%; background:var(--lime); box-shadow:0 0 8px var(--lime); animation:pulse 2.4s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.statusbar .grow{flex:1}
+.statusbar .tip{color:var(--ink-faint)}
+.statusbar .tip b{color:var(--amber)}
+
+/* ---------- toasts ---------- */
+.toasts{position:fixed; right:18px; bottom:52px; z-index:50; display:flex; flex-direction:column; gap:8px; align-items:flex-end}
+.toast{
+  background:var(--panel3); border:1px solid var(--line2); border-left:3px solid var(--teal);
+  color:var(--ink); padding:10px 14px; border-radius:9px; font-size:12.5px; font-weight:600;
+  box-shadow:var(--shadow); display:flex; align-items:center; gap:9px;
+  animation:slidein .28s cubic-bezier(.2,.9,.3,1.2);
+}
+.toast.warn{border-left-color:var(--amber)}
+.toast.err{border-left-color:var(--coral)}
+.toast svg{width:15px; height:15px; color:var(--teal)}
+.toast.warn svg{color:var(--amber)} .toast.err svg{color:var(--coral)}
+.toast.out{animation:slideout .3s forwards}
+@keyframes slidein{from{opacity:0; transform:translateX(30px)}to{opacity:1; transform:none}}
+@keyframes slideout{to{opacity:0; transform:translateX(30px)}}
+
+/* ---------- modal ---------- */
+.overlay{position:fixed; inset:0; z-index:60; background:rgba(6,9,14,.72); backdrop-filter:blur(4px);
+  display:none; place-items:center; padding:20px}
+.overlay.show{display:grid; animation:fade .2s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.modal{width:min(560px,100%); background:var(--panel); border:1px solid var(--line2); border-radius:14px;
+  box-shadow:var(--shadow); overflow:hidden; animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes pop{from{opacity:0; transform:scale(.96) translateY(8px)}to{opacity:1; transform:none}}
+.modal header{display:flex; align-items:center; justify-content:space-between; padding:16px 18px; border-bottom:1px solid var(--line)}
+.modal header h3{font-family:var(--pix); font-size:12px; margin:0; letter-spacing:1px}
+.modal .body{padding:18px; max-height:60vh; overflow:auto}
+.modal footer{display:flex; justify-content:flex-end; gap:8px; padding:14px 18px; border-top:1px solid var(--line); background:rgba(0,0,0,.15)}
+.modal .close{width:32px; height:32px; border:none; background:var(--panel2); color:var(--ink-dim); border-radius:8px; cursor:pointer; display:grid; place-items:center}
+.modal .close:hover{color:var(--coral)}
+.modal .close svg{width:16px; height:16px}
+.drop{border:2px dashed var(--line2); border-radius:12px; padding:26px; text-align:center; color:var(--ink-dim); cursor:pointer; transition:.15s}
+.drop:hover,.drop.over{border-color:var(--amber); background:rgba(255,180,84,.06); color:var(--ink)}
+.drop svg{width:34px; height:34px; color:var(--amber); margin-bottom:8px}
+.drop b{display:block; color:var(--ink); font-weight:700; margin-bottom:4px}
+.saved-list{display:flex; flex-direction:column; gap:8px}
+.saved-item{display:flex; align-items:center; gap:12px; padding:11px 13px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; transition:.15s}
+.saved-item:hover{border-color:var(--line2)}
+.saved-item .meta{flex:1; min-width:0}
+.saved-item .meta b{display:block; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.saved-item .meta span{font-size:11px; color:var(--ink-faint)}
+.saved-item .acts{display:flex; gap:6px}
+.saved-item .acts button{width:32px; height:32px; border:1px solid var(--line2); background:var(--panel3); color:var(--ink-dim); border-radius:7px; cursor:pointer; display:grid; place-items:center}
+.saved-item .acts button:hover{color:var(--ink)}
+.saved-item .acts button.d:hover{color:var(--coral); border-color:var(--coral)}
+.saved-item .acts svg{width:15px; height:15px}
+.empty-note{text-align:center; color:var(--ink-faint); padding:24px; font-size:12.5px}
+
+@media (max-width:1080px){
+  .workspace{grid-template-columns:230px 1fr 230px}
+}
+@media (max-width:820px){
+  body{overflow:auto}
+  .app{height:auto; min-height:100vh}
+  .workspace{grid-template-columns:1fr}
+  .panel{border:none; border-bottom:1px solid var(--line)}
+  .panel.right{border-left:none}
+  .canvas-wrap{min-height:60vh}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"></div>
+      <div>
+        <h1>PIXEL<b>FORGE</b></h1>
+        <div class="sub">Tile · Level · Editor</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="top-actions">
+      <button class="btn icon" id="undoBtn" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+      <button class="btn icon" id="redoBtn" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+      <button class="btn" id="exportBtn" title="Export PNG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>Export</button>
+      <button class="btn" id="loadBtn" title="Load level"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5-5 5 5"/><path d="M12 5v10"/></svg>Load</button>
+      <button class="btn primary" id="saveBtn" title="Save level (Ctrl+S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>Save</button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT -->
+    <aside class="panel left">
+      <div class="sec">
+        <div class="sec-h"><h2>Palette</h2><span class="hint">1–9 · 0 = erase</span></div>
+        <div class="palette" id="palette"></div>
+      </div>
+      <div class="sec">
+        <div class="sec-h"><h2>Tools</h2><span class="hint">click to pick</span></div>
+        <div class="tools" id="tools"></div>
+      </div>
+      <div class="sec">
+        <div class="sec-h"><h2>Layers</h2><span class="hint">top → bottom</span></div>
+        <div class="layers" id="layers"></div>
+        <button class="btn add-layer" id="addLayer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add layer</button>
+      </div>
+    </aside>
+
+    <!-- CENTER -->
+    <main class="stage">
+      <div class="stage-bar">
+        <div class="zoom">
+          <button id="zoomOut" title="Zoom out">−</button>
+          <span class="zval" id="zoomVal">16×</span>
+          <button id="zoomIn" title="Zoom in">+</button>
+        </div>
+        <div class="toggles">
+          <button class="tog on" id="gridTog">Grid</button>
+          <button class="tog" id="previewTog">Preview</button>
+        </div>
+        <div class="readout">
+          <span><span class="k">Tile</span><b id="coord">–</b></span>
+          <span><span class="k">Size</span><b id="sizeOut">32×18</b></span>
+          <span><span class="k">Zoom</span><b id="zoomOut2">16×</b></span>
+        </div>
+      </div>
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="board"></canvas>
+      </div>
+    </main>
+
+    <!-- RIGHT -->
+    <aside class="panel right">
+      <div class="sec">
+        <div class="sec-h"><h2>Level</h2></div>
+        <div class="field">
+          <label>Name</label>
+          <input type="text" id="levelName" value="Untitled Level" spellcheck="false">
+        </div>
+        <div class="field">
+          <label>Dimensions</label>
+          <div class="grid2">
+            <div class="num"><button class="step" data-dim="w" data-dir="-1">−</button><input type="number" id="dimW" min="4" max="128" value="32"><button class="step" data-dim="w" data-dir="1">+</button></div>
+            <div class="num"><button class="step" data-dim="h" data-dir="-1">−</button><input type="number" id="dimH" min="4" max="128" value="18"><button class="step" data-dim="h" data-dir="1">+</button></div>
+          </div>
+        </div>
+        <button class="btn" id="resizeBtn" style="width:100%;justify-content:center;margin-bottom:14px">Apply size</button>
+      </div>
+
+      <div class="sec">
+        <div class="sec-h"><h2>Stats</h2></div>
+        <div class="stat"><span class="lab">Tiles placed</span><span class="val big" id="statTiles">0</span></div>
+        <div class="stat"><span class="lab">Layers</span><span class="val teal" id="statLayers">2</span></div>
+        <div class="stat"><span class="lab">Palette used</span><span class="val lime" id="statColors">0</span></div>
+        <div class="stat"><span class="lab">Coverage</span><span class="val blue" id="statCover">0%</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-h"><h2>Shortcuts</h2></div>
+        <div class="mini">
+          <kbd>B</kbd> brush · <kbd>E</kbd> eraser · <kbd>F</kbd> fill · <kbd>I</kbd> eyedropper · <kbd>L</kbd> line · <kbd>R</kbd> rect<br>
+          <kbd>1</kbd>–<kbd>9</kbd> pick tile · <kbd>0</kbd> erase · <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> undo/redo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Ctrl</kbd>+<kbd>E</kbd> export · <kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd> zoom · <kbd>G</kbd> grid · <kbd>P</kbd> preview
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- STATUS -->
+  <footer class="statusbar">
+    <span class="dot"></span>
+    <span id="statusMsg">Ready — pick a tile and start painting.</span>
+    <span class="grow"></span>
+    <span class="tip">Right-click = <b>erase</b> · middle-click = <b>pick</b></span>
+  </footer>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<!-- SAVE MODAL -->
+<div class="overlay" id="saveOverlay">
+  <div class="modal">
+    <header><h3>Save Level</h3><button class="close" data-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+    <div class="body">
+      <div class="field"><label>Level name</label><input type="text" id="saveName" spellcheck="false"></div>
+      <div class="mini">Saves to your browser (localStorage) and downloads a <b>.json</b> file you can share or re-import.</div>
+    </div>
+    <footer>
+      <button class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary" id="doSave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>Save &amp; download</button>
+    </footer>
+  </div>
+</div>
+
+<!-- LOAD MODAL -->
+<div class="overlay" id="loadOverlay">
+  <div class="modal">
+    <header><h3>Load Level</h3><button class="close" data-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+    <div class="body">
+      <div class="drop" id="drop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5-5 5 5"/><path d="M12 5v10"/></svg>
+        <b>Drop a .json file here</b>or click to browse
+      </div>
+      <input type="file" id="fileInput" accept="application/json,.json" hidden>
+      <div class="sec-h" style="margin:18px 0 10px"><h2>Saved in browser</h2></div>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+    <footer><button class="btn ghost" data-close>Close</button></footer>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============ constants ============ */
+const PALETTE = [
+  {name:'Empty',   color:null},
+  {name:'Grass',   color:'#57b94a'},
+  {name:'Dirt',    color:'#8a5a34'},
+  {name:'Stone',   color:'#7c8794'},
+  {name:'Water',   color:'#2f8fd6'},
+  {name:'Sand',    color:'#e6c878'},
+  {name:'Wood',    color:'#b07a3c'},
+  {name:'Lava',    color:'#ff5a2c'},
+  {name:'Snow',    color:'#eef4fb'},
+  {name:'Sky',     color:'#7ec8ff'},
+  {name:'Gold',    color:'#ffcf3f'},
+  {name:'Ruby',    color:'#e0455f'},
+  {name:'Void',    color:'#161a24'},
+];
+const TOOLS = [
+  {id:'brush',      name:'Brush',      key:'B', icon:'<path d="M9.06 11.9 18.5 2.5a2.12 2.12 0 0 1 3 3L12 15"/><path d="M6 12c-1.5 1.5-2 5-2 5s3.5-.5 5-2"/>'},
+  {id:'eraser',     name:'Eraser',     key:'E', icon:'<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>'},
+  {id:'fill',       name:'Fill',       key:'F', icon:'<path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/>'},
+  {id:'picker',     name:'Pick',       key:'I', icon:'<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>'},
+  {id:'line',       name:'Line',       key:'L', icon:'<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>'},
+  {id:'rect',       name:'Rect',       key:'R', icon:'<rect x="3" y="3" width="18" height="18" rx="2"/>'},
+  {id:'rectfill',   name:'Rect Fill',  key:'Q', icon:'<rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" stroke="none"/><rect x="3" y="3" width="18" height="18" rx="2"/>'},
+  {id:'clear',      name:'Clear',      key:'X', icon:'<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'},
+];
+const LS_KEY = 'pixelforge.levels.v1';
+const ZOOMS = [4,6,8,10,12,16,20,24,32,40,48];
+
+/* ============ state ============ */
+const state = {
+  width:32, height:18,
+  layers:[
+    {id:'bg', name:'Background', visible:true, data:new Uint8Array(32*18)},
+    {id:'fg', name:'Foreground', visible:true, data:new Uint8Array(32*18)},
+  ],
+  activeLayer:1,
+  tool:'brush',
+  color:1,
+  zoom:16,
+  showGrid:true,
+  preview:false,
+  undo:[], redo:[],
+  dirty:false,
+};
+let drag=null, preview=null, rafPending=false;
+
+/* ============ dom ============ */
+const $ = s=>document.querySelector(s);
+const canvas=$('#board'), ctx=canvas.getContext('2d');
+const wrap=$('#canvasWrap');
+
+/* ============ helpers ============ */
+const idx=(x,y)=>y*state.width+x;
+const inb=(x,y)=>x>=0&&y>=0&&x<state.width&&y<state.height;
+const activeData=()=>state.layers[state.activeLayer].data;
+const cloneLayers=()=>state.layers.map(l=>({id:l.id,name:l.name,visible:l.visible,data:l.data.slice()}));
+const sameLayers=(a,b)=>a.length===b.length&&a.every((l,i)=>l.id===b[i].id&&l.name===b[i].name&&l.visible===b[i].visible&&l.data.every((v,j)=>v===b[j].data[j]));
+function pushUndo(){ state.undo.push(cloneLayers()); if(state.undo.length>120)state.undo.shift(); state.redo.length=0; updateUndoBtns(); }
+function undo(){ if(!state.undo.length)return; state.redo.push(cloneLayers()); state.layers=state.undo.pop(); if(state.activeLayer>=state.layers.length)state.activeLayer=state.layers.length-1; render(); renderLayers(); updateStats(); updateUndoBtns(); flash(); }
+function redo(){ if(!state.redo.length)return; state.undo.push(cloneLayers()); state.layers=state.redo.pop(); if(state.activeLayer>=state.layers.length)state.activeLayer=state.layers.length-1; render(); renderLayers(); updateStats(); updateUndoBtns(); flash(); }
+function updateUndoBtns(){ $('#undoBtn').disabled=!state.undo.length; $('#redoBtn').disabled=!state.redo.length; }
+function flash(){ canvas.classList.add('flash'); setTimeout(()=>canvas.classList.remove('flash'),260); }
+
+/* ============ rendering ============ */
+function scheduleRender(){ if(rafPending)return; rafPending=true; requestAnimationFrame(()=>{rafPending=false; render();}); }
+function render(){
+  const W=state.width, H=state.height, z=state.zoom;
+  canvas.width=W*z; canvas.height=H*z;
+  ctx.imageSmoothingEnabled=false;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // checkerboard for empty
+  const cs=Math.max(2,Math.round(z/2));
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    ctx.fillStyle=((x+y)&1)?'#1b2434':'#141c29';
+    ctx.fillRect(x*z,y*z,z,z);
+  }
+  // tiles
+  for(const layer of state.layers){
+    if(!layer.visible)continue;
+    const d=layer.data;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const t=d[idx(x,y)]; if(!t)continue;
+      ctx.fillStyle=PALETTE[t].color;
+      ctx.fillRect(x*z,y*z,z,z);
+    }
+  }
+  // grid
+  if(state.showGrid && !state.preview && z>=6){
+    ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let x=1;x<W;x++){ctx.moveTo(x*z+.5,0);ctx.lineTo(x*z+.5,H*z);}
+    for(let y=1;y<H;y++){ctx.moveTo(0,y*z+.5);ctx.lineTo(W*z,y*z+.5);}
+    ctx.stroke();
+  }
+  // preview overlay
+  if(preview){
+    const c=preview.color==null?'rgba(255,107,107,.5)':PALETTE[preview.color].color;
+    ctx.fillStyle=c;
+    for(const [x,y] of preview.cells) if(inb(x,y)) ctx.fillRect(x*z,y*z,z,z);
+  }
+}
+
+/* ============ painting ============ */
+function paintCell(x,y){
+  if(!inb(x,y))return;
+  const d=activeData();
+  if(state.tool==='eraser'){ if(d[idx(x,y)]!==0){d[idx(x,y)]=0; scheduleRender();} }
+  else if(state.tool==='brush'){ if(d[idx(x,y)]!==state.color){d[idx(x,y)]=state.color; scheduleRender();} }
+}
+function floodFill(x,y){
+  const d=activeData(), target=d[idx(x,y)];
+  if(target===state.color)return;
+  const st=[[x,y]];
+  while(st.length){
+    const [cx,cy]=st.pop();
+    if(!inb(cx,cy)||d[idx(cx,cy)]!==target)continue;
+    d[idx(cx,cy)]=state.color;
+    st.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+  }
+}
+function lineCells(x0,y0,x1,y1){
+  const cells=[]; let dx=Math.abs(x1-x0),dy=Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1,err=dx-dy;
+  while(true){ cells.push([x0,y0]); if(x0===x1&&y0===y1)break; const e2=2*err; if(e2>-dy){err-=dy;x0+=sx;} if(e2<dx){err+=dx;y0+=sy;} }
+  return cells;
+}
+function rectCells(x0,y0,x1,y1,fill){
+  const cells=[]; const xa=Math.min(x0,x1),xb=Math.max(x0,x1),ya=Math.min(y0,y1),yb=Math.max(y0,y1);
+  for(let y=ya;y<=yb;y++)for(let x=xa;x<=xb;x++){
+    if(fill||x===xa||x===xb||y===ya||y===yb)cells.push([x,y]);
+  }
+  return cells;
+}
+function applyCells(cells){ const d=activeData(); for(const [x,y] of cells) if(inb(x,y)) d[idx(x,y)]=state.color; }
+
+/* ============ pointer ============ */
+function tileFromEvent(e){
+  const r=canvas.getBoundingClientRect();
+  const x=Math.floor((e.clientX-r.left)/state.zoom);
+  const y=Math.floor((e.clientY-r.top)/state.zoom);
+  return {x,y};
+}
+canvas.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const {x,y}=tileFromEvent(e);
+  if(!inb(x,y))return;
+  const btn=e.button;
+  if(btn===1 || state.tool==='picker'){ pick(x,y); return; }
+  const erase = btn===2;
+  const color = erase?0:state.color;
+  pushUndo();
+  if(state.tool==='brush'||state.tool==='eraser'){
+    drag={mode:'paint',erase};
+    activeData()[idx(x,y)] = erase?0:state.color;
+    render();
+  } else if(state.tool==='fill'){
+    const d=activeData(); const target=d[idx(x,y)];
+    if(target!==color){
+      const st=[[x,y]];
+      while(st.length){const [cx,cy]=st.pop(); if(!inb(cx,cy)||d[idx(cx,cy)]!==target)continue; d[idx(cx,cy)]=color; st.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);}
+      render();
+    }
+  } else if(state.tool==='line'||state.tool==='rect'||state.tool==='rectfill'){
+    drag={mode:'shape',sx:x,sy:y};
+  } else if(state.tool==='clear'){
+    activeData().fill(0); render(); updateStats();
+  }
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+  const {x,y}=tileFromEvent(e);
+  $('#coord').textContent = inb(x,y)?`${x}, ${y}`:'–';
+  if(!drag)return;
+  if(drag.mode==='paint'){ paintCell(x,y); }
+  else if(drag.mode==='shape'){
+    const color=state.color;
+    if(state.tool==='line') preview={cells:lineCells(drag.sx,drag.sy,x,y),color};
+    else preview={cells:rectCells(drag.sx,drag.sy,x,y,state.tool==='rectfill'),color};
+    render();
+  }
+});
+function endDrag(e){
+  if(!drag)return;
+  if(drag.mode==='shape'){
+    const {x,y}=tileFromEvent(e);
+    let cells;
+    if(state.tool==='line') cells=lineCells(drag.s

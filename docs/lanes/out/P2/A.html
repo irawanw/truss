@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Meadow — a walking demo</title>
+<style>
+  :root{
+    --ink:#12301f; --ink-soft:#3a5a45; --paper:#f6f1e4; --paper-2:#efe7d3;
+    --accent:#e07a2b; --accent-2:#2f8f5b; --line:rgba(18,48,31,.16);
+    --shadow:0 18px 40px -18px rgba(18,48,31,.55);
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--sans);color:var(--ink);background:#0b1a12;overflow:hidden;-webkit-font-smoothing:antialiased}
+  canvas{display:block;position:fixed;inset:0;z-index:0}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .6s ease}
+  #hud.show{opacity:1}
+
+  .brand{position:absolute;top:26px;left:30px;display:flex;align-items:center;gap:14px}
+  .brand .mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(150deg,#3fae6b,#1f7a49);
+    display:grid;place-items:center;box-shadow:var(--shadow);border:1px solid rgba(255,255,255,.25)}
+  .brand .mark svg{width:24px;height:24px}
+  .brand .txt h1{font-family:var(--serif);font-weight:600;font-size:23px;letter-spacing:.2px;line-height:1}
+  .brand .txt p{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-soft);margin-top:5px}
+
+  .clock{position:absolute;top:26px;right:30px;text-align:right}
+  .clock .time{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:.02em;line-height:1}
+  .clock .phase{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--ink-soft);margin-top:6px}
+
+  .compass{position:absolute;top:96px;right:30px;width:118px;height:118px;border-radius:50%;
+    background:radial-gradient(circle at 50% 38%,var(--paper),var(--paper-2));
+    border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden}
+  .compass .ring{position:absolute;inset:0;transform-origin:50% 50%;transition:transform .08s linear}
+  .compass .tick{position:absolute;left:50%;top:50%;width:2px;height:9px;background:var(--ink-soft);
+    transform:translate(-50%,-50%) rotate(var(--r)) translateY(-46px)}
+  .compass .tick.major{height:13px;width:2.5px;background:var(--ink)}
+  .compass .lbl{position:absolute;left:50%;top:50%;font-family:var(--serif);font-weight:700;font-size:13px;
+    color:var(--ink);transform:translate(-50%,-50%) rotate(var(--r)) translateY(-33px)}
+  .compass .needle{position:absolute;left:50%;top:50%;width:0;height:0;
+    border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:34px solid var(--accent);
+    transform:translate(-50%,-100%);filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}
+  .compass .hub{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:50%;background:var(--ink);
+    transform:translate(-50%,-50%);box-shadow:0 0 0 3px var(--paper)}
+
+  .stats{position:absolute;left:30px;bottom:30px;display:flex;gap:10px}
+  .stat{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:11px 15px;min-width:96px;
+    box-shadow:var(--shadow)}
+  .stat .k{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-soft)}
+  .stat .v{font-family:var(--mono);font-size:22px;font-weight:600;margin-top:3px}
+  .stat .v small{font-size:12px;color:var(--ink-soft);font-weight:400}
+
+  .hint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;
+    background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:9px 16px;box-shadow:var(--shadow);
+    font-size:12.5px;color:var(--ink-soft);transition:opacity .5s ease}
+  .hint.hide{opacity:0}
+  .hint b{color:var(--ink);font-weight:600}
+  .hint .sep{width:1px;height:14px;background:var(--line)}
+
+  .reticle{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);
+    transition:transform .18s ease,opacity .3s ease}
+  .reticle .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:var(--paper);
+    transform:translate(-50%,-50%);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+  .reticle .ring{position:absolute;inset:0;border:1.5px solid rgba(246,241,228,.75);border-radius:50%;
+    transform:scale(.55);opacity:.5;transition:transform .18s ease,opacity .18s ease}
+  .reticle.hot .ring{transform:scale(1);opacity:1;border-color:var(--accent)}
+  .reticle.hot .dot{background:var(--accent)}
+
+  /* ---------- Start overlay ---------- */
+  #start{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;
+    background:linear-gradient(180deg,rgba(11,26,18,.15) 0%,rgba(11,26,18,.05) 45%,rgba(11,26,18,.72) 100%);
+    transition:opacity .7s ease,visibility .7s}
+  #start.hidden{opacity:0;visibility:hidden}
+  .start-inner{padding:0 0 64px 64px;max-width:640px}
+  .eyebrow{font-size:12px;letter-spacing:.34em;text-transform:uppercase;color:#f6f1e4;opacity:.85;margin-bottom:18px}
+  .start-inner h2{font-family:var(--serif);font-weight:600;font-size:clamp(46px,8vw,92px);line-height:.92;
+    color:#f6f1e4;text-shadow:0 10px 40px rgba(0,0,0,.4)}
+  .start-inner h2 em{font-style:italic;color:#ffd9a8}
+  .start-inner p{margin-top:20px;font-size:16px;line-height:1.6;color:#e9e2d0;max-width:460px;
+    text-shadow:0 2px 12px rgba(0,0,0,.4)}
+  .keys{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  .key{display:flex;align-items:center;gap:9px;background:rgba(246,241,228,.12);border:1px solid rgba(246,241,228,.28);
+    border-radius:10px;padding:8px 12px;color:#f6f1e4;font-size:13px;backdrop-filter:blur(4px)}
+  .key kbd{font-family:var(--mono);font-size:12px;background:#f6f1e4;color:#12301f;border-radius:6px;
+    padding:3px 8px;font-weight:700;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+  .enter{margin-top:34px;display:inline-flex;align-items:center;gap:12px;cursor:pointer;pointer-events:auto;
+    background:var(--accent);color:#1a0f06;border:none;border-radius:999px;padding:15px 26px;font-size:15px;
+    font-weight:700;letter-spacing:.02em;box-shadow:0 14px 30px -10px rgba(224,122,43,.7);
+    transition:transform .18s ease,box-shadow .18s ease,background .18s}
+  .enter:hover{transform:translateY(-2px);background:#f08a3c;box-shadow:0 20px 40px -12px rgba(224,122,43,.85)}
+  .enter:active{transform:translateY(0)}
+  .enter .arrow{transition:transform .18s}
+  .enter:hover .arrow{transform:translateX(4px)}
+  .note{margin-top:16px;font-size:12px;color:#d8d0bd;opacity:.8}
+
+  @media (max-width:640px){
+    .start-inner{padding:0 24px 40px}
+    .compass{display:none}
+    .stats{gap:8px}.stat{min-width:78px;padding:9px 11px}.stat .v{font-size:18px}
+    .brand .txt p{display:none}
+  }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="brand">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 21c0-6 0-9 0-13M12 8c-3 0-5-2-5-5 3 0 5 2 5 5Zm0 0c3 0 5-2 5-5-3 0-5 2-5 5Z" stroke="#f6f1e4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="txt"><h1>Meadow</h1><p>a walking demo</p></div>
+  </div>
+
+  <div class="clock"><div class="time" id="time">10:00</div><div class="phase" id="phase">morning</div></div>
+
+  <div class="compass">
+    <div class="ring" id="ring">
+      <div class="tick major" style="--r:0deg"></div><div class="tick" style="--r:45deg"></div>
+      <div class="tick major" style="--r:90deg"></div><div class="tick" style="--r:135deg"></div>
+      <div class="tick major" style="--r:180deg"></div><div class="tick" style="--r:225deg"></div>
+      <div class="tick major" style="--r:270deg"></div><div class="tick" style="--r:315deg"></div>
+      <div class="lbl" style="--r:0deg">N</div><div class="lbl" style="--r:90deg">E</div>
+      <div class="lbl" style="--r:180deg">S</div><div class="lbl" style="--r:270deg">W</div>
+    </div>
+    <div class="needle"></div><div class="hub"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Speed</div><div class="v"><span id="speed">0.0</span> <small>m/s</small></div></div>
+    <div class="stat"><div class="k">Distance</div><div class="v"><span id="dist">0</span> <small>m</small></div></div>
+    <div class="stat"><div class="k">Heading</div><div class="v"><span id="head">N</span></div></div>
+  </div>
+
+  <div class="hint" id="hint"><b>WASD</b> walk<span class="sep"></span><b>Shift</b> run<span class="sep"></span><b>Mouse</b> look<span class="sep"></span><b>Esc</b> release</div>
+
+  <div class="reticle" id="reticle"><div class="ring"></div><div class="dot"></div></div>
+</div>
+
+<div id="start">
+  <div class="start-inner">
+    <div class="eyebrow">Three.js · pointer-lock · procedural</div>
+    <h2>Walk the <em>meadow</em></h2>
+    <p>A quiet field of grass, scattered stones, and a handful of trees under a moving sun. Step in and wander.</p>
+    <div class="keys">
+      <div class="key"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</div>
+      <div class="key"><kbd>Shift</kbd> run</div>
+      <div class="key"><kbd>Mouse</kbd> look</div>
+      <div class="key"><kbd>Esc</kbd> release</div>
+    </div>
+    <button class="enter" id="enter">Enter the meadow <span class="arrow">→</span></button>
+    <div class="note">Click anywhere to lock the pointer. Your browser may ask for permission.</div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ---------------- helpers ---------------- */
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+const rand=(a,b)=>a+Math.random()*(b-a);
+const randInt=(a,b)=>Math.floor(rand(a,b+1));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const easeOutBack=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutCubic=x=>1-Math.pow(1-x,3);
+const easeInOutCubic=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const easeOutQuint=x=>1-Math.pow(1-x,5);
+const easeOutExpo=x=>x===1?1:1-Math.pow(2,-10*x);
+const easeOutElastic=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad=x=>1-(1-x)*(1-x);
+const easeOutCubic2=x=>1-Math.pow(1-x,3);
+const easeOutQuart=x=>1-Math.pow(1-x,4);
+const easeOutQuint2=x=>1-Math.pow(1-x,5);
+const easeOutBack2=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic2=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce2=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc2=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine2=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad2=x=>1-(1-x)*(1-x);
+const easeOutCubic3=x=>1-Math.pow(1-x,3);
+const easeOutQuart2=x=>1-Math.pow(1-x,4);
+const easeOutQuint3=x=>1-Math.pow(1-x,5);
+const easeOutBack3=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic3=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce3=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc3=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine3=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad3=x=>1-(1-x)*(1-x);
+const easeOutCubic4=x=>1-Math.pow(1-x,3);
+const easeOutQuart3=x=>1-Math.pow(1-x,4);
+const easeOutQuint4=x=>1-Math.pow(1-x,5);
+const easeOutBack4=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic4=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce4=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc4=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine4=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad4=x=>1-(1-x)*(1-x);
+const easeOutCubic5=x=>1-Math.pow(1-x,3);
+const easeOutQuart4=x=>1-Math.pow(1-x,4);
+const easeOutQuint5=x=>1-Math.pow(1-x,5);
+const easeOutBack5=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic5=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce5=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc5=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine5=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad5=x=>1-(1-x)*(1-x);
+const easeOutCubic6=x=>1-Math.pow(1-x,3);
+const easeOutQuart5=x=>1-Math.pow(1-x,4);
+const easeOutQuint6=x=>1-Math.pow(1-x,5);
+const easeOutBack6=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic6=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce6=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc6=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine6=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad6=x=>1-(1-x)*(1-x);
+const easeOutCubic7=x=>1-Math.pow(1-x,3);
+const easeOutQuart6=x=>1-Math.pow(1-x,4);
+const easeOutQuint7=x=>1-Math.pow(1-x,5);
+const easeOutBack7=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic7=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce7=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc7=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine7=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad7=x=>1-(1-x)*(1-x);
+const easeOutCubic8=x=>1-Math.pow(1-x,3);
+const easeOutQuart7=x=>1-Math.pow(1-x,4);
+const easeOutQuint8=x=>1-Math.pow(1-x,5);
+const easeOutBack8=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic8=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce8=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc8=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine8=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad8=x=>1-(1-x)*(1-x);
+const easeOutCubic9=x=>1-Math.pow(1-x,3);
+const easeOutQuart8=x=>1-Math.pow(1-x,4);
+const easeOutQuint9=x=>1-Math.pow(1-x,5);
+const easeOutBack9=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic9=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce9=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc9=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine9=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad9=x=>1-(1-x)*(1-x);
+const easeOutCubic10=x=>1-Math.pow(1-x,3);
+const easeOutQuart9=x=>1-Math.pow(1-x,4);
+const easeOutQuint10=x=>1-Math.pow(1-x,5);
+const easeOutBack10=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic10=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce10=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc10=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine10=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad10=x=>1-(1-x)*(1-x);
+const easeOutCubic11=x=>1-Math.pow(1-x,3);
+const easeOutQuart10=x=>1-Math.pow(1-x,4);
+const easeOutQuint11=x=>1-Math.pow(1-x,5);
+const easeOutBack11=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic11=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce11=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc11=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine11=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad11=x=>1-(1-x)*(1-x);
+const easeOutCubic12=x=>1-Math.pow(1-x,3);
+const easeOutQuart11=x=>1-Math.pow(1-x,4);
+const easeOutQuint12=x=>1-Math.pow(1-x,5);
+const easeOutBack12=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic12=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce12=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc12=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine12=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad12=x=>1-(1-x)*(1-x);
+const easeOutCubic13=x=>1-Math.pow(1-x,3);
+const easeOutQuart12=x=>1-Math.pow(1-x,4);
+const easeOutQuint13=x=>1-Math.pow(1-x,5);
+const easeOutBack13=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic13=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce13=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc13=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine13=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad13=x=>1-(1-x)*(1-x);
+const easeOutCubic14=x=>1-Math.pow(1-x,3);
+const easeOutQuart13=x=>1-Math.pow(1-x,4);
+const easeOutQuint14=x=>1-Math.pow(1-x,5);
+const easeOutBack14=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic14=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce14=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc14=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine14=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad14=x=>1-(1-x)*(1-x);
+const easeOutCubic15=x=>1-Math.pow(1-x,3);
+const easeOutQuart14=x=>1-Math.pow(1-x,4);
+const easeOutQuint15=x=>1-Math.pow(1-x,5);
+const easeOutBack15=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic15=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce15=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc15=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine15=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad15=x=>1-(1-x)*(1-x);
+const easeOutCubic16=x=>1-Math.pow(1-x,3);
+const easeOutQuart15=x=>1-Math.pow(1-x,4);
+const easeOutQuint16=x=>1-Math.pow(1-x,5);
+const easeOutBack16=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic16=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce16=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc16=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine16=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad16=x=>1-(1-x)*(1-x);
+const easeOutCubic17=x=>1-Math.pow(1-x,3);
+const easeOutQuart16=x=>1-Math.pow(1-x,4);
+const easeOutQuint17=x=>1-Math.pow(1-x,5);
+const easeOutBack17=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic17=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce17=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc17=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine17=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad17=x=>1-(1-x)*(1-x);
+const easeOutCubic18=x=>1-Math.pow(1-x,3);
+const easeOutQuart17=x=>1-Math.pow(1-x,4);
+const easeOutQuint18=x=>1-Math.pow(1-x,5);
+const easeOutBack18=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic18=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce18=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc18=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine18=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad18=x=>1-(1-x)*(1-x);
+const easeOutCubic19=x=>1-Math.pow(1-x,3);
+const easeOutQuart18=x=>1-Math.pow(1-x,4);
+const easeOutQuint19=x=>1-Math.pow(1-x,5);
+const easeOutBack19=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic19=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce19=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc19=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine19=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad19=x=>1-(1-x)*(1-x);
+const easeOutCubic20=x=>1-Math.pow(1-x,3);
+const easeOutQuart19=x=>1-Math.pow(1-x,4);
+const easeOutQuint20=x=>1-Math.pow(1-x,5);
+const easeOutBack20=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic20=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce20=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc20=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine20=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad20=x=>1-(1-x)*(1-x);
+const easeOutCubic21=x=>1-Math.pow(1-x,3);
+const easeOutQuart20=x=>1-Math.pow(1-x,4);
+const easeOutQuint21=x=>1-Math.pow(1-x,5);
+const easeOutBack21=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic21=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce21=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc21=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine21=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad21=x=>1-(1-x)*(1-x);
+const easeOutCubic22=x=>1-Math.pow(1-x,3);
+const easeOutQuart21=x=>1-Math.pow(1-x,4);
+const easeOutQuint22=x=>1-Math.pow(1-x,5);
+const easeOutBack22=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic22=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce22=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc22=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine22=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad22=x=>1-(1-x)*(1-x);
+const easeOutCubic23=x=>1-Math.pow(1-x,3);
+const easeOutQuart22=x=>1-Math.pow(1-x,4);
+const easeOutQuint23=x=>1-Math.pow(1-x,5);
+const easeOutBack23=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic23=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce23=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc23=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine23=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad23=x=>1-(1-x)*(1-x);
+const easeOutCubic24=x=>1-Math.pow(1-x,3);
+const easeOutQuart23=x=>1-Math.pow(1-x,4);
+const easeOutQuint24=x=>1-Math.pow(1-x,5);
+const easeOutBack24=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2);};
+const easeOutElastic24=x=>{const c4=(2*Math.PI)/3;return x===0?0:x===1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*c4)+1;};
+const easeOutBounce24=x=>{const n1=7.5625,d1=2.75;
+  if(x<1/d1)return n1*x*x;else if(x<2/d1)return n1*(x-=1.5/d1)*x+.75;
+  else if(x<2.5/d1)return n1*(x-=2.25/d1)*x+.9375;else return n1*(x-=2.625/d1)*x+.984375;};
+const easeOutCirc24=x=>Math.sqrt(1-Math.pow(x-1,2));
+const easeOutSine24=x=>Math.sin((x*Math.PI)/2);
+const easeOutQuad24=x=>1-(1-x)*(1-x);
+const easeOutCubic25=x=>1-Math.pow(1

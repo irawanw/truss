@@ -1,0 +1,1693 @@
+```
+javascript
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+ 
+ const
+ scene
+ =
+ W
+.scene
+;
+
+
+ 
+ const
+ camera
+ =
+ W
+.camera
+;
+
+
+ 
+ const
+ renderer
+ =
+ W
+.renderer
+;
+
+
+ 
+ const
+ clock
+ =
+ W
+.clock
+;
+
+
+ 
+ const
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+
+ 
+ //
+ ----
+ Camera
+ rig
+ (
+orbit
+ around
+ the
+ castle
+)
+ ----
+
+
+ 
+ const
+ rig
+ =
+ {
+
+
+   
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+   
+ radius
+:
+ 
+1
+5
+0
+,
+
+
+   
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+  
+ //
+ azimuth
+
+
+   
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+,
+    
+ //
+ polar
+ (
+from
+ +
+Y
+)
+
+
+   
+ min
+Radius
+:
+ 
+4
+5
+,
+
+
+   
+ max
+Radius
+:
+ 
+3
+2
+0
+,
+
+
+   
+ min
+Phi
+:
+ 
+0
+.
+1
+2
+,
+
+
+   
+ max
+Phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+4
+9
+,
+
+
+   
+ auto
+Rotate
+:
+ true
+,
+
+
+   
+ auto
+Speed
+:
+ 
+0
+.
+0
+4
+5
+,
+
+
+   
+ damping
+:
+ 
+0
+.
+0
+8
+5
+,
+
+
+   
+ //
+ smoothed
+ current
+ values
+
+
+   
+ cur
+:
+ {
+ radius
+:
+ 
+1
+5
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+ },
+
+
+   
+ cur
+Target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+ 
+ };
+
+
+
+ 
+ //
+ desired
+ values
+ (
+what
+ we
+ l
+erp
+ toward
+)
+
+
+ 
+ const
+ desired
+ =
+ {
+
+
+   
+ radius
+:
+ rig
+.radius
+,
+
+
+   
+ theta
+:
+ rig
+.theta
+,
+
+
+   
+ phi
+:
+ rig
+.phi
+,
+
+
+   
+ target
+:
+ rig
+.target
+.clone
+(),
+
+
+ 
+ };
+
+
+
+ 
+ //
+ ----
+ House
+ presets
+ ----
+
+
+ 
+ const
+ HOUSE
+S
+ =
+ {
+
+
+   
+ gry
+ff
+ind
+or
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+2
+6
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+2
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+1
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+0
+,
+
+
+   
+ },
+
+
+   
+ s
+ly
+ther
+in
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+0
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+3
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+8
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+4
+0
+,
+
+
+   
+ },
+
+
+   
+ r
+aven
+cl
+aw
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+3
+4
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+1
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+1
+.
+3
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+4
+,
+
+
+   
+ },
+
+
+   
+ h
+uffle
+p
+uff
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+6
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+4
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+1
+.
+7
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+6
+,
+
+
+   
+ },
+
+
+   
+ default
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+5
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+,
+
+
+   
+ },
+
+
+ 
+ };
+
+
+
+ 
+ //
+ ----
+ Pointer
+ /
+ input
+ state
+ ----
+
+
+ 
+ const
+ pointer
+ =
+ {
+
+
+   
+ down
+:
+ false
+,
+
+
+   
+ last
+X
+:
+ 
+0
+,
+
+
+   
+ last
+Y
+:
+ 
+0
+,
+
+
+   
+ moved
+:
+ false
+,
+
+
+   
+ pinch
+Dist
+:
+ 
+0
+,
+
+
+   
+ active
+Point
+ers
+:
+ new
+ Map
+(),
+
+
+ 
+ };
+
+
+
+ 
+ let
+ user
+Inter
+acting
+ =
+ false
+;
+
+
+ 
+ let
+ idle
+Timer
+ =
+ null
+;
+
+
+
+ 
+ function
+ mark
+Interaction
+()
+ {
+
+
+   
+ user
+Inter
+acting
+ =
+ true
+;
+
+
+   
+ rig
+.auto
+Rotate
+ =
+ false
+;
+
+
+   
+ if
+ (
+idle
+Timer
+)
+ clearTimeout
+(id
+le
+Timer
+);
+
+
+   
+ idle
+Timer
+ =
+ setTimeout
+(()
+ =>
+ {
+
+
+     
+ user
+Inter
+acting
+ =
+ false
+;
+
+
+     
+ rig
+.auto
+Rotate
+ =
+ true
+;
+
+
+   
+ },
+ 
+4
+0
+0
+0
+);
+
+
+ 
+ }
+
+
+
+ 
+ function
+ clamp
+(v
+,
+ lo
+,
+ hi
+)
+ {
+
+
+   
+ return
+ Math
+.max
+(lo
+,
+ Math
+.min
+(h
+i
+,
+ v
+));
+
+
+ 
+ }
+
+
+
+ 
+ //
+ ----
+ Pointer
+ events
+ ----
+
+
+ 
+ const
+ dom
+ =
+ renderer
+.dom
+Element
+;
+
+
+ 
+ dom
+.style
+.touch
+Action
+ =
+ '
+none
+';
+
+
+
+ 
+ function
+ on
+Pointer
+Down
+(e
+)
+ {
+
+
+   
+ pointer
+.active
+Point
+ers
+.set
+(e
+.pointer
+Id
+,
+ {
+ x
+:
+ e
+.clientX
+,
+ y
+:
+ e
+.clientY
+ });
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+1
+)
+ {
+
+
+     
+ pointer
+.down
+ =
+ true
+;
+
+
+     
+ pointer
+.m
+oved
+ =
+ false
+;
+
+
+     
+ pointer
+.last
+X
+ =
+ e
+.clientX
+;
+
+
+     
+ pointer
+.last
+Y
+ =
+ e
+.clientY
+;
+
+
+     
+ mark
+Interaction
+();
+
+
+   
+ }
+ else
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+2
+)
+ {
+
+
+     
+ const
+ pts
+ =
+ [...
+pointer
+.active
+Point
+ers
+.values
+()
+];
+
+
+     
+ pointer
+.p
+inch
+Dist
+ =
+ Math
+.h
+yp
+ot
+(pts
+[
+0
+].
+x
+ -
+ pts
+[
+1
+].
+x
+,
+ pts
+[
+0
+].
+y
+ -
+ pts
+[
+1
+].
+y
+);
+
+
+     
+ mark
+Interaction
+();
+
+
+   
+ }
+
+
+   
+ try
+ {
+ dom
+.set
+Pointer
+Capture
+(e
+.pointer
+Id
+);
+ }
+ catch
+ (_)
+ {}
+
+
+ 
+ }
+
+
+
+ 
+ function
+ on
+Pointer
+Move
+(e
+)
+ {
+
+
+   
+ if
+ (!
+pointer
+.active
+Point
+ers
+.has
+(e
+.pointer
+Id
+))
+ return
+;
+
+
+   
+ pointer
+.active
+Point
+ers
+.set
+(e
+.pointer
+Id
+,
+ {
+ x
+:
+ e
+.clientX
+,
+ y
+:
+ e
+.clientY
+ });
+
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+2
+)
+ {
+
+
+     
+ const
+ pts
+ =
+ [...
+pointer
+.active
+Point
+ers
+.values
+()
+];
+
+
+     
+ const
+ d
+ =
+ Math
+.h
+yp
+ot
+(pts
+[
+0
+].
+x
+ -
+ pts
+[
+1
+].
+x
+,
+ pts
+[
+0
+].
+y
+ -
+ pts
+[
+1
+].
+y
+);
+
+
+     
+ if
+ (
+pointer
+.p
+inch
+Dist
+ >
+ 
+0
+)
+ {
+
+
+       
+ const
+ factor
+ =
+ pointer
+.p
+inch
+Dist
+ /
+ d
+;
+
+
+       
+ desired
+.radius
+ =
+ clamp
+(des
+ired
+.radius
+ *
+ factor
+,
+ rig
+.min
+Radius
+,
+ rig
+.max
+Radius
+);
+
+
+       
+ mark
+Interaction
+();
+
+
+     
+ }
+
+
+     
+ pointer
+.p
+inch
+Dist
+ =
+ d
+;
+
+
+     
+ return
+;
+
+
+   
+ }
+
+
+
+   
+ if
+ (!
+pointer
+.down
+)
+ return
+;
+
+
+   
+ const
+ dx
+ =
+ e
+.clientX
+ -
+ pointer
+.last
+X
+;
+
+
+   
+ const
+ dy
+ =
+ e
+.clientY
+ -
+ pointer
+.last
+Y
+;
+
+
+   
+ pointer
+.last
+X
+ =
+ e
+.clientX
+;
+
+
+   
+ pointer
+.last
+Y
+ =
+ e
+.clientY
+;
+
+
+
+   
+ if
+ (
+Math
+.abs
+(dx
+)
+ +
+ Math
+.abs
+(dy
+)
+ >
+ 
+2
+)
+ pointer
+.m
+oved
+ =
+ true
+;
+
+
+
+   
+ desired
+.theta
+ -=
+ dx
+ *
+ 
+0
+.
+0
+0
+5
+;
+
+
+   
+ desired
+.phi
+ =
+ clamp
+(des
+ired
+.phi
+ -
+ dy
+ *
+ 
+0
+.
+0
+0
+5
+,
+ rig
+.min
+Phi
+,
+ rig
+.max
+Phi
+);
+
+
+   
+ mark
+Interaction
+();
+
+
+ 
+ }
+
+
+
+ 
+ function
+ on
+Pointer
+Up
+(e
+)
+ {
+
+
+   
+ pointer
+.active
+Point
+ers
+.delete
+(e
+.pointer
+Id
+);
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ <
+ 
+2
+)
+ pointer
+.p
+inch
+Dist
+ =
+ 
+0
+;
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+0
+)
+ {
+
+
+     
+ pointer
+.down
+ =
+ false
+;
+
+
+   
+ }
+
+
+   
+ try
+ {
+ dom
+.release
+Pointer
+Capture
+(e
+.pointer
+Id
+);
+ }
+ catch
+ (_)
+ {}
+
+
+ 
+ }
+
+
+
+ 
+ dom
+.addEventListener
+('
+pointer
+down
+',
+ on
+Pointer
+Down
+);
+
+
+ 
+ window
+.addEventListener
+('
+pointer
+move
+',
+ on
+Pointer
+Move
+);
+
+
+ 
+ window
+.addEventListener
+('
+pointer
+up
+',
+ on
+Pointer
+Up
+);
+
+
+ 
+ window
+.addEventListener
+('
+point
+erc
+ancel
+',
+ on
+Pointer
+Up
+);
+
+
+
+ 
+ //
+ ----
+ Wheel
+ zoom
+ ----
+
+
+ 
+ function
+ on
+Wheel
+(e
+)
+ {
+
+
+   
+ e
+.preventDefault
+();
+
+
+   
+ const
+ factor
+ =
+ Math
+.exp
+(e
+.delta
+Y
+ *
+ 
+0
+.
+0
+0
+1
+2
+);
+
+
+   
+ desired
+.radius
+ =
+ clamp
+(des
+ired
+.radius
+ *
+ factor
+,
+ rig
+.min
+Radius
+,
+ rig
+.max
+Radius
+);
+
+
+   
+ mark
+Interaction
+();
+
+
+ 
+ }
+
+
+ 
+ dom
+.addEventListener
+('
+wheel
+',
+ on
+Wheel
+,
+ {

@@ -1,0 +1,479 @@
+```
+javascript
+
+
+//
+ Lane
+ 
+4
+:
+ Palette
+ UI
+
+
+(function
+ ()
+ {
+
+
+ 
+ var
+ palette
+El
+ =
+ document
+.getElementById
+('
+palette
+');
+
+
+ 
+ var
+ active
+Tile
+ =
+ 
+0
+;
+
+
+
+ 
+ function
+ build
+Palette
+()
+ {
+
+
+   
+ if
+ (!
+palette
+El
+)
+ return
+;
+
+
+   
+ palette
+El
+.innerHTML
+ =
+ '';
+
+
+   
+ for
+ (
+var
+ i
+ =
+ 
+0
+;
+ i
+ <
+ W
+.palette
+.length
+;
+ i
+++)
+ {
+
+
+     
+ var
+ btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+     
+ btn
+.className
+ =
+ '
+palette
+-btn
+';
+
+
+     
+ btn
+.dataset
+.index
+ =
+ i
+;
+
+
+     
+ btn
+.style
+.backgroundColor
+ =
+ W
+.palette
+[i
+];
+
+
+     
+ btn
+.title
+ =
+ '
+Tile
+ '
+ +
+ i
+;
+
+
+     
+ if
+ (
+i
+ ===
+ active
+Tile
+)
+ btn
+.classList
+.add
+('
+active
+');
+
+
+     
+ btn
+.addEventListener
+('
+click
+',
+ function
+ ()
+ {
+
+
+       
+ active
+Tile
+ =
+ parseInt
+(this
+.dataset
+.index
+,
+ 
+1
+0
+);
+
+
+       
+ update
+Active
+();
+
+
+     
+ });
+
+
+     
+ palette
+El
+.appendChild
+(btn
+);
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ function
+ update
+Active
+()
+ {
+
+
+   
+ var
+ btn
+s
+ =
+ palette
+El
+ ?
+ palette
+El
+.querySelectorAll
+('.
+palette
+-btn
+')
+ :
+ [];
+
+
+   
+ for
+ (
+var
+ i
+ =
+ 
+0
+;
+ i
+ <
+ btn
+s
+.length
+;
+ i
+++)
+ {
+
+
+     
+ if
+ (
+parseInt
+(btn
+s
+[i
+].
+dataset
+.index
+,
+ 
+1
+0
+)
+ ===
+ active
+Tile
+)
+ {
+
+
+       
+ btn
+s
+[i
+].
+classList
+.add
+('
+active
+');
+
+
+     
+ }
+ else
+ {
+
+
+       
+ btn
+s
+[i
+].
+classList
+.remove
+('
+active
+');
+
+
+     
+ }
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ function
+ get
+Active
+Tile
+()
+ {
+
+
+   
+ return
+ active
+Tile
+;
+
+
+ 
+ }
+
+
+
+ 
+ function
+ setActive
+Tile
+(idx
+)
+ {
+
+
+   
+ if
+ (
+idx
+ >=
+ 
+0
+ &&
+ idx
+ <
+ W
+.palette
+.length
+)
+ {
+
+
+     
+ active
+Tile
+ =
+ idx
+;
+
+
+     
+ update
+Active
+();
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Ex
+pose
+ to
+ global
+ scope
+ for
+ other
+ lanes
+
+
+ 
+ window
+.getActive
+Tile
+ =
+ get
+Active
+Tile
+;
+
+
+ 
+ window
+.set
+Active
+Tile
+ =
+ setActive
+Tile
+;
+
+
+
+ 
+ //
+ Initialize
+ palette
+ when
+ DOM
+ is
+ ready
+
+
+ 
+ if
+ (
+document
+.readyState
+ ===
+ '
+loading
+')
+ {
+
+
+   
+ document
+.addEventListener
+('
+DOMContentLoaded
+',
+ build
+Palette
+);
+
+
+ 
+ }
+ else
+ {
+
+
+   
+ build
+Palette
+();
+
+
+ 
+ }
+
+
+})();
+
+
+```

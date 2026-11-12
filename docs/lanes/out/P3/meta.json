@@ -1,0 +1,94 @@
+{
+ "prompt": "build a single html file canvas app: a pixel-art level editor with tile palette, undo, save/load to JSON.",
+ "A": {
+  "tok": 12288,
+  "secs": 109.24633002281189,
+  "scripts": 0,
+  "syntax_ok": false,
+  "chk": [],
+  "W_defined": [],
+  "W_undef": {},
+  "undef_count": 0,
+  "console": 0,
+  "errors": 0,
+  "error_lines": [],
+  "receipt": ""
+ },
+ "B": {
+  "tok": 7063,
+  "secs": 342.25530910491943,
+  "scripts": 7,
+  "syntax_ok": false,
+  "chk": [
+   {
+    "script": 0,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P3/chk_0.js:1723",
+     "",
+     ""
+    ]
+   },
+   {
+    "script": 1,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   },
+   {
+    "script": 2,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   },
+   {
+    "script": 3,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   },
+   {
+    "script": 4,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   },
+   {
+    "script": 5,
+    "kind": "classic",
+    "ok": true,
+    "err": []
+   },
+   {
+    "script": 6,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P3/chk_6.js:676",
+     " `${",
+     "  ^"
+    ]
+   }
+  ],
+  "W_defined": [
+   "canvas",
+   "ctx",
+   "draw",
+   "grid",
+   "init",
+   "load",
+   "palette",
+   "redo",
+   "save",
+   "undo",
+   "update"
+  ],
+  "W_undef": {},
+  "undef_count": 0,
+  "console": 0,
+  "errors": 0,
+  "error_lines": [],
+  "receipt": "2026-11-12 17:51:02 \u00b7 8 lanes \u00b7 7063 tok in 342.3 s \u00b7 per-lane tok/s 11.7/44.3/122.0 \u00b7 e2e 20.6 tok/s \u00b7 plan 7335 ms \u00b7 tail 77061 ms \u00b7 file /tmp/lanes/proxy-out/1794480319-index.html"
+ }
+}

@@ -1,0 +1,1644 @@
+<!
+DOCTYPE
+ html
+>
+
+
+<html
+ lang
+="
+en
+">
+
+
+<head
+>
+
+
+<meta
+ charset
+="
+UTF
+-
+8
+"
+ />
+
+
+<meta
+ name
+="
+viewport
+"
+ content
+="
+width
+=device
+-width
+,
+ initial
+-scale
+=
+1
+.
+0
+,
+ maximum
+-scale
+=
+1
+.
+0
+,
+ user
+-scalable
+=no
+"
+ />
+
+
+<meta
+ name
+="
+theme
+-color
+"
+ content
+="#
+0
+5
+0
+6
+0
+c
+"
+ />
+
+
+<meta
+ name
+="
+description
+"
+ content
+="
+H
+og
+warts
+ —
+ an
+ interactive
+ three
+.js
+ journey
+ through
+ the
+ Great
+ Hall
+,
+ the
+ Forbidden
+ Forest
+,
+ the
+ Astronomy
+ Tower
+ and
+ the
+ Chamber
+ of
+ Secrets
+."
+ />
+
+
+<title
+>H
+og
+warts
+</
+title
+>
+
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+"
+ />
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.gstatic
+.com
+"
+ crossorigin
+ />
+
+
+<link
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+/css
+2
+?family
+=C
+in
+zel
+:w
+ght
+@
+4
+0
+0
+;
+5
+0
+0
+;
+6
+0
+0
+;
+7
+0
+0
+;
+8
+0
+0
+;
+9
+0
+0
+&
+family
+=C
+in
+zel
++
+Decor
+ative
+:w
+ght
+@
+4
+0
+0
+;
+7
+0
+0
+;
+9
+0
+0
+&
+family
+=L
+ora
+:
+ital
+,w
+ght
+@
+0
+,
+4
+0
+0
+;
+0
+,
+5
+0
+0
+;
+0
+,
+6
+0
+0
+;
+1
+,
+4
+0
+0
+;
+1
+,
+5
+0
+0
+&display
+=
+swap
+"
+ rel
+="
+stylesheet
+"
+ />
+
+
+
+<style
+>
+
+
+/*
+ =================================================
+===========
+
+
+  
+ L
+ANE
+ 
+1
+ —
+ HTML
+ /
+ CSS
+ SHE
+LL
+
+
+  
+ Own
+s
+:
+ reset
+,
+ dark
+ theme
+,
+ glass
+m
+orphism
+ UI
+,
+ responsive
+ layout
+,
+
+
+  
+ house
+ selection
+,
+ loading
+ overlay
+,
+ HUD
+,
+ spell
+book
+,
+ place
+ rail
+.
+
+
+  
+ =================================================
+===========
+ */
+
+
+
+/*
+ ----------
+ Reset
+ ----------
+ */
+
+
+*,
+ *
+::
+before
+,
+ *
+::
+after
+ {
+ box
+-sizing
+:
+ border
+-box
+;
+ margin
+:
+ 
+0
+;
+ padding
+:
+ 
+0
+;
+ }
+
+
+html
+,
+ body
+ {
+ height
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+html
+ {
+ -
+webkit
+-text
+-size
+-adjust
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+body
+ {
+
+
+ 
+ overflow
+:
+ hidden
+;
+
+
+ 
+ background
+:
+ #
+0
+5
+0
+6
+0
+c
+;
+
+
+ 
+ color
+:
+ #
+ece
+3
+d
+0
+;
+
+
+ 
+ font
+-family
+:
+ "
+L
+ora
+",
+ Georgia
+,
+ "
+Times
+ New
+ Roman
+",
+ serif
+;
+
+
+ 
+ line
+-height
+:
+ 
+1
+.
+5
+;
+
+
+ 
+ -
+webkit
+-font
+-sm
+oothing
+:
+ ant
+iali
+ased
+;
+
+
+ 
+ text
+-render
+ing
+:
+ optimize
+Leg
+ibility
+;
+
+
+ 
+ cursor
+:
+ default
+;
+
+
+}
+
+
+img
+,
+ svg
+,
+ canvas
+ {
+ display
+:
+ block
+;
+ max
+-width
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+button
+ {
+ font
+:
+ inherit
+;
+ color
+:
+ inherit
+;
+ background
+:
+ none
+;
+ border
+:
+ none
+;
+ cursor
+:
+ pointer
+;
+ }
+
+
+ul
+ {
+ list
+-style
+:
+ none
+;
+ }
+
+
+a
+ {
+ color
+:
+ inherit
+;
+ text
+-decoration
+:
+ none
+;
+ }
+
+
+::
+selection
+ {
+ background
+:
+ rgba
+(
+2
+0
+1
+,
+1
+6
+2
+,
+3
+9
+,.
+3
+5
+);
+ color
+:
+ #
+fff
+;
+ }
+
+
+
+/*
+ ----------
+ Design
+ tokens
+ ----------
+ */
+
+
+:
+root
+ {
+
+
+ 
+ --
+ink
+:
+ #
+0
+5
+0
+6
+0
+c
+;
+
+
+ 
+ --
+ink
+-
+2
+:
+ #
+0
+a
+0
+c
+1
+6
+;
+
+
+ 
+ --
+p
+arch
+ment
+:
+ #
+ece
+3
+d
+0
+;
+
+
+ 
+ --
+p
+arch
+ment
+-d
+im
+:
+ #
+b
+9
+ad
+9
+0
+;
+
+
+ 
+ --
+gold
+:
+ #
+c
+9
+a
+2
+2
+7
+;
+
+
+ 
+ --
+gold
+-b
+right
+:
+ #
+f
+4
+d
+9
+7
+b
+;
+
+
+ 
+ --
+gold
+-de
+ep
+:
+ #
+8
+a
+6
+d
+1
+c
+;
+
+
+
+ 
+ --
+glass
+-bg
+:
+ rgba
+(
+1
+4
+,
+ 
+1
+7
+,
+ 
+2
+8
+,
+ 
+0
+.
+4
+2
+);
+
+
+ 
+ --
+glass
+-bg
+-
+2
+:
+ rgba
+(
+1
+0
+,
+ 
+1
+2
+,
+ 
+2
+2
+,
+ 
+0
+.
+6
+2
+);
+
+
+ 
+ --
+glass
+-br
+d
+:
+ rgba
+(
+2
+0
+1
+,
+ 
+1
+6
+2
+,
+ 
+3
+9
+,
+ 
+0
+.
+2
+8
+);
+
+
+ 
+ --
+glass
+-br
+d
+-h
+i
+:
+ rgba
+(
+2
+4
+4
+,
+ 
+2
+1
+7
+,
+ 
+1
+2
+3
+,
+ 
+0
+.
+5
+5
+);
+
+
+ 
+ --
+glass
+-shadow
+:
+ 
+0
+ 
+2
+4
+px
+ 
+6
+0
+px
+ -
+2
+0
+px
+ rgba
+(
+0
+,
+ 
+0
+,
+ 
+0
+,
+ 
+0
+.
+8
+5
+);
+
+
+
+ 
+ --
+blur
+:
+ 
+1
+6
+px
+;
+
+
+ 
+ --
+radius
+:
+ 
+1
+8
+px
+;
+
+
+ 
+ --
+radius
+-sm
+:
+ 
+1
+2
+px
+;
+
+
+
+ 
+ /*
+ House
+ pa
+lettes
+ (
+default
+ =
+ neutral
+ until
+ chosen
+)
+ */
+
+
+ 
+ --
+house
+:
+ #
+c
+9
+a
+2
+2
+7
+;
+
+
+ 
+ --
+house
+-
+2
+:
+ #
+f
+4
+d
+9
+7
+b
+;
+
+
+ 
+ --
+house
+-g
+low
+:
+ rgba
+(
+2
+0
+1
+,
+ 
+1
+6
+2
+,
+ 
+3
+9
+,
+ 
+0
+.
+5
+);
+
+
+
+ 
+ --
+ease
+:
+ cubic
+-be
+zier
+(.
+2
+2
+,.
+6
+1
+,.
+3
+6
+,
+1
+);
+
+
+ 
+ --
+ease
+-out
+:
+ cubic
+-be
+zier
+(.
+1
+6
+,
+1
+,.
+3
+,
+1
+);
+
+
+}
+
+
+
+/*
+ House
+ them
+ing
+ —
+ applied
+ to
+ #
+app
+ when
+ a
+ house
+ is
+ chosen
+ */
+
+
+#
+app
+[data
+-house
+="
+g
+ry
+ff
+ind
+or
+"]
+ {
+ --
+house
+:#
+ae
+0
+0
+0
+1
+;
+ --
+house
+-
+2
+:#
+f
+5
+c
+5
+0
+0
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+1
+7
+4
+,
+0
+,
+1
+,.
+5
+5
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+s
+ly
+ther
+in
+"]
+ 
+ {
+ --
+house
+:#
+1
+a
+4
+7
+2
+a
+;
+ --
+house
+-
+2
+:#
+aaaa
+aa
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+2
+6
+,
+7
+1
+,
+4
+2
+,.
+6
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+raven
+cl
+aw
+"]
+ 
+ {
+ --
+house
+:#
+0
+e
+1
+a
+4
+0
+;
+ --
+house
+-
+2
+:#
+9
+4
+6
+b
+2
+d
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+1
+4
+,
+2
+6
+,
+6
+4
+,.
+6
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+h
+uffle
+p
+uff
+"]
+ {
+ --
+house
+:#
+ec
+b
+9
+3
+9
+;
+ --
+house
+-
+2
+:#
+3
+7
+2
+e
+2
+9
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+2
+3
+6
+,
+1
+8
+5
+,
+5
+7
+,.
+5
+5
+);
+ }
+
+
+
+/*
+ ----------
+ App
+ /
+ canvas
+ ----------
+ */
+
+
+#
+app
+ {
+
+
+ 
+ position
+:
+ fixed
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ z
+-index
+:
+ 
+0
+;
+
+
+ 
+ background
+:
+
+
+   
+ radial
+-gradient
+(
+1
+2
+0
+%
+ 
+9
+0
+%
+ at
+ 
+5
+0
+%
+ -
+1
+0
+%,
+ #
+1
+4
+1
+a
+3
+0
+ 
+0
+%,
+ #
+0
+a
+0
+c
+1
+6
+ 
+4
+5
+%,
+ #
+0
+5
+0
+6
+0
+c
+ 
+1
+0
+0
+%
+);
+
+
+ 
+ overflow
+:
+ hidden
+;
+
+
+}
+
+
+#
+app
+ canvas
+ {
+ position
+:
+ absolute
+;
+ inset
+:
+ 
+0
+;
+ width
+:
+ 
+1
+0
+0
+%;
+ height
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+
+/*
+ Ambient
+ vign
+ette
+ +
+ film
+ grain
+ over
+ the
+ whole
+ scene
+ */
+
+
+#
+app
+::
+after
+ {
+
+
+ 
+ content
+:
+ "";
+
+
+ 
+ position
+:
+ absolute
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ pointer
+-events
+:
+ none
+;
+
+
+ 
+ z
+-index
+:
+ 
+2
+;
+
+
+ 
+ background
+:
+
+
+   
+ radial
+-gradient
+(
+1
+4
+0
+%
+ 
+1
+2
+0
+%
+ at
+ 
+5
+0
+%
+ 
+4
+0
+%,
+ transparent
+ 
+5
+5
+%,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+5
+5
+)
+ 
+1
+0
+0
+%),
+
+
+   
+ radial
+-gradient
+(
+6
+0
+%
+ 
+4
+0
+%
+ at
+ 
+5
+0
+%
+ 
+1
+2
+0
+%,
+ var
+(--
+house
+-g
+low
+),
+ transparent
+ 
+7
+0
+%
+);
+
+
+ 
+ mix
+-bl
+end
+-mode
+:
+ multiply
+;
+
+
+ 
+ opacity
+:
+ .
+9
+;
+
+
+ 
+ transition
+:
+ background
+ .
+8
+s
+ var
+(--
+ease
+);
+
+
+}
+
+
+
+/*
+ ----------
+ UI
+ layer
+ ----------
+ */
+
+
+#
+ui
+ {
+
+
+ 
+ position
+:
+ fixed
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ z
+-index
+:
+ 
+1
+0
+;
+
+
+ 
+ pointer
+-events
+:
+ none
+;
+ /*
+ children
+ opt
+ back
+ in
+ */
+
+
+ 
+ display
+:
+ grid
+;
+
+
+ 
+ grid
+-template
+-columns

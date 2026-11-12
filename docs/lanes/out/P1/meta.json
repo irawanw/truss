@@ -1,0 +1,102 @@
+{
+ "prompt": "build me a html three.js website for harry potter, it should be a masterpiece.",
+ "A": {
+  "tok": 12288,
+  "secs": 117.0152428150177,
+  "scripts": 0,
+  "syntax_ok": false,
+  "chk": [],
+  "W_defined": [],
+  "W_undef": {},
+  "undef_count": 0,
+  "console": 0,
+  "errors": 0,
+  "error_lines": [],
+  "receipt": ""
+ },
+ "B": {
+  "tok": 12288,
+  "secs": 686.1185503005981,
+  "scripts": 7,
+  "syntax_ok": false,
+  "chk": [
+   {
+    "script": 0,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_0.js:1670",
+     "",
+     ""
+    ]
+   },
+   {
+    "script": 1,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_1.js:1201",
+     "0",
+     "^"
+    ]
+   },
+   {
+    "script": 2,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_2.js:70",
+     " '",
+     " ^"
+    ]
+   },
+   {
+    "script": 3,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_3.js:155",
+     "0",
+     "^"
+    ]
+   },
+   {
+    "script": 4,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_4.js:1697",
+     "",
+     ""
+    ]
+   },
+   {
+    "script": 5,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_5.js:57",
+     "ff",
+     "^^"
+    ]
+   },
+   {
+    "script": 6,
+    "kind": "classic",
+    "ok": false,
+    "err": [
+     "/tmp/lanes/quality/P1/chk_6.js:1661",
+     "",
+     ""
+    ]
+   }
+  ],
+  "W_defined": [],
+  "W_undef": {},
+  "undef_count": 0,
+  "console": 0,
+  "errors": 0,
+  "error_lines": [],
+  "receipt": "2026-11-12 17:40:11 \u00b7 8 lanes \u00b7 12288 tok in 686.1 s \u00b7 per-lane tok/s 13.7/19.2/19.9 \u00b7 e2e 17.9 tok/s \u00b7 plan 33975 ms \u00b7 tail 77118 ms \u00b7 file /tmp/lanes/proxy-out/1794479325-index.html"
+ }
+}

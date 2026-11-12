@@ -1,0 +1,362 @@
+```
+javascript
+
+
+//
+ Lane
+ 
+5
+:
+ Undo
+/
+Red
+o
+ System
+
+
+(function
+(){
+
+
+ 
+ const
+ MAX
+_STACK
+ =
+ 
+1
+0
+0
+;
+
+
+
+ 
+ function
+ clone
+Grid
+(g
+){
+
+
+   
+ return
+ g
+.map
+(row
+ =>
+ row
+.slice
+());
+
+
+ 
+ }
+
+
+
+ 
+ function
+ push
+State
+(){
+
+
+   
+ undo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ if
+(
+undo
+Stack
+.length
+ >
+ MAX
+_STACK
+)
+ undo
+Stack
+.shift
+();
+
+
+   
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+ 
+ }
+
+
+
+ 
+ function
+ undo
+(){
+
+
+   
+ if
+(
+undo
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+   
+ redo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ grid
+ =
+ undo
+Stack
+.pop
+();
+
+
+   
+ draw
+();
+
+
+ 
+ }
+
+
+
+ 
+ function
+ redo
+(){
+
+
+   
+ if
+(red
+o
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+   
+ undo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ grid
+ =
+ redo
+Stack
+.pop
+();
+
+
+   
+ draw
+();
+
+
+ 
+ }
+
+
+
+ 
+ document
+.addEventListener
+('
+keydown
+',
+ function
+(e
+){
+
+
+   
+ if
+((
+e
+.ctrl
+Key
+ ||
+ e
+.meta
+Key
+)
+ &&
+ e
+.key
+ ===
+ '
+z
+'
+ &&
+ !
+e
+.shift
+Key
+){
+
+
+     
+ e
+.preventDefault
+();
+
+
+     
+ undo
+();
+
+
+   
+ }
+
+
+   
+ if
+((
+e
+.ctrl
+Key
+ ||
+ e
+.meta
+Key
+)
+ &&
+ (
+e
+.key
+ ===
+ '
+y
+'
+ ||
+ (
+e
+.key
+ ===
+ '
+z
+'
+ &&
+ e
+.shift
+Key
+))
+){
+
+
+     
+ e
+.preventDefault
+();
+
+
+     
+ redo
+();
+
+
+   
+ }
+
+
+ 
+ });
+
+
+
+ 
+ window
+.undo
+Stack
+ =
+ undo
+Stack
+;
+
+
+ 
+ window
+.red
+o
+Stack
+ =
+ redo
+Stack
+;
+
+
+ 
+ window
+.push
+State
+ =
+ push
+State
+;
+
+
+ 
+ window
+.undo
+ =
+ undo
+;
+
+
+ 
+ window
+.red
+o
+ =
+ redo
+;
+
+
+})();
+
+
+```

@@ -1,0 +1,13256 @@
+<!
+DOCTYPE
+ html
+>
+
+
+<html
+ lang
+="
+en
+">
+
+
+<head
+>
+
+
+<meta
+ charset
+="
+UTF
+-
+8
+"
+ />
+
+
+<meta
+ name
+="
+viewport
+"
+ content
+="
+width
+=device
+-width
+,
+ initial
+-scale
+=
+1
+.
+0
+,
+ maximum
+-scale
+=
+1
+.
+0
+,
+ user
+-scalable
+=no
+"
+ />
+
+
+<meta
+ name
+="
+theme
+-color
+"
+ content
+="#
+0
+5
+0
+6
+0
+c
+"
+ />
+
+
+<meta
+ name
+="
+description
+"
+ content
+="
+H
+og
+warts
+ —
+ an
+ interactive
+ three
+.js
+ journey
+ through
+ the
+ Great
+ Hall
+,
+ the
+ Forbidden
+ Forest
+,
+ the
+ Astronomy
+ Tower
+ and
+ the
+ Chamber
+ of
+ Secrets
+."
+ />
+
+
+<title
+>H
+og
+warts
+</
+title
+>
+
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+"
+ />
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.gstatic
+.com
+"
+ crossorigin
+ />
+
+
+<link
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+/css
+2
+?family
+=C
+in
+zel
+:w
+ght
+@
+4
+0
+0
+;
+5
+0
+0
+;
+6
+0
+0
+;
+7
+0
+0
+;
+8
+0
+0
+;
+9
+0
+0
+&
+family
+=C
+in
+zel
++
+Decor
+ative
+:w
+ght
+@
+4
+0
+0
+;
+7
+0
+0
+;
+9
+0
+0
+&
+family
+=L
+ora
+:
+ital
+,w
+ght
+@
+0
+,
+4
+0
+0
+;
+0
+,
+5
+0
+0
+;
+0
+,
+6
+0
+0
+;
+1
+,
+4
+0
+0
+;
+1
+,
+5
+0
+0
+&display
+=
+swap
+"
+ rel
+="
+stylesheet
+"
+ />
+
+
+
+<style
+>
+
+
+/*
+ =================================================
+===========
+
+
+  
+ L
+ANE
+ 
+1
+ —
+ HTML
+ /
+ CSS
+ SHE
+LL
+
+
+  
+ Own
+s
+:
+ reset
+,
+ dark
+ theme
+,
+ glass
+m
+orphism
+ UI
+,
+ responsive
+ layout
+,
+
+
+  
+ house
+ selection
+,
+ loading
+ overlay
+,
+ HUD
+,
+ spell
+book
+,
+ place
+ rail
+.
+
+
+  
+ =================================================
+===========
+ */
+
+
+
+/*
+ ----------
+ Reset
+ ----------
+ */
+
+
+*,
+ *
+::
+before
+,
+ *
+::
+after
+ {
+ box
+-sizing
+:
+ border
+-box
+;
+ margin
+:
+ 
+0
+;
+ padding
+:
+ 
+0
+;
+ }
+
+
+html
+,
+ body
+ {
+ height
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+html
+ {
+ -
+webkit
+-text
+-size
+-adjust
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+body
+ {
+
+
+ 
+ overflow
+:
+ hidden
+;
+
+
+ 
+ background
+:
+ #
+0
+5
+0
+6
+0
+c
+;
+
+
+ 
+ color
+:
+ #
+ece
+3
+d
+0
+;
+
+
+ 
+ font
+-family
+:
+ "
+L
+ora
+",
+ Georgia
+,
+ "
+Times
+ New
+ Roman
+",
+ serif
+;
+
+
+ 
+ line
+-height
+:
+ 
+1
+.
+5
+;
+
+
+ 
+ -
+webkit
+-font
+-sm
+oothing
+:
+ ant
+iali
+ased
+;
+
+
+ 
+ text
+-render
+ing
+:
+ optimize
+Leg
+ibility
+;
+
+
+ 
+ cursor
+:
+ default
+;
+
+
+}
+
+
+img
+,
+ svg
+,
+ canvas
+ {
+ display
+:
+ block
+;
+ max
+-width
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+button
+ {
+ font
+:
+ inherit
+;
+ color
+:
+ inherit
+;
+ background
+:
+ none
+;
+ border
+:
+ none
+;
+ cursor
+:
+ pointer
+;
+ }
+
+
+ul
+ {
+ list
+-style
+:
+ none
+;
+ }
+
+
+a
+ {
+ color
+:
+ inherit
+;
+ text
+-decoration
+:
+ none
+;
+ }
+
+
+::
+selection
+ {
+ background
+:
+ rgba
+(
+2
+0
+1
+,
+1
+6
+2
+,
+3
+9
+,.
+3
+5
+);
+ color
+:
+ #
+fff
+;
+ }
+
+
+
+/*
+ ----------
+ Design
+ tokens
+ ----------
+ */
+
+
+:
+root
+ {
+
+
+ 
+ --
+ink
+:
+ #
+0
+5
+0
+6
+0
+c
+;
+
+
+ 
+ --
+ink
+-
+2
+:
+ #
+0
+a
+0
+c
+1
+6
+;
+
+
+ 
+ --
+p
+arch
+ment
+:
+ #
+ece
+3
+d
+0
+;
+
+
+ 
+ --
+p
+arch
+ment
+-d
+im
+:
+ #
+b
+9
+ad
+9
+0
+;
+
+
+ 
+ --
+gold
+:
+ #
+c
+9
+a
+2
+2
+7
+;
+
+
+ 
+ --
+gold
+-b
+right
+:
+ #
+f
+4
+d
+9
+7
+b
+;
+
+
+ 
+ --
+gold
+-de
+ep
+:
+ #
+8
+a
+6
+d
+1
+c
+;
+
+
+
+ 
+ --
+glass
+-bg
+:
+ rgba
+(
+1
+4
+,
+ 
+1
+7
+,
+ 
+2
+8
+,
+ 
+0
+.
+4
+2
+);
+
+
+ 
+ --
+glass
+-bg
+-
+2
+:
+ rgba
+(
+1
+0
+,
+ 
+1
+2
+,
+ 
+2
+2
+,
+ 
+0
+.
+6
+2
+);
+
+
+ 
+ --
+glass
+-br
+d
+:
+ rgba
+(
+2
+0
+1
+,
+ 
+1
+6
+2
+,
+ 
+3
+9
+,
+ 
+0
+.
+2
+8
+);
+
+
+ 
+ --
+glass
+-br
+d
+-h
+i
+:
+ rgba
+(
+2
+4
+4
+,
+ 
+2
+1
+7
+,
+ 
+1
+2
+3
+,
+ 
+0
+.
+5
+5
+);
+
+
+ 
+ --
+glass
+-shadow
+:
+ 
+0
+ 
+2
+4
+px
+ 
+6
+0
+px
+ -
+2
+0
+px
+ rgba
+(
+0
+,
+ 
+0
+,
+ 
+0
+,
+ 
+0
+.
+8
+5
+);
+
+
+
+ 
+ --
+blur
+:
+ 
+1
+6
+px
+;
+
+
+ 
+ --
+radius
+:
+ 
+1
+8
+px
+;
+
+
+ 
+ --
+radius
+-sm
+:
+ 
+1
+2
+px
+;
+
+
+
+ 
+ /*
+ House
+ pa
+lettes
+ (
+default
+ =
+ neutral
+ until
+ chosen
+)
+ */
+
+
+ 
+ --
+house
+:
+ #
+c
+9
+a
+2
+2
+7
+;
+
+
+ 
+ --
+house
+-
+2
+:
+ #
+f
+4
+d
+9
+7
+b
+;
+
+
+ 
+ --
+house
+-g
+low
+:
+ rgba
+(
+2
+0
+1
+,
+ 
+1
+6
+2
+,
+ 
+3
+9
+,
+ 
+0
+.
+5
+);
+
+
+
+ 
+ --
+ease
+:
+ cubic
+-be
+zier
+(.
+2
+2
+,.
+6
+1
+,.
+3
+6
+,
+1
+);
+
+
+ 
+ --
+ease
+-out
+:
+ cubic
+-be
+zier
+(.
+1
+6
+,
+1
+,.
+3
+,
+1
+);
+
+
+}
+
+
+
+/*
+ House
+ them
+ing
+ —
+ applied
+ to
+ #
+app
+ when
+ a
+ house
+ is
+ chosen
+ */
+
+
+#
+app
+[data
+-house
+="
+g
+ry
+ff
+ind
+or
+"]
+ {
+ --
+house
+:#
+ae
+0
+0
+0
+1
+;
+ --
+house
+-
+2
+:#
+f
+5
+c
+5
+0
+0
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+1
+7
+4
+,
+0
+,
+1
+,.
+5
+5
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+s
+ly
+ther
+in
+"]
+ 
+ {
+ --
+house
+:#
+1
+a
+4
+7
+2
+a
+;
+ --
+house
+-
+2
+:#
+aaaa
+aa
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+2
+6
+,
+7
+1
+,
+4
+2
+,.
+6
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+raven
+cl
+aw
+"]
+ 
+ {
+ --
+house
+:#
+0
+e
+1
+a
+4
+0
+;
+ --
+house
+-
+2
+:#
+9
+4
+6
+b
+2
+d
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+1
+4
+,
+2
+6
+,
+6
+4
+,.
+6
+);
+ }
+
+
+#
+app
+[data
+-house
+="
+h
+uffle
+p
+uff
+"]
+ {
+ --
+house
+:#
+ec
+b
+9
+3
+9
+;
+ --
+house
+-
+2
+:#
+3
+7
+2
+e
+2
+9
+;
+ --
+house
+-g
+low
+:
+rgba
+(
+2
+3
+6
+,
+1
+8
+5
+,
+5
+7
+,.
+5
+5
+);
+ }
+
+
+
+/*
+ ----------
+ App
+ /
+ canvas
+ ----------
+ */
+
+
+#
+app
+ {
+
+
+ 
+ position
+:
+ fixed
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ z
+-index
+:
+ 
+0
+;
+
+
+ 
+ background
+:
+
+
+   
+ radial
+-gradient
+(
+1
+2
+0
+%
+ 
+9
+0
+%
+ at
+ 
+5
+0
+%
+ -
+1
+0
+%,
+ #
+1
+4
+1
+a
+3
+0
+ 
+0
+%,
+ #
+0
+a
+0
+c
+1
+6
+ 
+4
+5
+%,
+ #
+0
+5
+0
+6
+0
+c
+ 
+1
+0
+0
+%
+);
+
+
+ 
+ overflow
+:
+ hidden
+;
+
+
+}
+
+
+#
+app
+ canvas
+ {
+ position
+:
+ absolute
+;
+ inset
+:
+ 
+0
+;
+ width
+:
+ 
+1
+0
+0
+%;
+ height
+:
+ 
+1
+0
+0
+%;
+ }
+
+
+
+/*
+ Ambient
+ vign
+ette
+ +
+ film
+ grain
+ over
+ the
+ whole
+ scene
+ */
+
+
+#
+app
+::
+after
+ {
+
+
+ 
+ content
+:
+ "";
+
+
+ 
+ position
+:
+ absolute
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ pointer
+-events
+:
+ none
+;
+
+
+ 
+ z
+-index
+:
+ 
+2
+;
+
+
+ 
+ background
+:
+
+
+   
+ radial
+-gradient
+(
+1
+4
+0
+%
+ 
+1
+2
+0
+%
+ at
+ 
+5
+0
+%
+ 
+4
+0
+%,
+ transparent
+ 
+5
+5
+%,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+5
+5
+)
+ 
+1
+0
+0
+%),
+
+
+   
+ radial
+-gradient
+(
+6
+0
+%
+ 
+4
+0
+%
+ at
+ 
+5
+0
+%
+ 
+1
+2
+0
+%,
+ var
+(--
+house
+-g
+low
+),
+ transparent
+ 
+7
+0
+%
+);
+
+
+ 
+ mix
+-bl
+end
+-mode
+:
+ multiply
+;
+
+
+ 
+ opacity
+:
+ .
+9
+;
+
+
+ 
+ transition
+:
+ background
+ .
+8
+s
+ var
+(--
+ease
+);
+
+
+}
+
+
+
+/*
+ ----------
+ UI
+ layer
+ ----------
+ */
+
+
+#
+ui
+ {
+
+
+ 
+ position
+:
+ fixed
+;
+
+
+ 
+ inset
+:
+ 
+0
+;
+
+
+ 
+ z
+-index
+:
+ 
+1
+0
+;
+
+
+ 
+ pointer
+-events
+:
+ none
+;
+ /*
+ children
+ opt
+ back
+ in
+ */
+
+
+ 
+ display
+:
+ grid
+;
+
+
+ 
+ grid
+-template
+-columns
+<script>
+// -- lane 2 · Core Setup --
+```
+html
+
+
+<script
+ type
+="
+import
+map
+">
+
+
+{
+
+
+ 
+ "
+imports
+":
+ {
+
+
+   
+ "
+three
+":
+ "
+https
+://
+un
+pkg
+.com
+/th
+ree
+@
+0
+.
+1
+6
+0
+.
+0
+/build
+/th
+ree
+.module
+.js
+",
+
+
+   
+ "
+three
+/add
+ons
+/
+":
+ "
+https
+://
+un
+pkg
+.com
+/th
+ree
+@
+0
+.
+1
+6
+0
+.
+0
+/examples
+/js
+m
+/"
+
+
+ 
+ }
+
+
+}
+
+
+</
+script
+>
+
+
+
+<script
+ type
+="
+module
+">
+
+
+import
+ *
+ as
+ THREE
+ from
+ '
+three
+';
+
+
+
+/*
+ =================================================
+===========
+
+
+  
+ L
+ANE
+ 
+2
+ —
+ CORE
+ SETUP
+
+
+  
+ Own
+s
+:
+ THREE
+,
+ scene
+,
+ camera
+,
+ renderer
+,
+ clock
+,
+ mats
+,
+ hooks
+
+
+  
+ =================================================
+===========
+ */
+
+
+
+const
+ app
+ =
+ document
+.getElementById
+('
+app
+')
+ ||
+ document
+.body
+;
+
+
+
+/*
+ ----
+ Renderer
+ ----
+ */
+
+
+const
+ renderer
+ =
+ new
+ THREE
+.Web
+GL
+Renderer
+({
+ ant
+ialias
+:
+ true
+,
+ alpha
+:
+ false
+ });
+
+
+renderer
+.set
+Pixel
+Ratio
+(Math
+.min
+(window
+.device
+Pixel
+Ratio
+,
+ 
+2
+));
+
+
+renderer
+.setSize
+(window
+.innerWidth
+,
+ window
+.innerHeight
+);
+
+
+renderer
+.shadow
+Map
+.enabled
+ =
+ true
+;
+
+
+renderer
+.shadow
+Map
+.type
+ =
+ THREE
+.P
+CF
+Soft
+Shadow
+Map
+;
+
+
+renderer
+.output
+Color
+Space
+ =
+ THREE
+.S
+RGB
+Color
+Space
+;
+
+
+renderer
+.t
+one
+Mapping
+ =
+ THREE
+.A
+CES
+Film
+ic
+T
+one
+Mapping
+;
+
+
+renderer
+.t
+one
+Mapping
+Ex
+posure
+ =
+ 
+1
+.
+0
+5
+;
+
+
+renderer
+.dom
+Element
+.style
+.position
+ =
+ '
+fixed
+';
+
+
+renderer
+.dom
+Element
+.style
+.in
+set
+ =
+ '
+0
+';
+
+
+renderer
+.dom
+Element
+.style
+.z
+Index
+ =
+ '
+0
+';
+
+
+app
+.appendChild
+(renderer
+.dom
+Element
+);
+
+
+
+/*
+ ----
+ Scene
+ ----
+ */
+
+
+const
+ scene
+ =
+ new
+ THREE
+.Scene
+();
+
+
+scene
+.background
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+0
+5
+0
+6
+0
+f
+);
+
+
+scene
+.f
+og
+ =
+ new
+ THREE
+.F
+og
+Exp
+2
+(
+0
+x
+0
+a
+0
+c
+1
+c
+,
+ 
+0
+.
+0
+1
+2
+);
+
+
+
+/*
+ ----
+ Camera
+ ----
+ */
+
+
+const
+ camera
+ =
+ new
+ THREE
+.P
+erspective
+Camera
+(
+
+
+ 
+ 
+5
+5
+,
+
+
+ 
+ window
+.innerWidth
+ /
+ window
+.innerHeight
+,
+
+
+ 
+ 
+0
+.
+1
+,
+
+
+ 
+ 
+1
+0
+0
+0
+
+
+);
+
+
+camera
+.position
+.set
+(
+0
+,
+ 
+6
+,
+ 
+2
+2
+);
+
+
+camera
+.look
+At
+(
+0
+,
+ 
+3
+,
+ 
+0
+);
+
+
+
+/*
+ ----
+ Clock
+ ----
+ */
+
+
+const
+ clock
+ =
+ new
+ THREE
+.Clock
+();
+
+
+
+/*
+ ----
+ Lights
+ ----
+ */
+
+
+const
+ ambient
+ =
+ new
+ THREE
+.A
+mb
+ient
+Light
+(
+0
+x
+2
+a
+2
+f
+5
+5
+,
+ 
+0
+.
+5
+5
+);
+
+
+scene
+.add
+(
+ambient
+);
+
+
+
+const
+ hem
+i
+ =
+ new
+ THREE
+.H
+em
+isphere
+Light
+(
+0
+x
+3
+a
+4
+a
+8
+a
+,
+ 
+0
+x
+1
+a
+1
+2
+0
+6
+,
+ 
+0
+.
+6
+);
+
+
+h
+emi
+.position
+.set
+(
+0
+,
+ 
+4
+0
+,
+ 
+0
+);
+
+
+scene
+.add
+(h
+emi
+);
+
+
+
+const
+ sun
+ =
+ new
+ THREE
+.D
+irectional
+Light
+(
+0
+xff
+e
+6
+b
+0
+,
+ 
+1
+.
+1
+5
+);
+
+
+sun
+.position
+.set
+(
+1
+8
+,
+ 
+3
+0
+,
+ 
+1
+4
+);
+
+
+sun
+.cast
+Shadow
+ =
+ true
+;
+
+
+sun
+.shadow
+.map
+Size
+.set
+(
+2
+0
+4
+8
+,
+ 
+2
+0
+4
+8
+);
+
+
+sun
+.shadow
+.camera
+.n
+ear
+ =
+ 
+1
+;
+
+
+sun
+.shadow
+.camera
+.f
+ar
+ =
+ 
+1
+2
+0
+;
+
+
+sun
+.shadow
+.camera
+.left
+ =
+ -
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.right
+ =
+ 
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.top
+ =
+ 
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.bottom
+ =
+ -
+4
+0
+;
+
+
+sun
+.shadow
+.bias
+ =
+ -
+0
+.
+0
+0
+0
+4
+;
+
+
+sun
+.shadow
+.normal
+Bias
+ =
+ 
+0
+.
+0
+2
+;
+
+
+scene
+.add
+(s
+un
+);
+
+
+scene
+.add
+(s
+un
+.target
+);
+
+
+
+/*
+ ----
+ Materials
+ /
+ Palette
+ ----
+ */
+
+
+const
+ mats
+ =
+ {
+
+
+ 
+ stone
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+6
+b
+6
+f
+7
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ stone
+Dark
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+3
+c
+4
+0
+4
+9
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+2
+,
+
+
+ 
+ }),
+
+
+ 
+ stone
+Warm
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+8
+a
+7
+f
+6
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+8
+8
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+4
+,
+
+
+ 
+ }),
+
+
+ 
+ wood
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+5
+a
+3
+a
+2
+2
+,
+ rough
+ness
+:
+ 
+0
+.
+7
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ wood
+Dark
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+3
+a
+2
+4
+1
+4
+,
+ rough
+ness
+:
+ 
+0
+.
+7
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+3
+,
+
+
+ 
+ }),
+
+
+ 
+ gold
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xd
+4
+af
+3
+7
+,
+ rough
+ness
+:
+ 
+0
+.
+2
+8
+,
+ metal
+ness
+:
+ 
+0
+.
+9
+5
+,
+
+
+   
+ emiss
+ive
+:
+ 
+0
+x
+3
+a
+2
+a
+0
+0
+,
+ emiss
+ive
+Intensity
+:
+ 
+0
+.
+2
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ brass
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xb
+0
+8
+d
+5
+7
+,
+ rough
+ness
+:
+ 
+0
+.
+3
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+9
+,
+
+
+ 
+ }),
+
+
+ 
+ iron
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+2
+b
+2
+b
+3
+0
+,
+ rough
+ness
+:
+ 
+0
+.
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+8
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ glass
+:
+ new
+ THREE
+.Mesh
+Physical
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+9
+fd
+8
+ff
+,
+ rough
+ness
+:
+ 
+0
+.
+0
+5
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+   
+ transmission
+:
+ 
+0
+.
+9
+,
+ thickness
+:
+ 
+0
+.
+5
+,
+ transparent
+:
+ true
+,
+
+
+   
+ opacity
+:
+ 
+0
+.
+6
+,
+ i
+or
+:
+ 
+1
+.
+4
+,
+
+
+ 
+ }),
+
+
+ 
+ magic
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+7
+fd
+4
+ff
+,
+ emiss
+ive
+:
+ 
+0
+x
+2
+a
+7
+fb
+f
+,
+ emiss
+ive
+Intensity
+:
+ 
+1
+.
+6
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+ 
+ }),
+
+
+ 
+ magic
+Warm
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xff
+d
+2
+7
+f
+,
+ emiss
+ive
+:
+ 
+0
+xff
+9
+a
+3
+c
+,
+ emiss
+ive
+Intensity
+:
+ 
+1
+.
+8
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+ 
+ }),
+
+
+ 
+ flame
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xff
+b
+3
+4
+7
+,
+ emiss
+ive
+:
+ 
+0
+xff
+6
+a
+0
+0
+,
+ emiss
+ive
+Intensity
+:
+ 
+2
+.
+2
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+4
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ cloth
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+1
+a
+1
+a
+2
+e
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ paper
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xe
+8
+dcc
+0
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ water
+:
+ new
+ THREE
+.Mesh
+Physical
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+1
+2
+3
+a
+5
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+1
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+   
+ transmission
+:
+ 
+0
+.
+6
+,
+ transparent
+:
+ true
+,
+ opacity
+:
+ 
+0
+.
+8
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ grass
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+2
+f
+4
+a
+2
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+
+</script>
+<script>
+// -- lane 3 · Environment: Ground & Sky --
+```
+javascript
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+ 
+ const
+ scene
+ =
+ W
+.scene
+;
+
+
+ 
+ const
+ clock
+ =
+ W
+.clock
+;
+
+
+ 
+ const
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+
+ 
+ //
+ ----------
+ helpers
+ ----------
+
+
+ 
+ function
+ hash
+2
+(x
+,
+ y
+)
+ {
+
+
+   
+ let
+ h
+ =
+ Math
+.sin
+(x
+ *
+ 
+1
+2
+7
+.
+1
+ +
+ y
+ *
+ 
+3
+1
+1
+.
+7
+)
+ *
+ 
+4
+3
+7
+5
+8
+.
+5
+4
+5
+3
+1
+2
+3
+;
+
+
+   
+ return
+ h
+ -
+ Math
+.floor
+(h
+);
+
+
+ 
+ }
+
+
+ 
+ function
+ v
+noise
+(x
+,
+ y
+)
+ {
+
+
+   
+ const
+ xi
+ =
+ Math
+.floor
+(x
+),
+ yi
+ =
+ Math
+.floor
+(y
+);
+
+
+   
+ const
+ xf
+ =
+ x
+ -
+ xi
+,
+ y
+f
+ =
+ y
+ -
+ yi
+;
+
+
+   
+ const
+ u
+ =
+ xf
+ *
+ xf
+ *
+ (
+3
+ -
+ 
+2
+ *
+ xf
+);
+
+
+   
+ const
+ v
+ =
+ y
+f
+ *
+ y
+f
+ *
+ (
+3
+ -
+ 
+2
+ *
+ y
+f
+);
+
+
+   
+ const
+ a
+ =
+ hash
+2
+(xi
+,
+ yi
+);
+
+
+   
+ const
+ b
+ =
+ hash
+2
+(xi
+ +
+ 
+1
+,
+ yi
+);
+
+
+   
+ const
+ c
+ =
+ hash
+2
+(xi
+,
+ yi
+ +
+ 
+1
+);
+
+
+   
+ const
+ d
+ =
+ hash
+2
+(xi
+ +
+ 
+1
+,
+ yi
+ +
+ 
+1
+);
+
+
+   
+ return
+ a
+ +
+ (
+b
+ -
+ a
+)
+ *
+ u
+ +
+ (
+c
+ -
+ a
+)
+ *
+ v
+ +
+ (
+a
+ -
+ b
+ -
+ c
+ +
+ d
+)
+ *
+ u
+ *
+ v
+;
+
+
+ 
+ }
+
+
+ 
+ function
+ fb
+m
+(x
+,
+ y
+)
+ {
+
+
+   
+ let
+ s
+ =
+ 
+0
+,
+ a
+ =
+ 
+0
+.
+5
+,
+ f
+ =
+ 
+1
+;
+
+
+   
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ 
+5
+;
+ i
+++)
+ {
+ s
+ +=
+ a
+ *
+ v
+noise
+(x
+ *
+ f
+,
+ y
+ *
+ f
+);
+ f
+ *=
+ 
+2
+;
+ a
+ *=
+ 
+0
+.
+5
+;
+ }
+
+
+   
+ return
+ s
+;
+
+
+ 
+ }
+
+
+
+ 
+ //
+ ----------
+ fog
+ ----------
+
+
+ 
+ scene
+.f
+og
+ =
+ new
+ THREE
+.F
+og
+Exp
+2
+(
+0
+x
+0
+a
+0
+f
+2
+2
+,
+ 
+0
+.
+0
+0
+3
+2
+);
+
+
+
+ 
+ //
+ ----------
+ ground
+ ----------
+
+
+ 
+ const
+ ground
+Geo
+ =
+ new
+ THREE
+.Pl
+ane
+Geometry
+(
+1
+2
+0
+0
+,
+ 
+1
+2
+0
+0
+,
+ 
+2
+2
+0
+,
+ 
+2
+2
+0
+);
+
+
+ 
+ ground
+Geo
+.rotate
+X
+(-
+Math
+.PI
+ /
+ 
+2
+);
+
+
+ 
+ const
+ pos
+ =
+ ground
+Geo
+.attributes
+.position
+;
+
+
+ 
+ const
+ colors
+ =
+ [];
+
+
+ 
+ const
+ c
+Low
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+0
+b
+1
+2
+2
+0
+);
+
+
+ 
+ const
+ c
+Mid
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+1
+4
+2
+0
+3
+a
+);
+
+
+ 
+ const
+ c
+High
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+2
+4
+3
+a
+5
+e
+);
+
+
+ 
+ const
+ tmp
+ =
+ new
+ THREE
+.Color
+();
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ pos
+.count
+;
+ i
+++)
+ {
+
+
+   
+ const
+ x
+ =
+ pos
+.getX
+(i
+),
+ z
+ =
+ pos
+.getZ
+(i
+);
+
+
+   
+ const
+ d
+ =
+ Math
+.sqrt
+(x
+ *
+ x
+ +
+ z
+ *
+ z
+);
+
+
+   
+ let
+ h
+ =
+ fb
+m
+(x
+ *
+ 
+0
+.
+0
+0
+6
+,
+ z
+ *
+ 
+0
+.
+0
+0
+6
+)
+ *
+ 
+1
+4
+;
+
+
+   
+ h
+ +=
+ fb
+m
+(x
+ *
+ 
+0
+.
+0
+2
+,
+ z
+ *
+ 
+0
+.
+0
+2
+)
+ *
+ 
+3
+;
+
+
+   
+ //
+ flatten
+ near
+ center
+ for
+ the
+ castle
+ /
+ great
+ hall
+ area
+
+
+   
+ const
+ flat
+ =
+ Math
+.min
+(
+1
+,
+ d
+ /
+ 
+1
+2
+0
+);
+
+
+   
+ h
+ *=
+ flat
+;
+
+
+   
+ pos
+.setY
+(i
+,
+ h
+);
+
+
+   
+ const
+ t
+ =
+ Math
+.min
+(
+1
+,
+ Math
+.max
+(
+0
+,
+ (
+h
+ +
+ 
+4
+)
+ /
+ 
+1
+8
+));
+
+
+   
+ tmp
+.copy
+(c
+Low
+).
+ler
+p
+(c
+Mid
+,
+ t
+);
+
+
+   
+ tmp
+.l
+erp
+(c
+High
+,
+ Math
+.max
+(
+0
+,
+ t
+ -
+ 
+0
+.
+6
+)
+ /
+ 
+0
+.
+4
+);
+
+
+   
+ colors
+.push
+(tmp
+.r
+,
+ tmp
+.g
+,
+ tmp
+.b
+);
+
+
+ 
+ }
+
+
+ 
+ ground
+Geo
+.setAttribute
+('
+color
+',
+ new
+ THREE
+.Float
+3
+2
+Buffer
+Attribute
+(colors
+,
+ 
+3
+));
+
+
+ 
+ ground
+Geo
+.compute
+Vertex
+Normals
+();
+
+
+
+ 
+ const
+ ground
+Mat
+ =
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ vertex
+Colors
+:
+ true
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+
+
+   
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+   
+ flat
+Sh
+ading
+:
+ false
+
+
+ 
+ });
+
+
+ 
+ const
+ ground
+ =
+ new
+ THREE
+.Mesh
+(
+ground
+Geo
+,
+ ground
+Mat
+);
+
+
+ 
+ ground
+.receive
+Shadow
+ =
+ true
+;
+
+
+ 
+ scene
+.add
+(
+ground
+);
+
+
+
+ 
+ //
+ ----------
+ sky
+ ----------
+
+
+ 
+ const
+ sky
+Uniform
+s
+ =
+ {
+
+
+   
+ u
+Time
+:
+ {
+ value
+:
+ 
+0
+ },
+
+
+   
+ u
+Top
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+0
+5
+0
+7
+0
+f
+)
+ },
+
+
+   
+ u
+Mid
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+1
+a
+2
+a
+5
+5
+)
+ },
+
+
+   
+ u
+Hor
+izon
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+3
+a
+2
+a
+5
+a
+)
+ },
+
+
+   
+ u
+A
+ur
+ora
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+2
+fd
+6
+c
+0
+)
+ },
+
+
+   
+ u
+A
+ur
+ora
+2
+:
+ {
+ value
+:
+ new
+ THREE
+.Color
+(
+0
+x
+7
+a
+4
+bff
+)
+ }
+
+
+ 
+ };
+
+
+
+ 
+ const
+ sky
+Mat
+ =
+ new
+ THREE
+.Sh
+ader
+Material
+({
+
+
+   
+ uniforms
+:
+ sky
+Uniform
+s
+,
+
+
+   
+ side
+:
+ THREE
+.Back
+Side
+,
+
+
+   
+ depth
+Write
+:
+ false
+,
+
+
+   
+ fog
+:
+ false
+,
+
+
+   
+ vertex
+Shader
+:
+ `
+
+
+     
+ varying
+ vec
+3
+ v
+Dir
+;
+
+
+     
+ void
+ main
+()
+ {
+
+
+       
+ v
+Dir
+ =
+ normalize
+(position
+);
+
+
+       
+ gl
+_Position
+ =
+ projection
+Matrix
+ *
+ model
+View
+Matrix
+ *
+ vec
+4
+(position
+,
+ 
+1
+.
+0
+);
+
+
+     
+ }
+
+
+   
+ `,
+
+
+   
+ fragment
+Shader
+:
+ `
+
+
+     
+ precision
+ high
+p
+ float
+;
+
+
+     
+ varying
+ vec
+3
+ v
+Dir
+;
+
+
+     
+ uniform
+ float
+ u
+Time
+;
+
+
+     
+ uniform
+ vec
+3
+ u
+Top
+,
+ u
+Mid
+,
+ u
+Hor
+izon
+,
+ u
+A
+ur
+ora
+,
+ u
+A
+ur
+ora
+2
+;
+
+
+
+     
+ float
+ hash
+(vec
+2
+ p
+){
+ return
+ fract
+(sin
+(dot
+(p
+,
+ vec
+2
+(
+1
+2
+7
+.
+1
+,
+3
+1
+1
+.
+7
+))
+)*
+4
+3
+7
+5
+8
+.
+5
+4
+5
+3
+);
+ }
+
+
+     
+ float
+ noise
+(vec
+2
+ p
+){
+
+
+       
+ vec
+2
+ i
+=f
+loor
+(p
+),
+ f
+=
+fr
+act
+(p
+);
+
+
+       
+ vec
+2
+ u
+=f
+*f
+*(
+3
+.
+0
+-
+2
+.
+0
+*f
+);
+
+
+       
+ return
+ mix
+(m
+ix
+(hash
+(i
+),
+hash
+(i
++
+vec
+2
+(
+1
+,
+0
+)),
+u
+.x
+),
+
+
+                  
+ mix
+(hash
+(i
++
+vec
+2
+(
+0
+,
+1
+)),
+hash
+(i
++
+vec
+2
+(
+1
+,
+1
+)),
+u
+.x
+),
+u
+.y
+);
+
+
+     
+ }
+
+
+     
+ float
+ fb
+m
+(vec
+2
+ p
+){
+
+
+       
+ float
+ s
+=
+0
+.
+0
+,a
+=
+0
+.
+5
+;
+
+
+       
+ for
+(int
+ i
+=
+0
+;i
+<
+5
+;i
+++){
+ s
++=
+a
+*
+noise
+(p
+);
+ p
+*=
+2
+.
+0
+;
+ a
+*=
+0
+.
+5
+;
+ }
+
+
+       
+ return
+ s
+;
+
+
+     
+ }
+
+
+
+     
+ void
+ main
+()
+ {
+
+
+       
+ vec
+3
+ dir
+ =
+ normalize
+(v
+Dir
+);
+
+
+       
+ float
+ h
+ =
+ clamp
+(dir
+.y
+ *
+ 
+0
+.
+5
+ +
+ 
+0
+.
+5
+,
+ 
+0
+.
+0
+,
+ 
+1
+.
+0
+);
+
+
+
+       
+ //
+ base
+ vertical
+ gradient
+
+
+       
+ vec
+3
+ col
+ =
+ mix
+(u
+Hor
+izon
+,
+ u
+Mid
+,
+ smooth
+step
+(
+0
+.
+0
+,
+ 
+0
+.
+5
+5
+,
+ h
+));
+
+
+       
+ col
+ =
+ mix
+(col
+,
+ u
+Top
+,
+ smooth
+step
+(
+0
+.
+4
+5
+,
+ 
+1
+.
+0
+,
+ h
+));
+
+
+
+       
+ //
+ aur
+ora
+ rib
+bons
+ in
+ upper
+ sky
+
+
+       
+ float
+ band
+ =
+ smooth
+step
+(
+0
+.
+3
+5
+,
+ 
+0
+.
+9
+5
+,
+ h
+);
+
+
+       
+ float
+ flow
+ =
+ fb
+m
+(vec
+2
+(dir
+.x
+ *
+ 
+2
+.
+0
+ +
+ u
+Time
+ *
+ 
+0
+.
+0
+5
+,
+ dir
+.z
+ *
+
+</script>
+<script>
+// -- lane 4 · Castle Geometry --
+(function
+(){
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+ 
+ const
+ scene
+ =
+ W
+.scene
+;
+
+
+ 
+ const
+ mats
+ =
+ W
+.m
+ats
+;
+
+
+ 
+ const
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+
+ 
+ const
+ castle
+ =
+ new
+ THREE
+.Group
+();
+
+
+ 
+ castle
+.name
+ =
+ '
+H
+og
+warts
+Castle
+';
+
+
+
+ 
+ //
+ Helper
+:
+ create
+ a
+ tower
+ with
+ cone
+ roof
+
+
+ 
+ function
+ create
+Tower
+(x
+,
+ z
+,
+ radius
+,
+ height
+,
+ roof
+Height
+,
+ color
+)
+ {
+
+
+   
+ const
+ group
+ =
+ new
+ THREE
+.Group
+();
+
+
+    
+
+   
+ //
+ Tower
+ body
+
+
+   
+ const
+ body
+Geo
+ =
+ new
+ THREE
+.C
+ylinder
+Geometry
+(radius
+,
+ radius
+ *
+ 
+1
+.
+1
+,
+ height
+,
+ 
+1
+6
+);
+
+
+   
+ const
+ body
+Mat
+ =
+ mats
+.st
+one
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+8
+b
+7
+3
+5
+5
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+ });
+
+
+   
+ const
+ body
+ =
+ new
+ THREE
+.Mesh
+(body
+Geo
+,
+ body
+Mat
+);
+
+
+   
+ body
+.position
+.y
+ =
+ height
+ /
+ 
+2
+;
+
+
+   
+ body
+.cast
+Shadow
+ =
+ true
+;
+
+
+   
+ body
+.receive
+Shadow
+ =
+ true
+;
+
+
+   
+ group
+.add
+(body
+);
+
+
+    
+
+   
+ //
+ Roof
+ cone
+
+
+   
+ const
+ roof
+Geo
+ =
+ new
+ THREE
+.C
+one
+Geometry
+(radius
+ *
+ 
+1
+.
+3
+,
+ roof
+Height
+,
+ 
+1
+6
+);
+
+
+   
+ const
+ roof
+Mat
+ =
+ mats
+.ro
+of
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+4
+a
+3
+7
+2
+8
+,
+ rough
+ness
+:
+ 
+0
+.
+8
+ });
+
+
+   
+ const
+ roof
+ =
+ new
+ THREE
+.Mesh
+(
+roof
+Geo
+,
+ roof
+Mat
+);
+
+
+   
+ roof
+.position
+.y
+ =
+ height
+ +
+ roof
+Height
+ /
+ 
+2
+;
+
+
+   
+ roof
+.cast
+Shadow
+ =
+ true
+;
+
+
+   
+ group
+.add
+(
+roof
+);
+
+
+    
+
+   
+ //
+ Windows
+ (
+small
+ emiss
+ive
+ boxes
+)
+
+
+   
+ const
+ window
+Mat
+ =
+ mats
+.window
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ 
+
+     
+ color
+:
+ 
+0
+xff
+d
+7
+0
+0
+,
+ 
+
+     
+ emiss
+ive
+:
+ 
+0
+xff
+a
+5
+0
+0
+,
+ 
+
+     
+ emiss
+ive
+Intensity
+:
+ 
+0
+.
+5
+ 
+
+   
+ });
+
+
+   
+ const
+ window
+Geo
+ =
+ new
+ THREE
+.Box
+Geometry
+(radius
+ *
+ 
+0
+.
+3
+,
+ radius
+ *
+ 
+0
+.
+5
+,
+ radius
+ *
+ 
+0
+.
+1
+);
+
+
+   
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ 
+4
+;
+ i
+++)
+ {
+
+
+     
+ const
+ angle
+ =
+ (
+i
+ /
+ 
+4
+)
+ *
+ Math
+.PI
+ *
+ 
+2
+;
+
+
+     
+ const
+ win
+ =
+ new
+ THREE
+.Mesh
+(window
+Geo
+,
+ window
+Mat
+);
+
+
+     
+ win
+.position
+.set
+(
+
+
+       
+ Math
+.cos
+(angle
+)
+ *
+ radius
+ *
+ 
+0
+.
+9
+,
+
+
+       
+ height
+ *
+ 
+0
+.
+6
+,
+
+
+       
+ Math
+.sin
+(angle
+)
+ *
+ radius
+ *
+ 
+0
+.
+9
+
+
+     
+ );
+
+
+     
+ win
+.look
+At
+(
+0
+,
+ height
+ *
+ 
+0
+.
+6
+,
+ 
+0
+);
+
+
+     
+ group
+.add
+(win
+);
+
+
+   
+ }
+
+
+    
+
+   
+ group
+.position
+.set
+(x
+,
+ 
+0
+,
+ z
+);
+
+
+   
+ return
+ group
+;
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Helper
+:
+ create
+ a
+ rectangular
+ hall
+/build
+ing
+
+
+ 
+ function
+ create
+Hall
+(x
+,
+ z
+,
+ width
+,
+ depth
+,
+ height
+,
+ roof
+Height
+)
+ {
+
+
+   
+ const
+ group
+ =
+ new
+ THREE
+.Group
+();
+
+
+    
+
+   
+ //
+ Main
+ body
+
+
+   
+ const
+ body
+Geo
+ =
+ new
+ THREE
+.Box
+Geometry
+(width
+,
+ height
+,
+ depth
+);
+
+
+   
+ const
+ body
+Mat
+ =
+ mats
+.st
+one
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+8
+b
+7
+3
+5
+5
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+ });
+
+
+   
+ const
+ body
+ =
+ new
+ THREE
+.Mesh
+(body
+Geo
+,
+ body
+Mat
+);
+
+
+   
+ body
+.position
+.y
+ =
+ height
+ /
+ 
+2
+;
+
+
+   
+ body
+.cast
+Shadow
+ =
+ true
+;
+
+
+   
+ body
+.receive
+Shadow
+ =
+ true
+;
+
+
+   
+ group
+.add
+(body
+);
+
+
+    
+
+   
+ //
+ Roof
+ (
+py
+ramid
+-like
+ using
+ two
+ cones
+ or
+ a
+ custom
+ shape
+)
+
+
+   
+ const
+ roof
+Geo
+ =
+ new
+ THREE
+.C
+one
+Geometry
+(Math
+.max
+(width
+,
+ depth
+)
+ *
+ 
+0
+.
+7
+,
+ roof
+Height
+,
+ 
+4
+);
+
+
+   
+ const
+ roof
+Mat
+ =
+ mats
+.ro
+of
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+4
+a
+3
+7
+2
+8
+,
+ rough
+ness
+:
+ 
+0
+.
+8
+ });
+
+
+   
+ const
+ roof
+ =
+ new
+ THREE
+.Mesh
+(
+roof
+Geo
+,
+ roof
+Mat
+);
+
+
+   
+ roof
+.position
+.y
+ =
+ height
+ +
+ roof
+Height
+ /
+ 
+2
+;
+
+
+   
+ roof
+.rotation
+.y
+ =
+ Math
+.PI
+ /
+ 
+4
+;
+
+
+   
+ roof
+.cast
+Shadow
+ =
+ true
+;
+
+
+   
+ group
+.add
+(
+roof
+);
+
+
+    
+
+   
+ //
+ Windows
+ along
+ the
+ sides
+
+
+   
+ const
+ window
+Mat
+ =
+ mats
+.window
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ 
+
+     
+ color
+:
+ 
+0
+xff
+d
+7
+0
+0
+,
+ 
+
+     
+ emiss
+ive
+:
+ 
+0
+xff
+a
+5
+0
+0
+,
+ 
+
+     
+ emiss
+ive
+Intensity
+:
+ 
+0
+.
+5
+ 
+
+   
+ });
+
+
+   
+ const
+ window
+Geo
+ =
+ new
+ THREE
+.Box
+Geometry
+(width
+ *
+ 
+0
+.
+0
+8
+,
+ height
+ *
+ 
+0
+.
+3
+,
+ depth
+ *
+ 
+0
+.
+0
+5
+);
+
+
+   
+ const
+ num
+Windows
+ =
+ Math
+.floor
+(width
+ /
+ 
+3
+);
+
+
+   
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ num
+Windows
+;
+ i
+++)
+ {
+
+
+     
+ const
+ xPos
+ =
+ -
+width
+ /
+ 
+2
+ +
+ (
+i
+ +
+ 
+0
+.
+5
+)
+ *
+ (
+width
+ /
+ num
+Windows
+);
+
+
+     
+ //
+ Front
+ windows
+
+
+     
+ const
+ win
+Front
+ =
+ new
+ THREE
+.Mesh
+(window
+Geo
+,
+ window
+Mat
+);
+
+
+     
+ win
+Front
+.position
+.set
+(x
+Pos
+,
+ height
+ *
+ 
+0
+.
+5
+,
+ depth
+ /
+ 
+2
+ +
+ 
+0
+.
+1
+);
+
+
+     
+ group
+.add
+(win
+Front
+);
+
+
+     
+ //
+ Back
+ windows
+
+
+     
+ const
+ win
+Back
+ =
+ new
+ THREE
+.Mesh
+(window
+Geo
+,
+ window
+Mat
+);
+
+
+     
+ win
+Back
+.position
+.set
+(x
+Pos
+,
+ height
+ *
+ 
+0
+.
+5
+,
+ -
+depth
+ /
+ 
+2
+ -
+ 
+0
+.
+1
+);
+
+
+     
+ group
+.add
+(win
+Back
+);
+
+
+   
+ }
+
+
+    
+
+   
+ group
+.position
+.set
+(x
+,
+ 
+0
+,
+ z
+);
+
+
+   
+ return
+ group
+;
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Helper
+:
+ create
+ a
+ bridge
+
+
+ 
+ function
+ create
+Bridge
+(x
+1
+,
+ z
+1
+,
+ x
+2
+,
+ z
+2
+,
+ width
+,
+ height
+)
+ {
+
+
+   
+ const
+ group
+ =
+ new
+ THREE
+.Group
+();
+
+
+    
+
+   
+ const
+ dx
+ =
+ x
+2
+ -
+ x
+1
+;
+
+
+   
+ const
+ dz
+ =
+ z
+2
+ -
+ z
+1
+;
+
+
+   
+ const
+ length
+ =
+ Math
+.sqrt
+(dx
+ *
+ dx
+ +
+ dz
+ *
+ dz
+);
+
+
+   
+ const
+ angle
+ =
+ Math
+.atan
+2
+(d
+z
+,
+ dx
+);
+
+
+    
+
+   
+ //
+ Bridge
+ deck
+
+
+   
+ const
+ deck
+Geo
+ =
+ new
+ THREE
+.Box
+Geometry
+(length
+,
+ 
+0
+.
+5
+,
+ width
+);
+
+
+   
+ const
+ deck
+Mat
+ =
+ mats
+.st
+one
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+8
+b
+7
+3
+5
+5
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+ });
+
+
+   
+ const
+ deck
+ =
+ new
+ THREE
+.Mesh
+(deck
+Geo
+,
+ deck
+Mat
+);
+
+
+   
+ deck
+.position
+.y
+ =
+ height
+;
+
+
+   
+ deck
+.cast
+Shadow
+ =
+ true
+;
+
+
+   
+ deck
+.receive
+Shadow
+ =
+ true
+;
+
+
+   
+ group
+.add
+(deck
+);
+
+
+    
+
+   
+ //
+ Rail
+ings
+
+
+   
+ const
+ rail
+Geo
+ =
+ new
+ THREE
+.Box
+Geometry
+(length
+,
+ 
+1
+,
+ 
+0
+.
+2
+);
+
+
+   
+ const
+ rail
+Mat
+ =
+ mats
+.st
+one
+ ||
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+ color
+:
+ 
+0
+x
+6
+b
+5
+3
+4
+5
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+ });
+
+
+   
+ const
+ rail
+1
+ =
+ new
+ THREE
+.Mesh
+(r
+ail
+Geo
+,
+ rail
+Mat
+);
+
+
+   
+ rail
+1
+.position
+.set
+(
+0
+,
+ height
+ +
+ 
+0
+.
+5
+,
+ width
+ /
+ 
+2
+);
+
+
+   
+ group
+.add
+(r
+ail
+1
+);
+
+
+   
+ const
+ rail
+2
+ =
+ new
+ THREE
+.Mesh
+(r
+ail
+Geo
+,
+ rail
+Mat
+);
+
+
+   
+ rail
+2
+.position
+.set
+(
+0
+,
+ height
+ +
+ 
+0
+.
+5
+,
+ -
+width
+ /
+ 
+2
+);
+
+
+   
+ group
+.add
+(r
+ail
+2
+);
+
+
+    
+
+   
+ //
+ Position
+ and
+ rotate
+
+
+   
+ group
+.position
+.set
+((
+x
+1
+ +
+ x
+2
+)
+ /
+ 
+2
+,
+ 
+0
+,
+ (
+z
+1
+ +
+ z
+2
+)
+ /
+ 
+2
+);
+
+
+   
+ group
+.rotation
+.y
+ =
+ -
+angle
+;
+
+
+    
+
+   
+ return
+ group
+;
+
+
+ 
+ }
+
+
+
+
+</script>
+<script>
+// -- lane 5 · Particles & Magic --
+```
+html
+
+
+<script
+>
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ if
+ (!
+W
+ ||
+ !
+W
+.TH
+REE
+ ||
+ !
+W
+.scene
+)
+ return
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+
+ 
+ /*
+ ----------
+ shared
+ shader
+ chunks
+ ----------
+ */
+
+
+ 
+ const
+ V
+ERT
+ =
+ `
+
+
+   
+ attribute
+ float
+ a
+Size
+;
+
+
+   
+ attribute
+ float
+ a
+Alpha
+;
+
+
+   
+ attribute
+ vec
+3
+ a
+Color
+;
+
+
+   
+ varying
+ float
+ v
+Alpha
+;
+
+
+   
+ varying
+ vec
+3
+ v
+Color
+;
+
+
+   
+ void
+ main
+()
+ {
+
+
+     
+ v
+Alpha
+ =
+ a
+Alpha
+;
+
+
+     
+ v
+Color
+ =
+ a
+Color
+;
+
+
+     
+ vec
+4
+ mv
+ =
+ model
+View
+Matrix
+ *
+ vec
+4
+(position
+,
+ 
+1
+.
+0
+);
+
+
+     
+ gl
+_Point
+Size
+ =
+ a
+Size
+ *
+ (
+3
+0
+0
+.
+0
+ /
+ max
+(-
+mv
+.z
+,
+ 
+0
+.
+0
+0
+1
+));
+
+
+     
+ gl
+_Position
+ =
+ projection
+Matrix
+ *
+ mv
+;
+
+
+   
+ }
+
+
+ 
+ `
+;
+
+
+ 
+ const
+ FR
+AG
+ =
+ `
+
+
+   
+ varying
+ float
+ v
+Alpha
+;
+
+
+   
+ varying
+ vec
+3
+ v
+Color
+;
+
+
+   
+ void
+ main
+()
+ {
+
+
+     
+ vec
+2
+ c
+ =
+ gl
+_Point
+Coord
+ -
+ 
+0
+.
+5
+;
+
+
+     
+ float
+ d
+ =
+ length
+(c
+);
+
+
+     
+ if
+ (
+d
+ >
+ 
+0
+.
+5
+)
+ discard
+;
+
+
+     
+ float
+ glow
+ =
+ smooth
+step
+(
+0
+.
+5
+,
+ 
+0
+.
+0
+,
+ d
+);
+
+
+     
+ float
+ core
+ =
+ smooth
+step
+(
+0
+.
+1
+6
+,
+ 
+0
+.
+0
+,
+ d
+);
+
+
+     
+ vec
+3
+ col
+ =
+ v
+Color
+ *
+ (
+0
+.
+5
+5
+ +
+ 
+0
+.
+9
+ *
+ core
+);
+
+
+     
+ gl
+_F
+rag
+Color
+ =
+ vec
+4
+(col
+,
+ v
+Alpha
+ *
+ glow
+);
+
+
+   
+ }
+
+
+ 
+ `
+;
+
+
+
+ 
+ function
+ make
+Material
+()
+ {
+
+
+   
+ return
+ new
+ THREE
+.Sh
+ader
+Material
+({
+
+
+     
+ uniforms
+:
+ {},
+
+
+     
+ vertex
+Shader
+:
+ V
+ERT
+,
+
+
+     
+ fragment
+Shader
+:
+ FR
+AG
+,
+
+
+     
+ transparent
+:
+ true
+,
+
+
+     
+ depth
+Write
+:
+ false
+,
+
+
+     
+ blending
+:
+ THREE
+.Add
+itive
+Bl
+ending
+
+
+   
+ });
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ ambient
+ dust
+ /
+ magic
+ sparks
+ ----------
+ */
+
+
+ 
+ const
+ D
+UST
+ =
+ 
+1
+5
+0
+0
+;
+
+
+ 
+ const
+ d
+Pos
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Col
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Size
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Alpha
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Vel
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Phase
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Speed
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Max
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+
+ 
+ const
+ GOLD
+ =
+ new
+ THREE
+.Color
+(
+0
+xff
+d
+2
+7
+a
+);
+
+
+ 
+ const
+ W
+ARM
+ =
+ new
+ THREE
+.Color
+(
+0
+xff
+b
+0
+6
+6
+);
+
+
+ 
+ const
+ CO
+OL
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+9
+fd
+8
+ff
+);
+
+
+ 
+ const
+ WHITE
+ =
+ new
+ THREE
+.Color
+(
+0
+xfff
+4
+e
+0
+);
+
+
+ 
+ const
+ tmp
+ =
+ new
+ THREE
+.Color
+();
+
+
+
+ 
+ const
+ R
+ =
+ 
+2
+6
+;
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ D
+UST
+;
+ i
+++)
+ {
+
+
+   
+ const
+ a
+ =
+ Math
+.random
+()
+ *
+ Math
+.PI
+ *
+ 
+2
+;
+
+
+   
+ const
+ r
+ =
+ Math
+.sqrt
+(Math
+.random
+())
+ *
+ R
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+]
+ =
+ Math
+.cos
+(a
+)
+ *
+ r
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ Math
+.random
+()
+ *
+ 
+2
+2
+ -
+ 
+2
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ Math
+.sin
+(a
+)
+ *
+ r
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+]
+ =
+ (
+Math
+.random
+()
+ -
+ 
+0
+.
+5
+)
+ *
+ 
+0
+.
+2
+5
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ 
+0
+.
+2
+5
+ +
+ Math
+.random
+()
+ *
+ 
+0
+.
+7
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ (
+Math
+.random
+()
+ -
+ 
+0
+.
+5
+)
+ *
+ 
+0
+.
+2
+5
+;
+
+
+   
+ d
+Phase
+[i
+]
+ =
+ Math
+.random
+()
+ *
+ Math
+.PI
+ *
+ 
+2
+;
+
+
+   
+ d
+Speed
+[i
+]
+ =
+ 
+0
+.
+4
+ +
+ Math
+.random
+()
+ *
+ 
+1
+.
+1
+;
+
+
+   
+ d
+Size
+[i
+]
+ =
+ 
+1
+.
+2
+ +
+ Math
+.random
+()
+ *
+ 
+3
+.
+4
+;
+
+
+   
+ d
+Max
+[i
+]
+ =
+ 
+0
+.
+2
+5
+ +
+ Math
+.random
+()
+ *
+ 
+0
+.
+5
+5
+;
+
+
+   
+ d
+Alpha
+[i
+]
+ =
+ 
+0
+;
+
+
+   
+ const
+ roll
+ =
+ Math
+.random
+();
+
+
+   
+ if
+ (
+roll
+ <
+ 
+0
+.
+5
+5
+)
+ tmp
+.copy
+(G
+OLD
+);
+
+
+   
+ else
+ if
+ (
+roll
+ <
+ 
+0
+.
+7
+8
+)
+ tmp
+.copy
+(W
+ARM
+);
+
+
+   
+ else
+ if
+ (
+roll
+ <
+ 
+0
+.
+9
+2
+)
+ tmp
+.copy
+(C
+O
+OL
+);
+
+
+   
+ else
+ tmp
+.copy
+(W
+HITE
+);
+
+
+   
+ d
+Col
+[i
+ *
+ 
+3
+]
+ =
+ tmp
+.r
+;
+ d
+Col
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ tmp
+.g
+;
+ d
+Col
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ tmp
+.b
+;
+
+
+ 
+ }
+
+
+
+ 
+ const
+ d
+Geo
+ =
+ new
+ THREE
+.Buffer
+Geometry
+();
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+position
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Pos
+,
+ 
+3
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Color
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Col
+,
+ 
+3
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Size
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Size
+,
+ 
+1
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Alpha
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Alpha
+,
+ 
+1
+));
+
+
+ 
+ const
+ dust
+ =
+ new
+ THREE
+.Points
+(d
+Geo
+,
+ make
+Material
+());
+
+
+ 
+ dust
+.fr
+ustum
+C
+ulled
+ =
+ false
+;
+
+
+ 
+ W
+.scene
+.add
+(d
+ust
+);
+
+
+
+ 
+ /*
+ ----------
+ spell
+ burst
+ pool
+ ----------
+ */
+
+
+ 
+ const
+ BUR
+ST
+ =
+ 
+2
+6
+0
+0
+;
+
+
+ 
+ const
+ b
+Pos
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Col
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Size
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Alpha
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Vel
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Life
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Max
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Base
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ BUR
+ST
+;
+ i
+++)
+ {
+ b
+Life
+[i
+]
+ =
+ 
+0
+;
+ b
+Alpha
+[i
+]
+ =
+ 
+0
+;
+ }
+
+
+
+ 
+ const
+ b
+Geo
+ =
+ new
+ THREE
+.Buffer
+Geometry
+();
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+position
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Pos
+,
+ 
+3
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Color
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Col
+,
+ 
+3
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Size
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Size
+,
+ 
+1
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Alpha
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Alpha
+,
+ 
+1
+));
+
+
+ 
+ const
+ burst
+ =
+ new
+ THREE
+.Points
+(b
+Geo
+,
+ make
+Material
+());
+
+
+ 
+ burst
+.fr
+ustum
+C
+ulled
+ =
+ false
+;
+
+
+ 
+ W
+.scene
+.add
+(b
+urst
+);
+
+
+
+ 
+ let
+ cursor
+ =
+ 
+0
+;
+
+
+ 
+ function
+ spawn
+B
+urst
+(x
+,
+ y
+,
+ z
+,
+ color
+,
+ count
+)
+ {
+
+
+   
+ const
+ c
+ =
+ color
+ instanceof
+ THREE
+.Color
+ ?
+ color
+ :
+ new
+ THREE
+.Color
+(color
+ ||
+ 
+0
+xff
+d
+2
+7
+a
+);
+
+
+   
+ const
+ n
+ =
+ Math
+.max
+(
+1
+,
+ Math
+.min
+(count
+ ||
+ 
+1
+4
+0
+,
+ BUR
+ST
+));
+
+
+   
+ for
+ (
+let
+ k
+ =
+ 
+0
+;
+ k
+ <
+ n
+;
+ k
+++)
+ {
+
+
+     
+ const
+ i
+ =
+ cursor
+
+</script>
+<script>
+// -- lane 6 · Camera & Controls --
+```
+javascript
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+ 
+ const
+ scene
+ =
+ W
+.scene
+;
+
+
+ 
+ const
+ camera
+ =
+ W
+.camera
+;
+
+
+ 
+ const
+ renderer
+ =
+ W
+.renderer
+;
+
+
+ 
+ const
+ clock
+ =
+ W
+.clock
+;
+
+
+ 
+ const
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+
+ 
+ //
+ ----
+ Camera
+ rig
+ (
+orbit
+ around
+ the
+ castle
+)
+ ----
+
+
+ 
+ const
+ rig
+ =
+ {
+
+
+   
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+   
+ radius
+:
+ 
+1
+5
+0
+,
+
+
+   
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+  
+ //
+ azimuth
+
+
+   
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+,
+    
+ //
+ polar
+ (
+from
+ +
+Y
+)
+
+
+   
+ min
+Radius
+:
+ 
+4
+5
+,
+
+
+   
+ max
+Radius
+:
+ 
+3
+2
+0
+,
+
+
+   
+ min
+Phi
+:
+ 
+0
+.
+1
+2
+,
+
+
+   
+ max
+Phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+4
+9
+,
+
+
+   
+ auto
+Rotate
+:
+ true
+,
+
+
+   
+ auto
+Speed
+:
+ 
+0
+.
+0
+4
+5
+,
+
+
+   
+ damping
+:
+ 
+0
+.
+0
+8
+5
+,
+
+
+   
+ //
+ smoothed
+ current
+ values
+
+
+   
+ cur
+:
+ {
+ radius
+:
+ 
+1
+5
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+ },
+
+
+   
+ cur
+Target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+ 
+ };
+
+
+
+ 
+ //
+ desired
+ values
+ (
+what
+ we
+ l
+erp
+ toward
+)
+
+
+ 
+ const
+ desired
+ =
+ {
+
+
+   
+ radius
+:
+ rig
+.radius
+,
+
+
+   
+ theta
+:
+ rig
+.theta
+,
+
+
+   
+ phi
+:
+ rig
+.phi
+,
+
+
+   
+ target
+:
+ rig
+.target
+.clone
+(),
+
+
+ 
+ };
+
+
+
+ 
+ //
+ ----
+ House
+ presets
+ ----
+
+
+ 
+ const
+ HOUSE
+S
+ =
+ {
+
+
+   
+ gry
+ff
+ind
+or
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+2
+6
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+2
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+1
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+0
+,
+
+
+   
+ },
+
+
+   
+ s
+ly
+ther
+in
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+0
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+3
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+8
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+4
+0
+,
+
+
+   
+ },
+
+
+   
+ r
+aven
+cl
+aw
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+3
+4
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+1
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+1
+.
+3
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+4
+,
+
+
+   
+ },
+
+
+   
+ h
+uffle
+p
+uff
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+6
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+4
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+1
+.
+7
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+6
+,
+
+
+   
+ },
+
+
+   
+ default
+:
+ {
+
+
+     
+ target
+:
+ new
+ THREE
+.Vector
+3
+(
+0
+,
+ 
+1
+4
+,
+ 
+0
+),
+
+
+     
+ radius
+:
+ 
+1
+5
+0
+,
+ theta
+:
+ Math
+.PI
+ *
+ 
+0
+.
+2
+5
+,
+ phi
+:
+ Math
+.PI
+ *
+ 
+0
+.
+3
+2
+,
+
+
+   
+ },
+
+
+ 
+ };
+
+
+
+ 
+ //
+ ----
+ Pointer
+ /
+ input
+ state
+ ----
+
+
+ 
+ const
+ pointer
+ =
+ {
+
+
+   
+ down
+:
+ false
+,
+
+
+   
+ last
+X
+:
+ 
+0
+,
+
+
+   
+ last
+Y
+:
+ 
+0
+,
+
+
+   
+ moved
+:
+ false
+,
+
+
+   
+ pinch
+Dist
+:
+ 
+0
+,
+
+
+   
+ active
+Point
+ers
+:
+ new
+ Map
+(),
+
+
+ 
+ };
+
+
+
+ 
+ let
+ user
+Inter
+acting
+ =
+ false
+;
+
+
+ 
+ let
+ idle
+Timer
+ =
+ null
+;
+
+
+
+ 
+ function
+ mark
+Interaction
+()
+ {
+
+
+   
+ user
+Inter
+acting
+ =
+ true
+;
+
+
+   
+ rig
+.auto
+Rotate
+ =
+ false
+;
+
+
+   
+ if
+ (
+idle
+Timer
+)
+ clearTimeout
+(id
+le
+Timer
+);
+
+
+   
+ idle
+Timer
+ =
+ setTimeout
+(()
+ =>
+ {
+
+
+     
+ user
+Inter
+acting
+ =
+ false
+;
+
+
+     
+ rig
+.auto
+Rotate
+ =
+ true
+;
+
+
+   
+ },
+ 
+4
+0
+0
+0
+);
+
+
+ 
+ }
+
+
+
+ 
+ function
+ clamp
+(v
+,
+ lo
+,
+ hi
+)
+ {
+
+
+   
+ return
+ Math
+.max
+(lo
+,
+ Math
+.min
+(h
+i
+,
+ v
+));
+
+
+ 
+ }
+
+
+
+ 
+ //
+ ----
+ Pointer
+ events
+ ----
+
+
+ 
+ const
+ dom
+ =
+ renderer
+.dom
+Element
+;
+
+
+ 
+ dom
+.style
+.touch
+Action
+ =
+ '
+none
+';
+
+
+
+ 
+ function
+ on
+Pointer
+Down
+(e
+)
+ {
+
+
+   
+ pointer
+.active
+Point
+ers
+.set
+(e
+.pointer
+Id
+,
+ {
+ x
+:
+ e
+.clientX
+,
+ y
+:
+ e
+.clientY
+ });
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+1
+)
+ {
+
+
+     
+ pointer
+.down
+ =
+ true
+;
+
+
+     
+ pointer
+.m
+oved
+ =
+ false
+;
+
+
+     
+ pointer
+.last
+X
+ =
+ e
+.clientX
+;
+
+
+     
+ pointer
+.last
+Y
+ =
+ e
+.clientY
+;
+
+
+     
+ mark
+Interaction
+();
+
+
+   
+ }
+ else
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+2
+)
+ {
+
+
+     
+ const
+ pts
+ =
+ [...
+pointer
+.active
+Point
+ers
+.values
+()
+];
+
+
+     
+ pointer
+.p
+inch
+Dist
+ =
+ Math
+.h
+yp
+ot
+(pts
+[
+0
+].
+x
+ -
+ pts
+[
+1
+].
+x
+,
+ pts
+[
+0
+].
+y
+ -
+ pts
+[
+1
+].
+y
+);
+
+
+     
+ mark
+Interaction
+();
+
+
+   
+ }
+
+
+   
+ try
+ {
+ dom
+.set
+Pointer
+Capture
+(e
+.pointer
+Id
+);
+ }
+ catch
+ (_)
+ {}
+
+
+ 
+ }
+
+
+
+ 
+ function
+ on
+Pointer
+Move
+(e
+)
+ {
+
+
+   
+ if
+ (!
+pointer
+.active
+Point
+ers
+.has
+(e
+.pointer
+Id
+))
+ return
+;
+
+
+   
+ pointer
+.active
+Point
+ers
+.set
+(e
+.pointer
+Id
+,
+ {
+ x
+:
+ e
+.clientX
+,
+ y
+:
+ e
+.clientY
+ });
+
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+2
+)
+ {
+
+
+     
+ const
+ pts
+ =
+ [...
+pointer
+.active
+Point
+ers
+.values
+()
+];
+
+
+     
+ const
+ d
+ =
+ Math
+.h
+yp
+ot
+(pts
+[
+0
+].
+x
+ -
+ pts
+[
+1
+].
+x
+,
+ pts
+[
+0
+].
+y
+ -
+ pts
+[
+1
+].
+y
+);
+
+
+     
+ if
+ (
+pointer
+.p
+inch
+Dist
+ >
+ 
+0
+)
+ {
+
+
+       
+ const
+ factor
+ =
+ pointer
+.p
+inch
+Dist
+ /
+ d
+;
+
+
+       
+ desired
+.radius
+ =
+ clamp
+(des
+ired
+.radius
+ *
+ factor
+,
+ rig
+.min
+Radius
+,
+ rig
+.max
+Radius
+);
+
+
+       
+ mark
+Interaction
+();
+
+
+     
+ }
+
+
+     
+ pointer
+.p
+inch
+Dist
+ =
+ d
+;
+
+
+     
+ return
+;
+
+
+   
+ }
+
+
+
+   
+ if
+ (!
+pointer
+.down
+)
+ return
+;
+
+
+   
+ const
+ dx
+ =
+ e
+.clientX
+ -
+ pointer
+.last
+X
+;
+
+
+   
+ const
+ dy
+ =
+ e
+.clientY
+ -
+ pointer
+.last
+Y
+;
+
+
+   
+ pointer
+.last
+X
+ =
+ e
+.clientX
+;
+
+
+   
+ pointer
+.last
+Y
+ =
+ e
+.clientY
+;
+
+
+
+   
+ if
+ (
+Math
+.abs
+(dx
+)
+ +
+ Math
+.abs
+(dy
+)
+ >
+ 
+2
+)
+ pointer
+.m
+oved
+ =
+ true
+;
+
+
+
+   
+ desired
+.theta
+ -=
+ dx
+ *
+ 
+0
+.
+0
+0
+5
+;
+
+
+   
+ desired
+.phi
+ =
+ clamp
+(des
+ired
+.phi
+ -
+ dy
+ *
+ 
+0
+.
+0
+0
+5
+,
+ rig
+.min
+Phi
+,
+ rig
+.max
+Phi
+);
+
+
+   
+ mark
+Interaction
+();
+
+
+ 
+ }
+
+
+
+ 
+ function
+ on
+Pointer
+Up
+(e
+)
+ {
+
+
+   
+ pointer
+.active
+Point
+ers
+.delete
+(e
+.pointer
+Id
+);
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ <
+ 
+2
+)
+ pointer
+.p
+inch
+Dist
+ =
+ 
+0
+;
+
+
+   
+ if
+ (
+pointer
+.active
+Point
+ers
+.size
+ ===
+ 
+0
+)
+ {
+
+
+     
+ pointer
+.down
+ =
+ false
+;
+
+
+   
+ }
+
+
+   
+ try
+ {
+ dom
+.release
+Pointer
+Capture
+(e
+.pointer
+Id
+);
+ }
+ catch
+ (_)
+ {}
+
+
+ 
+ }
+
+
+
+ 
+ dom
+.addEventListener
+('
+pointer
+down
+',
+ on
+Pointer
+Down
+);
+
+
+ 
+ window
+.addEventListener
+('
+pointer
+move
+',
+ on
+Pointer
+Move
+);
+
+
+ 
+ window
+.addEventListener
+('
+pointer
+up
+',
+ on
+Pointer
+Up
+);
+
+
+ 
+ window
+.addEventListener
+('
+point
+erc
+ancel
+',
+ on
+Pointer
+Up
+);
+
+
+
+ 
+ //
+ ----
+ Wheel
+ zoom
+ ----
+
+
+ 
+ function
+ on
+Wheel
+(e
+)
+ {
+
+
+   
+ e
+.preventDefault
+();
+
+
+   
+ const
+ factor
+ =
+ Math
+.exp
+(e
+.delta
+Y
+ *
+ 
+0
+.
+0
+0
+1
+2
+);
+
+
+   
+ desired
+.radius
+ =
+ clamp
+(des
+ired
+.radius
+ *
+ factor
+,
+ rig
+.min
+Radius
+,
+ rig
+.max
+Radius
+);
+
+
+   
+ mark
+Interaction
+();
+
+
+ 
+ }
+
+
+ 
+ dom
+.addEventListener
+('
+wheel
+',
+ on
+Wheel
+,
+ {
+
+</script>
+<script>
+// -- lane 7 · UI Interaction & House Logic --
+(function
+(){
+
+
+ 
+ var
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ var
+ hooks
+ =
+ W
+.h
+ooks
+;
+
+
+ 
+ var
+ places
+ =
+ hooks
+.places
+;
+
+
+ 
+ var
+ on
+House
+ =
+ hooks
+.on
+House
+;
+
+
+
+ 
+ var
+ HOUSE
+S
+ =
+ {
+
+
+   
+ gry
+ff
+ind
+or
+:
+ {
+ name
+:'
+G
+ry
+ff
+ind
+or
+',
+ color
+:
+0
+xc
+0
+3
+9
+2
+b
+,
+ accent
+:'#
+c
+0
+3
+9
+2
+b
+',
+ glow
+:'#
+ff
+5
+a
+4
+d
+',
+ light
+:
+0
+xff
+4
+d
+3
+d
+,
+ intensity
+:
+1
+.
+3
+5
+ },
+
+
+   
+ s
+ly
+ther
+in
+:
+ 
+ {
+ name
+:'
+S
+ly
+ther
+in
+',
+ 
+ color
+:
+0
+x
+1
+e
+8
+4
+4
+9
+,
+ accent
+:'#
+1
+e
+8
+4
+4
+9
+',
+ glow
+:'#
+3
+dd
+c
+8
+4
+',
+ light
+:
+0
+x
+2
+ecc
+7
+1
+,
+ intensity
+:
+1
+.
+3
+5
+ },
+
+
+   
+ r
+aven
+cl
+aw
+:
+ 
+ {
+ name
+:'
+R
+aven
+cl
+aw
+',
+ 
+ color
+:
+0
+x
+2
+e
+4
+a
+8
+f
+,
+ accent
+:'#
+2
+e
+4
+a
+8
+f
+',
+ glow
+:'#
+5
+b
+8
+cff
+',
+ light
+:
+0
+x
+4
+d
+7
+9
+ff
+,
+ intensity
+:
+1
+.
+3
+5
+ },
+
+
+   
+ h
+uffle
+p
+uff
+:
+ {
+ name
+:'
+H
+uffle
+p
+uff
+',
+ color
+:
+0
+xd
+4
+a
+0
+1
+7
+,
+ accent
+:'#
+d
+4
+a
+0
+1
+7
+',
+ glow
+:'#
+ffd
+2
+4
+d
+',
+ light
+:
+0
+xff
+c
+9
+3
+d
+,
+ intensity
+:
+1
+.
+3
+5
+ }
+
+
+ 
+ };
+
+
+
+ 
+ var
+ active
+ =
+ null
+;
+
+
+ 
+ var
+ current
+ =
+ null
+;
+
+
+ 
+ var
+ target
+ =
+ null
+;
+
+
+ 
+ var
+ intensity
+ =
+ 
+1
+.
+0
+;
+
+
+ 
+ var
+ target
+Intensity
+ =
+ 
+1
+.
+0
+;
+
+
+ 
+ var
+ pulse
+ =
+ 
+0
+;
+
+
+ 
+ var
+ pulse
+Target
+ =
+ 
+0
+;
+
+
+
+ 
+ var
+ style
+ =
+ document
+.createElement
+('
+style
+');
+
+
+ 
+ style
+.textContent
+ =
+ [
+
+
+   
+ '.
+hp
+-ui
+{
+position
+:
+fixed
+;
+in
+set
+:
+0
+;
+pointer
+-events
+:none
+;z
+-index
+:
+2
+0
+;font
+-family
+:"
+C
+in
+zel
+","
+Georgia
+",
+ser
+if
+;color
+:#
+f
+3
+e
+9
+d
+2
+;
+}',
+
+
+   
+ '.
+hp
+-ui
+ *
+{
+box
+-sizing
+:border
+-box
+;
+}',
+
+
+   
+ '.
+hp
+-top
+{
+position
+:absolute
+;top
+:
+0
+;left
+:
+0
+;
+right
+:
+0
+;display
+:flex
+;
+justify
+-content
+:
+space
+-between
+;
+align
+-items
+:flex
+-start
+;padding
+:
+2
+6
+px
+ 
+3
+4
+px
+;
+}',
+
+
+   
+ '.
+hp
+-brand
+{
+pointer
+-events
+:auto
+;
+}',
+
+
+   
+ '.
+hp
+-brand
+ .
+crest
+{
+font
+-size
+:
+1
+3
+px
+;
+letter
+-spacing
+:.
+5
+em
+;text
+-transform
+:
+uppercase
+;color
+:#
+c
+9
+b
+2
+7
+a
+;
+opacity
+:.
+8
+5
+;
+}',
+
+
+   
+ '.
+hp
+-brand
+ .
+title
+{
+font
+-size
+:
+3
+4
+px
+;font
+-weight
+:
+7
+0
+0
+;
+letter
+-spacing
+:.
+1
+4
+em
+;margin
+-top
+:
+6
+px
+;text
+-shadow
+:
+0
+ 
+2
+px
+ 
+2
+4
+px
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+6
+);
+}',
+
+
+   
+ '.
+hp
+-brand
+ .
+sub
+{
+font
+-size
+:
+1
+2
+px
+;
+letter
+-spacing
+:.
+3
+2
+em
+;text
+-transform
+:
+uppercase
+;color
+:#
+9
+c
+8
+a
+5
+f
+;margin
+-top
+:
+8
+px
+;
+}',
+
+
+   
+ '.
+hp
+-status
+{
+pointer
+-events
+:auto
+;text
+-align
+:right
+;font
+-size
+:
+1
+2
+px
+;
+letter
+-spacing
+:.
+2
+8
+em
+;text
+-transform
+:
+uppercase
+;color
+:#
+9
+c
+8
+a
+5
+f
+;
+}',
+
+
+   
+ '.
+hp
+-status
+ .
+dot
+{
+display
+:inline
+-block
+;width
+:
+8
+px
+;height
+:
+8
+px
+;border
+-radius
+:
+5
+0
+%;
+background
+:#
+c
+9
+b
+2
+7
+a
+;margin
+-right
+:
+8
+px
+;
+vertical
+-align
+:
+middle
+;
+box
+-shadow
+:
+0
+ 
+0
+ 
+1
+2
+px
+ current
+Color
+;
+transition
+:
+background
+ .
+6
+s
+,
+box
+-shadow
+ .
+6
+s
+;
+}',
+
+
+   
+ '.
+hp
+-h
+ouses
+{
+position
+:absolute
+;left
+:
+0
+;
+right
+:
+0
+;
+bottom
+:
+0
+;display
+:flex
+;
+justify
+-content
+:center
+;
+gap
+:
+1
+8
+px
+;padding
+:
+0
+ 
+2
+4
+px
+ 
+4
+0
+px
+;
+flex
+-wrap
+:
+wrap
+;
+}',
+
+
+   
+ '.
+hp
+-house
+{
+pointer
+-events
+:auto
+;
+cursor
+:pointer
+;
+position
+:relative
+;width
+:
+1
+5
+0
+px
+;padding
+:
+1
+6
+px
+ 
+1
+4
+px
+ 
+1
+8
+px
+;border
+:
+1
+px
+ solid
+ rgba
+(
+2
+0
+1
+,
+1
+7
+8
+,
+1
+2
+2
+,.
+2
+8
+);
+background
+:
+linear
+-gradient
+(
+1
+8
+0
+deg
+,
+rgba
+(
+1
+0
+,
+1
+2
+,
+2
+0
+,.
+5
+5
+),
+rgba
+(
+6
+,
+8
+,
+1
+4
+,.
+7
+5
+));
+back
+drop
+-filter
+:
+blur
+(
+6
+px
+);
+border
+-radius
+:
+1
+4
+px
+;text
+-align
+:center
+;
+transition
+:
+transform
+ .
+3
+5
+s
+ cubic
+-be
+zier
+(.
+2
+,.
+8
+,.
+2
+,
+1
+),
+border
+-color
+ .
+4
+s
+,
+box
+-shadow
+ .
+4
+s
+,
+background
+ .
+4
+s
+;
+overflow
+:hidden
+;
+}',
+
+
+   
+ '.
+hp
+-house
+:hover
+{
+transform
+:
+translate
+Y
+(-
+6
+px
+);
+border
+-color
+:
+rgba
+(
+2
+0
+1
+,
+1
+7
+8
+,
+1
+2
+2
+,.
+6
+);
+}',
+
+
+   
+ '.
+hp
+-house
+ .
+sig
+il
+{
+font
+-size
+:
+3
+0
+px
+;line
+-height
+:
+1
+;
+filter
+:
+drop
+-shadow
+(
+0
+ 
+0
+ 
+1
+0
+px
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+5
+));
+transition
+:
+filter
+ .
+4
+s
+,
+transform
+ .
+4
+s
+;
+}',
+
+
+   
+ '.
+hp
+-house
+ .
+h
+name
+{
+font
+-size
+:
+1
+5
+px
+;
+letter
+-spacing
+:.
+1
+6
+em
+;text
+-transform
+:
+uppercase
+;margin
+-top
+:
+1
+0
+px
+;color
+:#
+e
+8
+dcc
+0
+;
+}',
+
+
+   
+ '.
+hp
+-house
+ .
+h
+val
+{
+font
+-size
+:
+1
+0
+px
+;
+letter
+-spacing
+:.
+2
+4
+em
+;text
+-transform
+:
+uppercase
+;color
+:#
+8
+f
+7
+f
+5
+7
+;margin
+-top
+:
+4
+px
+;
+}',
+
+
+   
+ '.
+hp
+-house
+ .
+bar
+{
+position
+:absolute
+;left
+:
+0
+;
+right
+:
+0
+;
+bottom
+:
+0
+;height
+:
+3
+px
+;background
+:
+var
+(--
+accent
+,#
+c
+9
+b
+2
+7
+a
+);
+opacity
+:.
+3
+5
+;
+transition
+:
+opacity
+ .
+4
+s
+,
+box
+-shadow
+ .
+4
+s
+;
+}',
+
+
+   
+ '.
+hp
+-house
+.active
+{
+transform
+:
+translate
+Y
+(-
+8
+px
+);
+border
+-color
+:
+var
+(--
+accent
+,#
+c
+9
+b
+2
+7
+a
+);
+box
+-shadow
+:
+0
+ 
+1
+2
+px
+ 
+4
+0
+px
+ -
+8
+px
+ var
+(--
+gl
+ow
+,#
+c
+9
+b
+2
+7
+a
+),
+in
+set
+ 
+0
+ 
+0
+ 
+3
+0
+px
+ -
+1
+2
+px
+ var
+(--
+gl
+ow
+,#
+c
+9
+b
+2
+7
+a
+);
+}',
+
+
+   
+ '.
+hp
+-house
+.active
+ .
+bar
+{
+opacity
+:
+1
+;
+box
+-shadow
+:
+0
+ 
+0
+ 
+1
+8
+px
+ var
+(--
+gl
+ow
+,#
+c
+9
+b
+2
+7
+a
+);
+}',
+
+
+   
+ '.
+hp
+-house
+.active
+ .
+sig
+il
+{
+transform
+:
+scale
+(
+1
+.
+1
+2
+);
+filter
+:
+drop
+-shadow
+(
+0
+ 
+0
+ 
+1
+6
+px
+ var
+(--
+gl
+ow
+,#
+c
+9
+b
+2
+7
+a
+));
+}',
+
+
+   
+ '.
+hp
+-house
+.active
+ .
+h
+name
+{
+color
+:#
+fff
+;
+}',
+
+
+   
+ '.
+hp
+-house
+::
+after
+{
+content
+:"
+";
+position
+:absolute
+;
+in
+set
+:
+0
+;background
+:
+rad
+ial
+-gradient
+(circle
+ at
+ 
+5
+0
+%
+ 
+1
+2
+0
+%,
+var
+(--
+gl
+ow
+,#
+c
+9
+b
+2
+7
+a
+),
+transparent
+ 
+6
+0
+%
+);
+opacity
+:
+0
+;
+transition
+:
+opacity
+ .
+5
+s
+;
+pointer
+-events
+:none
+;
+}',
+
+
+   
+ '.
+hp
+-house
+.active
+::
+after
+{
+opacity
+:.
+2
+2
+;
+}',
+
+
+   
+ '.
+hp
+-h
+int
+{
+position
+:absolute
+;left
+:
+5
+0
+%;
+bottom
+:
+1
+5
+0
+px
+;
+transform
+:
+translate
+X
+(-
+5
+0
+%
+);
+font
+-size
+:
+1
+1
+px
+;
+letter
+-spacing
+:.
+3
+em
+;text
+-transform
+:
+uppercase
+;color
+:#
+7
+d
+6
+f
+4
+d
+;
+opacity
+:.
+7
+;
+transition
+:
+opacity
+ .
+6
+s
+;
+}',
+
+
+   
+ '.
+hp
+-h
+int
+.hide
+{
+opacity
+:
+0
+;
+}',
+
+
+   
+ '.
+hp
+-toast
+{
+position
+:absolute
+;left
+:
+5
+0
+%;
+top
+:
+1
+2
+0
+px
+;
+transform
+:
+translate
+(-
+5
+0
+%
+,-
+1
+4
+px
+);
+padding
+:
+1
+2
+px
+ 
+2
+6
+px
+;border
+:
+1
+px
+ solid
+ rgba
+(
+2
+0
+1
+,
+1
+
+</script>
+<script>
+// -- lane 8 · Post-Processing & Polish --
+```
+html
+
+
+<script
+>
+
+
+(function
+ ()
+ {
+
+
+ 
+ var
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ if
+ (!
+W
+)
+ return
+;
+
+
+
+ 
+ var
+ hooks
+ =
+ W
+.h
+ooks
+ ||
+ {};
+
+
+ 
+ var
+ on
+Frame
+ =
+ hooks
+.on
+Frame
+ ||
+ function
+ ()
+ {};
+
+
+
+ 
+ /*
+ ----------
+ V
+ign
+ette
+ +
+ film
+ grain
+ overlay
+ ----------
+ */
+
+
+ 
+ var
+ overlay
+ =
+ document
+.createElement
+('
+div
+');
+
+
+ 
+ overlay
+.id
+ =
+ '
+hp
+-v
+ign
+ette
+';
+
+
+ 
+ overlay
+.style
+.css
+Text
+ =
+ [
+
+
+   
+ '
+position
+:
+fixed
+',
+ '
+in
+set
+:
+0
+',
+ '
+z
+-index
+:
+4
+0
+',
+ '
+pointer
+-events
+:none
+',
+
+
+   
+ '
+background
+:
+rad
+ial
+-gradient
+(
+ellipse
+ at
+ center
+,
+ rgba
+(
+0
+,
+0
+,
+0
+,
+0
+)
+ 
+4
+2
+%,
+ rgba
+(
+0
+,
+0
+,
+0
+,
+0
+.
+3
+5
+)
+ 
+7
+8
+%,
+ rgba
+(
+0
+,
+0
+,
+0
+,
+0
+.
+7
+2
+)
+ 
+1
+0
+0
+%)
+'
+
+
+ 
+ ].
+join
+(';
+');
+
+
+
+ 
+ var
+ grain
+ =
+ document
+.createElement
+('
+div
+');
+
+
+ 
+ grain
+.id
+ =
+ '
+hp
+-gr
+ain
+';
+
+
+ 
+ grain
+.style
+.css
+Text
+ =
+ [
+
+
+   
+ '
+position
+:
+fixed
+',
+ '
+in
+set
+:-
+5
+0
+%',
+ '
+width
+:
+2
+0
+0
+%',
+ '
+height
+:
+2
+0
+0
+%',
+ '
+z
+-index
+:
+4
+1
+',
+
+
+   
+ '
+pointer
+-events
+:none
+',
+ '
+opacity
+:
+0
+.
+0
+5
+',
+ '
+mix
+-bl
+end
+-mode
+:
+overlay
+',
+
+
+   
+ '
+background
+-image
+:url
+("
+data
+:image
+/svg
++xml
+;
+utf
+8
+,<
+svg
+ xmlns
+=\'
+http
+://
+www
+.w
+3
+.org
+/
+2
+0
+0
+0
+/svg
+\'
+ width
+=\'
+1
+4
+0
+\'
+ height
+=\'
+1
+4
+0
+\'
+><
+filter
+ id
+=\'
+n
+\'
+><
+fe
+T
+urb
+ulence
+ type
+=\'
+fr
+actal
+Noise
+\'
+ base
+Frequency
+=\'
+0
+.
+9
+\'
+ num
+Oct
+aves
+=\'
+2
+\'
+ stitch
+Tiles
+=\'
+st
+itch
+\'
+/></
+filter
+><
+rect
+ width
+=\'
+1
+0
+0
+%
+2
+5
+\'
+ height
+=\'
+1
+0
+0
+%
+2
+5
+\'
+ filter
+=\'
+url
+(%
+2
+3
+n
+)
+\'
+/></
+svg
+>")
+'
+
+
+ 
+ ].
+join
+(';
+');
+
+
+
+ 
+ var
+ style
+ =
+ document
+.createElement
+('
+style
+');
+
+
+ 
+ style
+.textContent
+ =
+ [
+
+
+   
+ '#
+hp
+-gr
+ain
+{
+animation
+:
+hp
+-gr
+ain
+ 
+0
+.
+6
+s
+ steps
+(
+4
+)
+ infinite
+}',
+
+
+   
+ '@
+key
+frames
+ hp
+-gr
+ain
+{
+0
+%
+{
+transform
+:
+translate
+(
+0
+,
+0
+)}
+2
+5
+%
+{
+transform
+:
+translate
+(-
+3
+%,
+2
+%
+)}
+5
+0
+%
+{
+transform
+:
+translate
+(
+2
+%
+,-
+3
+%
+)}
+7
+5
+%
+{
+transform
+:
+translate
+(-
+2
+%
+,-
+2
+%
+)}
+1
+0
+0
+%
+{
+transform
+:
+translate
+(
+3
+%,
+3
+%)
+}}
+',
+
+
+   
+ '#
+hp
+-c
+anvas
+{
+filter
+:s
+atur
+ate
+(
+1
+.
+0
+8
+)
+ contrast
+(
+1
+.
+0
+5
+)
+ brightness
+(
+1
+.
+0
+2
+)}
+',
+
+
+   
+ '#
+hp
+-loading
+{
+position
+:
+fixed
+;
+in
+set
+:
+0
+;z
+-index
+:
+1
+0
+0
+;display
+:flex
+;
+align
+-items
+:center
+;
+justify
+-content
+:center
+;',
+
+
+   
+ '
+ 
+ background
+:
+rad
+ial
+-gradient
+(circle
+ at
+ center
+,#
+0
+b
+0
+a
+1
+4
+ 
+0
+%,
+#
+0
+5
+0
+4
+0
+9
+ 
+1
+0
+0
+%
+);
+transition
+:
+opacity
+ 
+1
+.
+4
+s
+ ease
+,
+visibility
+ 
+1
+.
+4
+s
+ ease
+}',
+
+
+   
+ '#
+hp
+-loading
+.g
+one
+{
+opacity
+:
+0
+;
+visibility
+:hidden
+}',
+
+
+   
+ '#
+hp
+-loading
+ .
+hp
+-w
+and
+{
+width
+:
+1
+2
+0
+px
+;height
+:
+2
+px
+;background
+:
+linear
+-gradient
+(
+9
+0
+deg
+,
+transparent
+,#
+f
+5
+d
+9
+8
+a
+,
+transparent
+);
+',
+
+
+   
+ '
+ 
+ box
+-shadow
+:
+0
+ 
+0
+ 
+1
+8
+px
+ 
+4
+px
+ rgba
+(
+2
+4
+5
+,
+2
+1
+7
+,
+1
+3
+8
+,
+0
+.
+6
+);
+animation
+:
+hp
+-w
+and
+ 
+1
+.
+6
+s
+ ease
+-in
+-out
+ infinite
+}',
+
+
+   
+ '#
+hp
+-loading
+ .
+hp
+-txt
+{
+position
+:absolute
+;
+bottom
+:
+3
+8
+%;
+color
+:#
+c
+9
+b
+2
+7
+a
+;font
+-family
+:
+Georgia
+,
+ser
+if
+;
+letter
+-spacing
+:
+0
+.
+3
+5
+em
+;',
+
+
+   
+ '
+ 
+ font
+-size
+:
+1
+3
+px
+;text
+-transform
+:
+uppercase
+;
+opacity
+:
+0
+.
+8
+5
+}',
+
+
+   
+ '@
+key
+frames
+ hp
+-w
+and
+{
+0
+%,
+1
+0
+0
+%
+{
+transform
+:
+scale
+X
+(
+0
+.
+2
+);
+opacity
+:
+0
+.
+3
+}
+5
+0
+%
+{
+transform
+:
+scale
+X
+(
+1
+);
+opacity
+:
+1
+}}
+'
+
+
+ 
+ ].
+join
+('\
+n
+');
+
+
+
+ 
+ var
+ loading
+ =
+ document
+.createElement
+('
+div
+');
+
+
+ 
+ loading
+.id
+ =
+ '
+hp
+-loading
+';
+
+
+ 
+ loading
+.innerHTML
+ =
+ '<
+div
+ class
+="
+hp
+-w
+and
+"></
+div
+><
+div
+ class
+="
+hp
+-txt
+">
+Summon
+ing
+ the
+ magic
+…
+</
+div
+>';
+
+
+
+ 
+ function
+ mount
+()
+ {
+
+
+   
+ document
+.body
+.appendChild
+(style
+);
+
+
+   
+ document
+.body
+.appendChild
+(
+overlay
+);
+
+
+   
+ document
+.body
+.appendChild
+(gr
+ain
+);
+
+
+   
+ document
+.body
+.appendChild
+(
+loading
+);
+
+
+   
+ var
+ canvas
+ =
+ W
+.renderer
+ &&
+ W
+.renderer
+.dom
+Element
+;
+
+
+   
+ if
+ (
+canvas
+)
+ canvas
+.id
+ =
+ '
+hp
+-c
+anvas
+';
+
+
+ 
+ }
+
+
+ 
+ if
+ (
+document
+.readyState
+ ===
+ '
+loading
+')
+ {
+
+
+   
+ document
+.addEventListener
+('
+DOMContentLoaded
+',
+ mount
+);
+
+
+ 
+ }
+ else
+ {
+
+
+   
+ mount
+();
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ Loading
+ fade
+-out
+ ----------
+ */
+
+
+ 
+ var
+ dismissed
+ =
+ false
+;
+
+
+ 
+ function
+ dismiss
+()
+ {
+
+
+   
+ if
+ (
+dismiss
+ed
+)
+ return
+;
+
+
+   
+ dismissed
+ =
+ true
+;
+
+
+   
+ if
+ (
+loading
+)
+ loading
+.classList
+.add
+('
+gone
+');
+
+
+   
+ setTimeout
+(function
+ ()
+ {
+ if
+ (
+loading
+ &&
+ loading
+.parentNode
+)
+ loading
+.parentNode
+.removeChild
+(
+loading
+);
+ },
+ 
+1
+6
+0
+0
+);
+
+
+ 
+ }
+
+
+ 
+ //
+ Fade
+ after
+ a
+ short
+ grace
+ period
+ so
+ first
+ frames
+ render
+ behind
+ it
+.
+
+
+ 
+ setTimeout
+(dis
+miss
+,
+ 
+1
+8
+0
+0
+);
+
+
+ 
+ window
+.addEventListener
+('
+load
+',
+ function
+ ()
+ {
+ setTimeout
+(dis
+miss
+,
+ 
+4
+0
+0
+);
+ });
+
+
+
+ 
+ /*
+ ----------
+ Rob
+ust
+ animation
+ loop
+ ----------
+ */
+
+
+ 
+ var
+ raf
+Id
+ =
+ null
+;
+
+
+ 
+ var
+ running
+ =
+ false
+;
+
+
+ 
+ var
+ last
+Time
+ =
+ performance
+.now
+();
+
+
+ 
+ var
+ frame
+F
+ns
+ =
+ [];
+
+
+
+ 
+ //
+ Collect
+ frame
+ callbacks
+ registered
+ by
+ other
+ lanes
+.
+
+
+ 
+ function
+ gather
+Hooks
+()
+ {
+
+
+   
+ frame
+F
+ns
+ =
+ [];
+
+
+   
+ if
+ (
+typeof
+ hooks
+.on
+Frame
+ ===
+ '
+function
+')
+ {
+
+
+     
+ //
+ Re
+-run
+ registration
+ is
+ not
+ possible
+;
+ instead
+ we
+ wrap
+ on
+Frame
+ to
+ capture
+.
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Wrap
+ on
+Frame
+ so
+ we
+ can
+ drive
+ all
+ registered
+ callbacks
+ ourselves
+.
+
+
+ 
+ var
+ original
+On
+Frame
+ =
+ hooks
+.on
+Frame
+;
+
+
+ 
+ var
+ captured
+ =
+ [];
+
+
+ 
+ if
+ (
+typeof
+ original
+On
+Frame
+ ===
+ '
+function
+')
+ {
+
+
+   
+ hooks
+.on
+Frame
+ =
+ function
+ (
+fn
+)
+ {
+
+
+     
+ if
+ (
+typeof
+ fn
+ ===
+ '
+function
+')
+ captured
+.push
+(fn
+);
+
+
+     
+ return
+ original
+On
+Frame
+.call
+(h
+ooks
+,
+ fn
+);
+
+
+   
+ };
+
+
+ 
+ }
+
+
+
+ 
+ function
+ loop
+(now
+)
+ {
+
+
+   
+ raf
+Id
+ =
+ request
+AnimationFrame
+(loop
+);
+
+
+   
+ var
+ dt
+ =
+ Math
+.min
+((
+now
+ -
+ last
+Time
+)
+ /
+ 
+1
+0
+0
+0
+,
+ 
+0
+.
+1
+);
+ //
+ clamp
+ to
+ avoid
+ huge
+ jumps
+
+
+   
+ last
+Time
+ =
+ now
+;
+
+
+
+   
+ try
+ {
+
+
+     
+ if
+ (
+W
+.clock
+ &&
+ W
+.clock
+.update
+)
+ W
+.clock
+.update
+();
+
+
+   
+ }
+ catch
+ (
+e
+)
+ {}
+
+
+
+   
+ //
+ Drive
+ captured
+ frame
+ callbacks
+ (
+other
+ lanes
+).
+
+
+   
+ for
+ (
+var
+ i
+ =
+ 
+0
+;
+ i
+ <
+ captured
+.length
+;
+ i
+++)
+ {
+
+
+     
+ try
+ {
+ captured
+[i
+](
+dt
+,
+ now
+);
+ }
+ catch
+ (
+e
+)
+ {}
+
+
+   
+ }
+
+
+
+   
+ try
+ {
+
+
+     
+ if
+ (
+W
+.renderer
+ &&
+ W
+.scene
+ &&
+ W
+.camera
+)
+ {
+
+
+       
+ W
+.renderer
+.render
+(W
+.scene
+,
+ W
+.camera
+);
+
+
+     
+ }
+
+
+   
+ }
+ catch
+ (
+e
+)
+ {
+
+
+     
+ //
+ If
+ a
+ single
+ frame
+ throws
+,
+ keep
+ the
+ loop
+ alive
+.
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ function
+ start
+()
+ {
+
+
+   
+ if
+ (
+running
+)
+ return
+;
+
+
+   
+ running
+ =
+ true
+;
+
+
+   
+ last
+Time
+ =
+ performance
+.now
+();
+
+
+   
+ raf
+Id
+ =
+ request
+AnimationFrame
+(loop
+
+</script>

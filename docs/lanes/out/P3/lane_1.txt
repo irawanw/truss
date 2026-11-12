@@ -1,0 +1,1648 @@
+```
+html
+
+
+<!
+DOCTYPE
+ html
+>
+
+
+<html
+ lang
+="
+en
+">
+
+
+<head
+>
+
+
+<meta
+ charset
+="
+UTF
+-
+8
+">
+
+
+<meta
+ name
+="
+viewport
+"
+ content
+="
+width
+=device
+-width
+,
+ initial
+-scale
+=
+1
+.
+0
+">
+
+
+<title
+>
+Pixel
+ Forge
+ —
+ Tile
+ Level
+ Editor
+</
+title
+>
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+">
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.gstatic
+.com
+"
+ crossorigin
+>
+
+
+<link
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+/css
+2
+?family
+=
+Press
++
+Start
++
+2
+P
+&
+family
+=
+Space
++
+Gro
+tes
+k
+:w
+ght
+@
+4
+0
+0
+;
+5
+0
+0
+;
+6
+0
+0
+;
+7
+0
+0
+&display
+=
+swap
+"
+ rel
+="
+stylesheet
+">
+
+
+<style
+>
+
+
+ 
+ :
+root
+{
+
+
+   
+ --
+bg
+:#
+0
+b
+0
+e
+1
+4
+;
+
+
+   
+ --
+bg
+-
+2
+:#
+0
+e
+1
+2
+1
+b
+;
+
+
+   
+ --
+panel
+:#
+1
+4
+1
+a
+2
+6
+;
+
+
+   
+ --
+panel
+-
+2
+:#
+1
+a
+2
+2
+3
+1
+;
+
+
+   
+ --
+panel
+-
+3
+:#
+2
+1
+2
+b
+3
+d
+;
+
+
+   
+ --
+line
+:#
+2
+a
+3
+5
+4
+7
+;
+
+
+   
+ --
+line
+-
+soft
+:#
+1
+e
+2
+6
+3
+5
+;
+
+
+   
+ --
+ink
+:#
+e
+9
+e
+ef
+7
+;
+
+
+   
+ --
+ink
+-d
+im
+:#
+9
+aa
+7
+bd
+;
+
+
+   
+ --
+ink
+-f
+aint
+:#
+6
+6
+7
+4
+8
+c
+;
+
+
+   
+ --
+amber
+:#
+ffb
+4
+5
+4
+;
+
+
+   
+ --
+amber
+-
+2
+:#
+ff
+8
+a
+3
+d
+;
+
+
+   
+ --
+te
+al
+:#
+3
+9
+d
+0
+c
+4
+;
+
+
+   
+ --
+green
+:#
+7
+bd
+8
+8
+f
+;
+
+
+   
+ --
+red
+:#
+ff
+6
+b
+6
+b
+;
+
+
+   
+ --
+blue
+:#
+5
+b
+9
+dff
+;
+
+
+   
+ --
+shadow
+:
+0
+ 
+1
+8
+px
+ 
+4
+0
+px
+ -
+1
+8
+px
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+7
+);
+
+
+   
+ --
+radius
+:
+1
+4
+px
+;
+
+
+   
+ --
+radius
+-sm
+:
+9
+px
+;
+
+
+   
+ --
+font
+-display
+:"
+Press
+ Start
+ 
+2
+P
+",
+ ui
+-mon
+ospace
+,
+ mon
+ospace
+;
+
+
+   
+ --
+font
+-body
+:"
+Space
+ Gro
+tes
+k
+",
+ system
+-ui
+,
+ sans
+-serif
+;
+
+
+ 
+ }
+
+
+
+ 
+ *
+{
+box
+-sizing
+:border
+-box
+;margin
+:
+0
+;padding
+:
+0
+}
+
+
+ 
+ html
+,body
+{
+height
+:
+1
+0
+0
+%
+}
+
+
+ 
+ body
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-body
+);
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+   
+ background
+:
+
+
+     
+ radial
+-gradient
+(
+1
+2
+0
+0
+px
+ 
+6
+0
+0
+px
+ at
+ 
+1
+5
+%
+ -
+1
+0
+%,
+ rgba
+(
+2
+5
+5
+,
+1
+8
+0
+,
+8
+4
+,.
+1
+0
+),
+ transparent
+ 
+6
+0
+%),
+
+
+     
+ radial
+-gradient
+(
+9
+0
+0
+px
+ 
+5
+0
+0
+px
+ at
+ 
+1
+0
+0
+%
+ 
+0
+%,
+ rgba
+(
+5
+7
+,
+2
+0
+8
+,
+1
+9
+6
+,.
+0
+8
+),
+ transparent
+ 
+5
+5
+%),
+
+
+     
+ var
+(--
+bg
+);
+
+
+   
+ min
+-height
+:
+1
+0
+0
+vh
+;
+
+
+   
+ display
+:flex
+;
+
+
+   
+ flex
+-direction
+:
+column
+;
+
+
+   
+ overflow
+:hidden
+;
+
+
+   
+ -
+webkit
+-font
+-sm
+oothing
+:
+ant
+iali
+ased
+;
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ ambient
+ background
+ ----------
+ */
+
+
+ 
+ .
+bg
+-grid
+{
+
+
+   
+ position
+:
+fixed
+;
+in
+set
+:
+0
+;z
+-index
+:
+0
+;
+pointer
+-events
+:none
+;
+
+
+   
+ background
+-image
+:
+
+
+     
+ linear
+-gradient
+(
+rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+0
+2
+5
+)
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+),
+
+
+     
+ linear
+-gradient
+(
+9
+0
+deg
+,
+ rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+0
+2
+5
+)
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+);
+
+
+   
+ background
+-size
+:
+3
+4
+px
+ 
+3
+4
+px
+;
+
+
+   
+ mask
+-image
+:
+rad
+ial
+-gradient
+(circle
+ at
+ 
+5
+0
+%
+ 
+4
+0
+%,
+ #
+0
+0
+0
+ 
+3
+0
+%,
+ transparent
+ 
+8
+5
+%
+);
+
+
+   
+ animation
+:
+dr
+ift
+ 
+4
+0
+s
+ linear
+ infinite
+;
+
+
+ 
+ }
+
+
+ 
+ @
+key
+frames
+ drift
+{
+to
+{
+background
+-position
+:
+3
+4
+px
+ 
+3
+4
+px
+,
+ 
+3
+4
+px
+ 
+3
+4
+px
+}}
+
+
+ 
+ .
+bg
+-s
+can
+{
+
+
+   
+ position
+:
+fixed
+;
+in
+set
+:
+0
+;z
+-index
+:
+0
+;
+pointer
+-events
+:none
+;
+opacity
+:.
+5
+;
+
+
+   
+ background
+:
+re
+peating
+-linear
+-gradient
+(
+0
+deg
+,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+1
+4
+)
+ 
+0
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+ 
+3
+px
+);
+
+
+   
+ mix
+-bl
+end
+-mode
+:
+overlay
+;
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ top
+ bar
+ ----------
+ */
+
+
+ 
+ .
+top
+bar
+{
+
+
+   
+ position
+:relative
+;z
+-index
+:
+5
+;
+
+
+   
+ display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+2
+0
+px
+;
+
+
+   
+ padding
+:
+1
+4
+px
+ 
+2
+2
+px
+;
+
+
+   
+ background
+:
+linear
+-gradient
+(
+1
+8
+0
+deg
+,
+ rgba
+(
+2
+0
+,
+2
+6
+,
+3
+8
+,.
+9
+2
+),
+ rgba
+(
+1
+4
+,
+1
+8
+,
+2
+7
+,.
+8
+6
+));
+
+
+   
+ border
+-bottom
+:
+1
+px
+ solid
+ var
+(--
+line
+);
+
+
+   
+ backdrop
+-filter
+:
+blur
+(
+6
+px
+);
+
+
+   
+ box
+-shadow
+:
+var
+(--
+shadow
+);
+
+
+ 
+ }
+
+
+ 
+ .
+brand
+{
+display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+1
+4
+px
+;
+min
+-width
+:
+0
+}
+
+
+ 
+ .
+logo
+{
+
+
+   
+ width
+:
+4
+4
+px
+;height
+:
+4
+4
+px
+;
+flex
+:none
+;border
+-radius
+:
+1
+1
+px
+;
+
+
+   
+ background
+:
+linear
+-gradient
+(
+1
+3
+5
+deg
+,var
+(--
+amber
+),
+var
+(--
+amber
+-
+2
+));
+
+
+   
+ display
+:
+grid
+;
+place
+-items
+:center
+;
+
+
+   
+ box
+-shadow
+:
+0
+ 
+0
+ 
+0
+ 
+1
+px
+ rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+1
+5
+)
+ inset
+,
+ 
+0
+ 
+8
+px
+ 
+2
+0
+px
+ -
+8
+px
+ var
+(--
+amber
+-
+2
+);
+
+
+   
+ position
+:relative
+;
+overflow
+:hidden
+;
+
+
+ 
+ }
+
+
+ 
+ .
+logo
+::
+after
+{
+
+
+   
+ content
+:"
+";
+position
+:absolute
+;
+in
+set
+:
+0
+;
+
+
+   
+ background
+:
+re
+peating
+-linear
+-gradient
+(
+4
+5
+deg
+,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+1
+8
+)
+ 
+0
+ 
+4
+px
+,
+ transparent
+ 
+4
+px
+ 
+8
+px
+);
+
+
+   
+ opacity
+:.
+5
+;
+
+
+ 
+ }
+
+
+ 
+ .
+logo
+ span
+{
+font
+-family
+:
+var
+(--
+font
+-display
+);
+font
+-size
+:
+1
+5
+px
+;color
+:#
+1
+a
+1
+2
+0
+6
+;
+position
+:relative
+;z
+-index
+:
+1
+}
+
+
+ 
+ .
+brand
+ h
+1
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-display
+);
+font
+-size
+:
+1
+5
+px
+;
+letter
+-spacing
+:.
+5
+px
+;line
+-height
+:
+1
+.
+4
+;
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+ 
+ }
+
+
+ 
+ .
+brand
+ h
+1
+ b
+{
+color
+:
+var
+(--
+amber
+)}
+
+
+ 
+ .
+brand
+ p
+{
+font
+-size
+:
+1
+2
+px
+;color
+:
+var
+(--
+ink
+-f
+aint
+);
+margin
+-top
+:
+5
+px
+;
+letter
+-spacing
+:.
+3
+px
+}
+
+
+
+ 
+ .
+top
+bar
+ .
+spacer
+{
+flex
+:
+1
+}
+
+
+
+ 
+ .
+actions
+{
+display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+1
+0
+px
+;
+flex
+-wrap
+:
+wrap
+}
+
+
+ 
+ .
+btn
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-body
+);
+font
+-weight
+:
+6
+0
+0
+;font
+-size
+:
+1
+3
+px
+;
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+   
+ background
+:
+var
+(--
+panel
+-
+2
+);
+
+
+   
+ border
+:
+1
+px
+ solid
+ var
+(--
+line
+);
+
+
+   
+ padding
+:
+1
+0
+px
+ 
+1
+4
+px
+;border
+-radius
+:
+var
+(--
+radius
+-sm
+);
+
+
+   
+ cursor
+:pointer
+;display
+:inline
+-flex
+;
+align
+-items
+:center
+;
+gap
+:
+8
+px
+;
+
+
+   
+ transition
+:
+transform
+ .
+1
+2
+s
+ ease
+,
+ background
+ .
+1
+8
+s
+ ease
+,
+ border
+-color
+ .
+1
+8
+s
+ ease
+,
+ box
+-shadow
+ .
+1
+8
+s
+ ease
+;
+
+
+   
+ position
+:relative
+;
+
+
+ 
+ }
+
+
+ 
+ .
+btn
+ svg
+{
+width
+:
+1

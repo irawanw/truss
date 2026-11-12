@@ -1,0 +1,1666 @@
+```
+html
+
+
+<script
+ type
+="
+import
+map
+">
+
+
+{
+
+
+ 
+ "
+imports
+":
+ {
+
+
+   
+ "
+three
+":
+ "
+https
+://
+un
+pkg
+.com
+/th
+ree
+@
+0
+.
+1
+6
+0
+.
+0
+/build
+/th
+ree
+.module
+.js
+",
+
+
+   
+ "
+three
+/add
+ons
+/
+":
+ "
+https
+://
+un
+pkg
+.com
+/th
+ree
+@
+0
+.
+1
+6
+0
+.
+0
+/examples
+/js
+m
+/"
+
+
+ 
+ }
+
+
+}
+
+
+</
+script
+>
+
+
+
+<script
+ type
+="
+module
+">
+
+
+import
+ *
+ as
+ THREE
+ from
+ '
+three
+';
+
+
+
+/*
+ =================================================
+===========
+
+
+  
+ L
+ANE
+ 
+2
+ —
+ CORE
+ SETUP
+
+
+  
+ Own
+s
+:
+ THREE
+,
+ scene
+,
+ camera
+,
+ renderer
+,
+ clock
+,
+ mats
+,
+ hooks
+
+
+  
+ =================================================
+===========
+ */
+
+
+
+const
+ app
+ =
+ document
+.getElementById
+('
+app
+')
+ ||
+ document
+.body
+;
+
+
+
+/*
+ ----
+ Renderer
+ ----
+ */
+
+
+const
+ renderer
+ =
+ new
+ THREE
+.Web
+GL
+Renderer
+({
+ ant
+ialias
+:
+ true
+,
+ alpha
+:
+ false
+ });
+
+
+renderer
+.set
+Pixel
+Ratio
+(Math
+.min
+(window
+.device
+Pixel
+Ratio
+,
+ 
+2
+));
+
+
+renderer
+.setSize
+(window
+.innerWidth
+,
+ window
+.innerHeight
+);
+
+
+renderer
+.shadow
+Map
+.enabled
+ =
+ true
+;
+
+
+renderer
+.shadow
+Map
+.type
+ =
+ THREE
+.P
+CF
+Soft
+Shadow
+Map
+;
+
+
+renderer
+.output
+Color
+Space
+ =
+ THREE
+.S
+RGB
+Color
+Space
+;
+
+
+renderer
+.t
+one
+Mapping
+ =
+ THREE
+.A
+CES
+Film
+ic
+T
+one
+Mapping
+;
+
+
+renderer
+.t
+one
+Mapping
+Ex
+posure
+ =
+ 
+1
+.
+0
+5
+;
+
+
+renderer
+.dom
+Element
+.style
+.position
+ =
+ '
+fixed
+';
+
+
+renderer
+.dom
+Element
+.style
+.in
+set
+ =
+ '
+0
+';
+
+
+renderer
+.dom
+Element
+.style
+.z
+Index
+ =
+ '
+0
+';
+
+
+app
+.appendChild
+(renderer
+.dom
+Element
+);
+
+
+
+/*
+ ----
+ Scene
+ ----
+ */
+
+
+const
+ scene
+ =
+ new
+ THREE
+.Scene
+();
+
+
+scene
+.background
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+0
+5
+0
+6
+0
+f
+);
+
+
+scene
+.f
+og
+ =
+ new
+ THREE
+.F
+og
+Exp
+2
+(
+0
+x
+0
+a
+0
+c
+1
+c
+,
+ 
+0
+.
+0
+1
+2
+);
+
+
+
+/*
+ ----
+ Camera
+ ----
+ */
+
+
+const
+ camera
+ =
+ new
+ THREE
+.P
+erspective
+Camera
+(
+
+
+ 
+ 
+5
+5
+,
+
+
+ 
+ window
+.innerWidth
+ /
+ window
+.innerHeight
+,
+
+
+ 
+ 
+0
+.
+1
+,
+
+
+ 
+ 
+1
+0
+0
+0
+
+
+);
+
+
+camera
+.position
+.set
+(
+0
+,
+ 
+6
+,
+ 
+2
+2
+);
+
+
+camera
+.look
+At
+(
+0
+,
+ 
+3
+,
+ 
+0
+);
+
+
+
+/*
+ ----
+ Clock
+ ----
+ */
+
+
+const
+ clock
+ =
+ new
+ THREE
+.Clock
+();
+
+
+
+/*
+ ----
+ Lights
+ ----
+ */
+
+
+const
+ ambient
+ =
+ new
+ THREE
+.A
+mb
+ient
+Light
+(
+0
+x
+2
+a
+2
+f
+5
+5
+,
+ 
+0
+.
+5
+5
+);
+
+
+scene
+.add
+(
+ambient
+);
+
+
+
+const
+ hem
+i
+ =
+ new
+ THREE
+.H
+em
+isphere
+Light
+(
+0
+x
+3
+a
+4
+a
+8
+a
+,
+ 
+0
+x
+1
+a
+1
+2
+0
+6
+,
+ 
+0
+.
+6
+);
+
+
+h
+emi
+.position
+.set
+(
+0
+,
+ 
+4
+0
+,
+ 
+0
+);
+
+
+scene
+.add
+(h
+emi
+);
+
+
+
+const
+ sun
+ =
+ new
+ THREE
+.D
+irectional
+Light
+(
+0
+xff
+e
+6
+b
+0
+,
+ 
+1
+.
+1
+5
+);
+
+
+sun
+.position
+.set
+(
+1
+8
+,
+ 
+3
+0
+,
+ 
+1
+4
+);
+
+
+sun
+.cast
+Shadow
+ =
+ true
+;
+
+
+sun
+.shadow
+.map
+Size
+.set
+(
+2
+0
+4
+8
+,
+ 
+2
+0
+4
+8
+);
+
+
+sun
+.shadow
+.camera
+.n
+ear
+ =
+ 
+1
+;
+
+
+sun
+.shadow
+.camera
+.f
+ar
+ =
+ 
+1
+2
+0
+;
+
+
+sun
+.shadow
+.camera
+.left
+ =
+ -
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.right
+ =
+ 
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.top
+ =
+ 
+4
+0
+;
+
+
+sun
+.shadow
+.camera
+.bottom
+ =
+ -
+4
+0
+;
+
+
+sun
+.shadow
+.bias
+ =
+ -
+0
+.
+0
+0
+0
+4
+;
+
+
+sun
+.shadow
+.normal
+Bias
+ =
+ 
+0
+.
+0
+2
+;
+
+
+scene
+.add
+(s
+un
+);
+
+
+scene
+.add
+(s
+un
+.target
+);
+
+
+
+/*
+ ----
+ Materials
+ /
+ Palette
+ ----
+ */
+
+
+const
+ mats
+ =
+ {
+
+
+ 
+ stone
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+6
+b
+6
+f
+7
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ stone
+Dark
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+3
+c
+4
+0
+4
+9
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+2
+,
+
+
+ 
+ }),
+
+
+ 
+ stone
+Warm
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+8
+a
+7
+f
+6
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+8
+8
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+4
+,
+
+
+ 
+ }),
+
+
+ 
+ wood
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+5
+a
+3
+a
+2
+2
+,
+ rough
+ness
+:
+ 
+0
+.
+7
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ wood
+Dark
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+3
+a
+2
+4
+1
+4
+,
+ rough
+ness
+:
+ 
+0
+.
+7
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+0
+3
+,
+
+
+ 
+ }),
+
+
+ 
+ gold
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xd
+4
+af
+3
+7
+,
+ rough
+ness
+:
+ 
+0
+.
+2
+8
+,
+ metal
+ness
+:
+ 
+0
+.
+9
+5
+,
+
+
+   
+ emiss
+ive
+:
+ 
+0
+x
+3
+a
+2
+a
+0
+0
+,
+ emiss
+ive
+Intensity
+:
+ 
+0
+.
+2
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ brass
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xb
+0
+8
+d
+5
+7
+,
+ rough
+ness
+:
+ 
+0
+.
+3
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+9
+,
+
+
+ 
+ }),
+
+
+ 
+ iron
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+2
+b
+2
+b
+3
+0
+,
+ rough
+ness
+:
+ 
+0
+.
+5
+,
+ metal
+ness
+:
+ 
+0
+.
+8
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ glass
+:
+ new
+ THREE
+.Mesh
+Physical
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+9
+fd
+8
+ff
+,
+ rough
+ness
+:
+ 
+0
+.
+0
+5
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+   
+ transmission
+:
+ 
+0
+.
+9
+,
+ thickness
+:
+ 
+0
+.
+5
+,
+ transparent
+:
+ true
+,
+
+
+   
+ opacity
+:
+ 
+0
+.
+6
+,
+ i
+or
+:
+ 
+1
+.
+4
+,
+
+
+ 
+ }),
+
+
+ 
+ magic
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+7
+fd
+4
+ff
+,
+ emiss
+ive
+:
+ 
+0
+x
+2
+a
+7
+fb
+f
+,
+ emiss
+ive
+Intensity
+:
+ 
+1
+.
+6
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+ 
+ }),
+
+
+ 
+ magic
+Warm
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xff
+d
+2
+7
+f
+,
+ emiss
+ive
+:
+ 
+0
+xff
+9
+a
+3
+c
+,
+ emiss
+ive
+Intensity
+:
+ 
+1
+.
+8
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+2
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+ 
+ }),
+
+
+ 
+ flame
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xff
+b
+3
+4
+7
+,
+ emiss
+ive
+:
+ 
+0
+xff
+6
+a
+0
+0
+,
+ emiss
+ive
+Intensity
+:
+ 
+2
+.
+2
+,
+
+
+   
+ rough
+ness
+:
+ 
+0
+.
+4
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ cloth
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+1
+a
+1
+a
+2
+e
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+5
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ paper
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+xe
+8
+dcc
+0
+,
+ rough
+ness
+:
+ 
+0
+.
+9
+,
+ metal
+ness
+:
+ 
+0
+,
+
+
+ 
+ }),
+
+
+ 
+ water
+:
+ new
+ THREE
+.Mesh
+Physical
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+1
+2
+3
+a
+5
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+1
+,
+ metal
+ness
+:
+ 
+0
+.
+1
+,
+
+
+   
+ transmission
+:
+ 
+0
+.
+6
+,
+ transparent
+:
+ true
+,
+ opacity
+:
+ 
+0
+.
+8
+5
+,
+
+
+ 
+ }),
+
+
+ 
+ grass
+:
+ new
+ THREE
+.Mesh
+Standard
+Material
+({
+
+
+   
+ color
+:
+ 
+0
+x
+2
+f
+4
+a
+2
+a
+,
+ rough
+ness
+:
+ 
+0
+.
+9

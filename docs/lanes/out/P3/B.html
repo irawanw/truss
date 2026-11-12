@@ -1,0 +1,7834 @@
+```
+html
+
+
+<!
+DOCTYPE
+ html
+>
+
+
+<html
+ lang
+="
+en
+">
+
+
+<head
+>
+
+
+<meta
+ charset
+="
+UTF
+-
+8
+">
+
+
+<meta
+ name
+="
+viewport
+"
+ content
+="
+width
+=device
+-width
+,
+ initial
+-scale
+=
+1
+.
+0
+">
+
+
+<title
+>
+Pixel
+ Forge
+ —
+ Tile
+ Level
+ Editor
+</
+title
+>
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+">
+
+
+<link
+ rel
+="
+pre
+connect
+"
+ href
+="
+https
+://
+fonts
+.gstatic
+.com
+"
+ crossorigin
+>
+
+
+<link
+ href
+="
+https
+://
+fonts
+.googleapis
+.com
+/css
+2
+?family
+=
+Press
++
+Start
++
+2
+P
+&
+family
+=
+Space
++
+Gro
+tes
+k
+:w
+ght
+@
+4
+0
+0
+;
+5
+0
+0
+;
+6
+0
+0
+;
+7
+0
+0
+&display
+=
+swap
+"
+ rel
+="
+stylesheet
+">
+
+
+<style
+>
+
+
+ 
+ :
+root
+{
+
+
+   
+ --
+bg
+:#
+0
+b
+0
+e
+1
+4
+;
+
+
+   
+ --
+bg
+-
+2
+:#
+0
+e
+1
+2
+1
+b
+;
+
+
+   
+ --
+panel
+:#
+1
+4
+1
+a
+2
+6
+;
+
+
+   
+ --
+panel
+-
+2
+:#
+1
+a
+2
+2
+3
+1
+;
+
+
+   
+ --
+panel
+-
+3
+:#
+2
+1
+2
+b
+3
+d
+;
+
+
+   
+ --
+line
+:#
+2
+a
+3
+5
+4
+7
+;
+
+
+   
+ --
+line
+-
+soft
+:#
+1
+e
+2
+6
+3
+5
+;
+
+
+   
+ --
+ink
+:#
+e
+9
+e
+ef
+7
+;
+
+
+   
+ --
+ink
+-d
+im
+:#
+9
+aa
+7
+bd
+;
+
+
+   
+ --
+ink
+-f
+aint
+:#
+6
+6
+7
+4
+8
+c
+;
+
+
+   
+ --
+amber
+:#
+ffb
+4
+5
+4
+;
+
+
+   
+ --
+amber
+-
+2
+:#
+ff
+8
+a
+3
+d
+;
+
+
+   
+ --
+te
+al
+:#
+3
+9
+d
+0
+c
+4
+;
+
+
+   
+ --
+green
+:#
+7
+bd
+8
+8
+f
+;
+
+
+   
+ --
+red
+:#
+ff
+6
+b
+6
+b
+;
+
+
+   
+ --
+blue
+:#
+5
+b
+9
+dff
+;
+
+
+   
+ --
+shadow
+:
+0
+ 
+1
+8
+px
+ 
+4
+0
+px
+ -
+1
+8
+px
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+7
+);
+
+
+   
+ --
+radius
+:
+1
+4
+px
+;
+
+
+   
+ --
+radius
+-sm
+:
+9
+px
+;
+
+
+   
+ --
+font
+-display
+:"
+Press
+ Start
+ 
+2
+P
+",
+ ui
+-mon
+ospace
+,
+ mon
+ospace
+;
+
+
+   
+ --
+font
+-body
+:"
+Space
+ Gro
+tes
+k
+",
+ system
+-ui
+,
+ sans
+-serif
+;
+
+
+ 
+ }
+
+
+
+ 
+ *
+{
+box
+-sizing
+:border
+-box
+;margin
+:
+0
+;padding
+:
+0
+}
+
+
+ 
+ html
+,body
+{
+height
+:
+1
+0
+0
+%
+}
+
+
+ 
+ body
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-body
+);
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+   
+ background
+:
+
+
+     
+ radial
+-gradient
+(
+1
+2
+0
+0
+px
+ 
+6
+0
+0
+px
+ at
+ 
+1
+5
+%
+ -
+1
+0
+%,
+ rgba
+(
+2
+5
+5
+,
+1
+8
+0
+,
+8
+4
+,.
+1
+0
+),
+ transparent
+ 
+6
+0
+%),
+
+
+     
+ radial
+-gradient
+(
+9
+0
+0
+px
+ 
+5
+0
+0
+px
+ at
+ 
+1
+0
+0
+%
+ 
+0
+%,
+ rgba
+(
+5
+7
+,
+2
+0
+8
+,
+1
+9
+6
+,.
+0
+8
+),
+ transparent
+ 
+5
+5
+%),
+
+
+     
+ var
+(--
+bg
+);
+
+
+   
+ min
+-height
+:
+1
+0
+0
+vh
+;
+
+
+   
+ display
+:flex
+;
+
+
+   
+ flex
+-direction
+:
+column
+;
+
+
+   
+ overflow
+:hidden
+;
+
+
+   
+ -
+webkit
+-font
+-sm
+oothing
+:
+ant
+iali
+ased
+;
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ ambient
+ background
+ ----------
+ */
+
+
+ 
+ .
+bg
+-grid
+{
+
+
+   
+ position
+:
+fixed
+;
+in
+set
+:
+0
+;z
+-index
+:
+0
+;
+pointer
+-events
+:none
+;
+
+
+   
+ background
+-image
+:
+
+
+     
+ linear
+-gradient
+(
+rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+0
+2
+5
+)
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+),
+
+
+     
+ linear
+-gradient
+(
+9
+0
+deg
+,
+ rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+0
+2
+5
+)
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+);
+
+
+   
+ background
+-size
+:
+3
+4
+px
+ 
+3
+4
+px
+;
+
+
+   
+ mask
+-image
+:
+rad
+ial
+-gradient
+(circle
+ at
+ 
+5
+0
+%
+ 
+4
+0
+%,
+ #
+0
+0
+0
+ 
+3
+0
+%,
+ transparent
+ 
+8
+5
+%
+);
+
+
+   
+ animation
+:
+dr
+ift
+ 
+4
+0
+s
+ linear
+ infinite
+;
+
+
+ 
+ }
+
+
+ 
+ @
+key
+frames
+ drift
+{
+to
+{
+background
+-position
+:
+3
+4
+px
+ 
+3
+4
+px
+,
+ 
+3
+4
+px
+ 
+3
+4
+px
+}}
+
+
+ 
+ .
+bg
+-s
+can
+{
+
+
+   
+ position
+:
+fixed
+;
+in
+set
+:
+0
+;z
+-index
+:
+0
+;
+pointer
+-events
+:none
+;
+opacity
+:.
+5
+;
+
+
+   
+ background
+:
+re
+peating
+-linear
+-gradient
+(
+0
+deg
+,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+1
+4
+)
+ 
+0
+ 
+1
+px
+,
+ transparent
+ 
+1
+px
+ 
+3
+px
+);
+
+
+   
+ mix
+-bl
+end
+-mode
+:
+overlay
+;
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ top
+ bar
+ ----------
+ */
+
+
+ 
+ .
+top
+bar
+{
+
+
+   
+ position
+:relative
+;z
+-index
+:
+5
+;
+
+
+   
+ display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+2
+0
+px
+;
+
+
+   
+ padding
+:
+1
+4
+px
+ 
+2
+2
+px
+;
+
+
+   
+ background
+:
+linear
+-gradient
+(
+1
+8
+0
+deg
+,
+ rgba
+(
+2
+0
+,
+2
+6
+,
+3
+8
+,.
+9
+2
+),
+ rgba
+(
+1
+4
+,
+1
+8
+,
+2
+7
+,.
+8
+6
+));
+
+
+   
+ border
+-bottom
+:
+1
+px
+ solid
+ var
+(--
+line
+);
+
+
+   
+ backdrop
+-filter
+:
+blur
+(
+6
+px
+);
+
+
+   
+ box
+-shadow
+:
+var
+(--
+shadow
+);
+
+
+ 
+ }
+
+
+ 
+ .
+brand
+{
+display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+1
+4
+px
+;
+min
+-width
+:
+0
+}
+
+
+ 
+ .
+logo
+{
+
+
+   
+ width
+:
+4
+4
+px
+;height
+:
+4
+4
+px
+;
+flex
+:none
+;border
+-radius
+:
+1
+1
+px
+;
+
+
+   
+ background
+:
+linear
+-gradient
+(
+1
+3
+5
+deg
+,var
+(--
+amber
+),
+var
+(--
+amber
+-
+2
+));
+
+
+   
+ display
+:
+grid
+;
+place
+-items
+:center
+;
+
+
+   
+ box
+-shadow
+:
+0
+ 
+0
+ 
+0
+ 
+1
+px
+ rgba
+(
+2
+5
+5
+,
+2
+5
+5
+,
+2
+5
+5
+,.
+1
+5
+)
+ inset
+,
+ 
+0
+ 
+8
+px
+ 
+2
+0
+px
+ -
+8
+px
+ var
+(--
+amber
+-
+2
+);
+
+
+   
+ position
+:relative
+;
+overflow
+:hidden
+;
+
+
+ 
+ }
+
+
+ 
+ .
+logo
+::
+after
+{
+
+
+   
+ content
+:"
+";
+position
+:absolute
+;
+in
+set
+:
+0
+;
+
+
+   
+ background
+:
+re
+peating
+-linear
+-gradient
+(
+4
+5
+deg
+,
+ rgba
+(
+0
+,
+0
+,
+0
+,.
+1
+8
+)
+ 
+0
+ 
+4
+px
+,
+ transparent
+ 
+4
+px
+ 
+8
+px
+);
+
+
+   
+ opacity
+:.
+5
+;
+
+
+ 
+ }
+
+
+ 
+ .
+logo
+ span
+{
+font
+-family
+:
+var
+(--
+font
+-display
+);
+font
+-size
+:
+1
+5
+px
+;color
+:#
+1
+a
+1
+2
+0
+6
+;
+position
+:relative
+;z
+-index
+:
+1
+}
+
+
+ 
+ .
+brand
+ h
+1
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-display
+);
+font
+-size
+:
+1
+5
+px
+;
+letter
+-spacing
+:.
+5
+px
+;line
+-height
+:
+1
+.
+4
+;
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+ 
+ }
+
+
+ 
+ .
+brand
+ h
+1
+ b
+{
+color
+:
+var
+(--
+amber
+)}
+
+
+ 
+ .
+brand
+ p
+{
+font
+-size
+:
+1
+2
+px
+;color
+:
+var
+(--
+ink
+-f
+aint
+);
+margin
+-top
+:
+5
+px
+;
+letter
+-spacing
+:.
+3
+px
+}
+
+
+
+ 
+ .
+top
+bar
+ .
+spacer
+{
+flex
+:
+1
+}
+
+
+
+ 
+ .
+actions
+{
+display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+1
+0
+px
+;
+flex
+-wrap
+:
+wrap
+}
+
+
+ 
+ .
+btn
+{
+
+
+   
+ font
+-family
+:
+var
+(--
+font
+-body
+);
+font
+-weight
+:
+6
+0
+0
+;font
+-size
+:
+1
+3
+px
+;
+
+
+   
+ color
+:
+var
+(--
+ink
+);
+
+
+   
+ background
+:
+var
+(--
+panel
+-
+2
+);
+
+
+   
+ border
+:
+1
+px
+ solid
+ var
+(--
+line
+);
+
+
+   
+ padding
+:
+1
+0
+px
+ 
+1
+4
+px
+;border
+-radius
+:
+var
+(--
+radius
+-sm
+);
+
+
+   
+ cursor
+:pointer
+;display
+:inline
+-flex
+;
+align
+-items
+:center
+;
+gap
+:
+8
+px
+;
+
+
+   
+ transition
+:
+transform
+ .
+1
+2
+s
+ ease
+,
+ background
+ .
+1
+8
+s
+ ease
+,
+ border
+-color
+ .
+1
+8
+s
+ ease
+,
+ box
+-shadow
+ .
+1
+8
+s
+ ease
+;
+
+
+   
+ position
+:relative
+;
+
+
+ 
+ }
+
+
+ 
+ .
+btn
+ svg
+{
+width
+:
+1
+<script>
+// -- lane 2 · Core State & Init --
+```
+javascript
+
+
+//
+ Lane
+ 
+2
+:
+ Core
+ State
+ &
+ Init
+
+
+const
+ W
+ =
+ {
+
+
+ 
+ canvas
+:
+ null
+,
+
+
+ 
+ ctx
+:
+ null
+,
+
+
+ 
+ grid
+:
+ [],
+
+
+ 
+ palette
+:
+ [],
+
+
+ 
+ undo
+Stack
+:
+ [],
+
+
+ 
+ redo
+Stack
+:
+ [],
+
+
+ 
+ save
+:
+ null
+,
+
+
+ 
+ load
+:
+ null
+,
+
+
+ 
+ undo
+:
+ null
+,
+
+
+ 
+ redo
+:
+ null
+,
+
+
+ 
+ draw
+:
+ null
+,
+
+
+ 
+ update
+:
+ null
+,
+
+
+ 
+ init
+:
+ null
+
+
+};
+
+
+
+//
+ Grid
+ configuration
+
+
+const
+ GRID
+_COLS
+ =
+ 
+3
+2
+;
+
+
+const
+ GRID
+_ROWS
+ =
+ 
+2
+4
+;
+
+
+const
+ TILE
+_SIZE
+ =
+ 
+1
+6
+;
+
+
+
+//
+ Initialize
+ grid
+ with
+ empty
+ tiles
+ (
+0
+ =
+ empty
+)
+
+
+function
+ init
+Grid
+()
+ {
+
+
+ 
+ W
+.grid
+ =
+ [];
+
+
+ 
+ for
+ (
+let
+ r
+ =
+ 
+0
+;
+ r
+ <
+ GRID
+_ROWS
+;
+ r
+++)
+ {
+
+
+   
+ W
+.grid
+[r
+]
+ =
+ [];
+
+
+   
+ for
+ (
+let
+ c
+ =
+ 
+0
+;
+ c
+ <
+ GRID
+_COLS
+;
+ c
+++)
+ {
+
+
+     
+ W
+.grid
+[r
+][
+c
+]
+ =
+ 
+0
+;
+
+
+   
+ }
+
+
+ 
+ }
+
+
+}
+
+
+
+//
+ Palette
+ colors
+ (
+index
+ 
+0
+ is
+ empty
+/
+transparent
+)
+
+
+function
+ init
+Palette
+()
+ {
+
+
+ 
+ W
+.palette
+ =
+ [
+
+
+   
+ {
+ name
+:
+ '
+Empty
+',
+ color
+:
+ '
+transparent
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Black
+',
+ color
+:
+ '#
+0
+0
+0
+0
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+White
+',
+ color
+:
+ '#
+FFFFFF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Red
+',
+ color
+:
+ '#
+FF
+0
+0
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Green
+',
+ color
+:
+ '#
+0
+0
+FF
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Blue
+',
+ color
+:
+ '#
+0
+0
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Yellow
+',
+ color
+:
+ '#
+FFFF
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+C
+yan
+',
+ color
+:
+ '#
+0
+0
+FFFF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+M
+agenta
+',
+ color
+:
+ '#
+FF
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Orange
+',
+ color
+:
+ '#
+FF
+8
+8
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Purple
+',
+ color
+:
+ '#
+8
+8
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Brown
+',
+ color
+:
+ '#
+8
+8
+4
+4
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Gray
+',
+ color
+:
+ '#
+8
+8
+8
+8
+8
+8
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Light
+ Gray
+',
+ color
+:
+ '#
+CCCCCC
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Dark
+ Gray
+',
+ color
+:
+ '#
+4
+4
+4
+4
+4
+4
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Pink
+',
+ color
+:
+ '#
+FF
+8
+8
+CC
+'
+ }
+
+
+ 
+ ];
+
+
+}
+
+
+
+//
+ Current
+ state
+ variables
+
+
+let
+ current
+Tile
+Index
+ =
+ 
+1
+;
+ //
+ Default
+ to
+ first
+ non
+-empty
+ tile
+
+
+let
+ is
+Drawing
+ =
+ false
+;
+
+
+let
+ last
+Draw
+n
+Cell
+ =
+ null
+;
+
+
+
+//
+ Get
+ canvas
+ context
+
+
+function
+ init
+Canvas
+()
+ {
+
+
+ 
+ W
+.canvas
+ =
+ document
+.getElementById
+('
+game
+Canvas
+');
+
+
+ 
+ if
+ (!
+W
+.canvas
+)
+ {
+
+
+   
+ console
+.error
+('
+Canvas
+ element
+ not
+ found
+');
+
+
+   
+ return
+;
+
+
+ 
+ }
+
+
+ 
+ W
+.ctx
+ =
+ W
+.canvas
+.getContext
+('
+2
+d
+');
+
+
+ 
+ W
+.canvas
+.width
+ =
+ GRID
+_COLS
+ *
+ TILE
+_SIZE
+;
+
+
+ 
+ W
+.canvas
+.height
+ =
+ GRID
+_ROWS
+ *
+ TILE
+_SIZE
+;
+
+
+}
+
+
+
+//
+ Convert
+ mouse
+ coordinates
+ to
+ grid
+ cell
+
+
+function
+ get
+Grid
+Cell
+(e
+)
+ {
+
+
+ 
+ const
+ rect
+ =
+ W
+.canvas
+.getBoundingClientRect
+();
+
+
+ 
+ const
+ x
+ =
+ e
+.clientX
+ -
+ rect
+.left
+;
+
+
+ 
+ const
+ y
+ =
+ e
+.clientY
+ -
+ rect
+.top
+;
+
+
+ 
+ const
+ col
+ =
+ Math
+.floor
+(x
+ /
+ TILE
+_SIZE
+);
+
+
+ 
+ const
+ row
+ =
+ Math
+.floor
+(y
+ /
+ TILE
+_SIZE
+);
+
+
+ 
+ if
+ (
+col
+ >=
+ 
+0
+ &&
+ col
+ <
+ GRID
+_COLS
+ &&
+ row
+ >=
+ 
+0
+ &&
+ row
+ <
+ GRID
+_ROWS
+)
+ {
+
+
+   
+ return
+ {
+ row
+,
+ col
+ };
+
+
+ 
+ }
+
+
+ 
+ return
+ null
+;
+
+
+}
+
+
+
+//
+ Save
+ current
+ grid
+ state
+ to
+ undo
+ stack
+
+
+function
+ push
+Undo
+State
+()
+ {
+
+
+ 
+ const
+ state
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.undo
+Stack
+.push
+(state
+);
+
+
+ 
+ //
+ Clear
+ redo
+ stack
+ when
+ new
+ action
+ is
+ performed
+
+
+ 
+ W
+.red
+o
+Stack
+ =
+ [];
+
+
+ 
+ //
+ Limit
+ undo
+ stack
+ size
+
+
+ 
+ if
+ (
+W
+.undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ {
+
+
+   
+ W
+.undo
+Stack
+.shift
+();
+
+
+ 
+ }
+
+
+}
+
+
+
+//
+ Undo
+ function
+
+
+W
+.undo
+ =
+ function
+()
+ {
+
+
+ 
+ if
+ (
+W
+.undo
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+ 
+ //
+ Save
+ current
+ state
+ to
+ redo
+ stack
+
+
+ 
+ const
+ currentState
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.red
+o
+Stack
+.push
+(current
+State
+);
+
+
+ 
+ //
+ Restore
+ previous
+ state
+
+
+ 
+ W
+.grid
+ =
+ W
+.undo
+Stack
+.pop
+();
+
+
+ 
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+};
+
+
+
+//
+ Red
+o
+ function
+
+
+W
+.red
+o
+ =
+ function
+()
+ {
+
+
+ 
+ if
+ (
+W
+.red
+o
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+ 
+ //
+ Save
+ current
+ state
+ to
+ undo
+ stack
+
+
+ 
+ const
+ currentState
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.undo
+Stack
+.push
+(current
+State
+);
+
+
+ 
+ //
+ Restore
+ next
+ state
+
+
+ 
+ W
+.grid
+ =
+ W
+.red
+o
+Stack
+.pop
+();
+
+
+ 
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+};
+
+
+
+//
+ Save
+ to
+ JSON
+
+
+W
+.save
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ data
+ =
+ {
+
+
+   
+ grid
+:
+ W
+.grid
+,
+
+
+   
+ palette
+:
+ W
+.palette
+,
+
+
+   
+ cols
+:
+ GRID
+_COLS
+,
+
+
+   
+ rows
+:
+ GRID
+_ROWS
+
+
+ 
+ };
+
+
+ 
+ const
+ json
+ =
+ JSON
+.stringify
+(data
+,
+ null
+,
+ 
+2
+);
+
+
+ 
+ const
+ blob
+ =
+ new
+ Blob
+([
+json
+],
+ {
+ type
+:
+ '
+application
+/json
+'
+ });
+
+
+ 
+ const
+ url
+ =
+ URL
+.createObject
+URL
+(blob
+);
+
+
+ 
+ const
+ a
+ =
+ document
+.createElement
+('
+a
+');
+
+
+ 
+ a
+.href
+ =
+ url
+;
+
+
+ 
+ a
+.download
+ =
+ '
+level
+.json
+';
+
+
+ 
+ a
+.click
+();
+
+
+ 
+ URL
+.re
+voke
+Object
+URL
+(url
+);
+
+
+};
+
+
+
+//
+ Load
+ from
+ JSON
+
+
+W
+.load
+ =
+ function
+(json
+String
+)
+ {
+
+
+ 
+ try
+ {
+
+
+   
+ const
+ data
+ =
+ JSON
+.parse
+(json
+String
+);
+
+
+   
+ if
+ (
+data
+.grid
+ &&
+ Array
+.isArray
+(data
+.grid
+))
+ {
+
+
+     
+ W
+.grid
+ =
+ data
+.grid
+;
+
+
+     
+ if
+ (
+data
+.palette
+)
+ {
+
+
+       
+ W
+.palette
+ =
+ data
+.palette
+;
+
+
+     
+ }
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+ catch
+ (
+e
+)
+ {
+
+
+   
+ console
+.error
+('
+Failed
+ to
+ load
+ level
+:',
+ e
+);
+
+
+ 
+ }
+
+
+};
+
+
+
+//
+ Mouse
+ event
+ handlers
+
+
+function
+ onMouse
+Down
+(e
+)
+ {
+
+
+ 
+ if
+ (
+e
+.button
+ ===
+ 
+0
+)
+ {
+ //
+ Left
+ click
+
+
+   
+ is
+Drawing
+ =
+ true
+;
+
+
+   
+ push
+Undo
+State
+();
+
+
+   
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+   
+ if
+ (
+cell
+)
+ {
+
+
+     
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ current
+Tile
+Index
+;
+
+
+     
+ last
+Draw
+n
+Cell
+ =
+ cell
+;
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+ else
+ if
+ (
+e
+.button
+ ===
+ 
+2
+)
+ {
+ //
+ Right
+ click
+ -
+ erase
+
+
+   
+ is
+Drawing
+ =
+ true
+;
+
+
+   
+ push
+Undo
+State
+();
+
+
+   
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+   
+ if
+ (
+cell
+)
+ {
+
+
+     
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ 
+0
+;
+
+
+     
+ last
+Draw
+n
+Cell
+ =
+ cell
+;
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+
+
+}
+
+
+
+function
+ onMouse
+Move
+(e
+)
+ {
+
+
+ 
+ if
+ (!
+is
+Drawing
+)
+ return
+;
+
+
+ 
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+ 
+ if
+ (
+cell
+ &&
+ (!
+last
+Draw
+n
+Cell
+ ||
+ cell
+.row
+ !==
+ last
+Draw
+n
+Cell
+.row
+ ||
+ cell
+.col
+ !==
+ last
+Draw
+n
+Cell
+.col
+))
+ {
+
+
+   
+ const
+ tile
+Index
+ =
+ e
+.buttons
+ ===
+ 
+2
+ ?
+ 
+0
+ :
+ current
+Tile
+Index
+;
+
+
+   
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ tile
+Index
+;
+
+
+   
+ last
+Draw
+n
+Cell
+ =
+
+</script>
+<script>
+// -- lane 3 · Rendering Engine --
+```
+javascript
+
+
+//
+ Lane
+ 
+3
+:
+ Rendering
+ Engine
+
+
+function
+ draw
+()
+ {
+
+
+ 
+ const
+ {
+ canvas
+,
+ ctx
+,
+ grid
+,
+ palette
+ }
+ =
+ window
+;
+
+
+ 
+ const
+ cols
+ =
+ grid
+[
+0
+].
+length
+;
+
+
+ 
+ const
+ rows
+ =
+ grid
+.length
+;
+
+
+ 
+ const
+ tileSize
+ =
+ Math
+.floor
+(Math
+.min
+(canvas
+.width
+ /
+ cols
+,
+ canvas
+.height
+ /
+ rows
+));
+
+
+ 
+ const
+ offsetX
+ =
+ Math
+.floor
+((
+canvas
+.width
+ -
+ cols
+ *
+ tileSize
+)
+ /
+ 
+2
+);
+
+
+ 
+ const
+ offsetY
+ =
+ Math
+.floor
+((
+canvas
+.height
+ -
+ rows
+ *
+ tileSize
+)
+ /
+ 
+2
+);
+
+
+
+ 
+ //
+ Clear
+ canvas
+
+
+ 
+ ctx
+.fillStyle
+ =
+ '#
+1
+a
+1
+a
+2
+e
+';
+
+
+ 
+ ctx
+.fillRect
+(
+0
+,
+ 
+0
+,
+ canvas
+.width
+,
+ canvas
+.height
+);
+
+
+
+ 
+ //
+ Draw
+ tiles
+
+
+ 
+ for
+ (
+let
+ r
+ =
+ 
+0
+;
+ r
+ <
+ rows
+;
+ r
+++)
+ {
+
+
+   
+ for
+ (
+let
+ c
+ =
+ 
+0
+;
+ c
+ <
+ cols
+;
+ c
+++)
+ {
+
+
+     
+ const
+ tile
+Id
+ =
+ grid
+[r
+][
+c
+];
+
+
+     
+ const
+ x
+ =
+ offsetX
+ +
+ c
+ *
+ tileSize
+;
+
+
+     
+ const
+ y
+ =
+ offsetY
+ +
+ r
+ *
+ tileSize
+;
+
+
+
+     
+ if
+ (
+tile
+Id
+ !==
+ null
+ &&
+ tile
+Id
+ !==
+ undefined
+ &&
+ palette
+[t
+ile
+Id
+])
+ {
+
+
+       
+ ctx
+.fillStyle
+ =
+ palette
+[t
+ile
+Id
+].
+color
+ ||
+ '#
+0
+0
+0
+';
+
+
+       
+ ctx
+.fillRect
+(x
+,
+ y
+,
+ tileSize
+,
+ tileSize
+);
+
+
+     
+ }
+ else
+ {
+
+
+       
+ //
+ Empty
+ cell
+ background
+
+
+       
+ ctx
+.fillStyle
+ =
+ '#
+1
+6
+2
+1
+3
+e
+';
+
+
+       
+ ctx
+.fillRect
+(x
+,
+ y
+,
+ tileSize
+,
+ tileSize
+);
+
+
+     
+ }
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Draw
+ grid
+ lines
+
+
+ 
+ ctx
+.strokeStyle
+ =
+ '
+rgba
+(
+2
+5
+5
+,
+ 
+2
+5
+5
+,
+ 
+2
+5
+5
+,
+ 
+0
+.
+1
+)
+';
+
+
+ 
+ ctx
+.lineWidth
+ =
+ 
+1
+;
+
+
+
+ 
+ for
+ (
+let
+ r
+ =
+ 
+0
+;
+ r
+ <=
+ rows
+;
+ r
+++)
+ {
+
+
+   
+ const
+ y
+ =
+ offsetY
+ +
+ r
+ *
+ tileSize
+;
+
+
+   
+ ctx
+.beginPath
+();
+
+
+   
+ ctx
+.moveTo
+(offset
+X
+,
+ y
+);
+
+
+   
+ ctx
+.lineTo
+(offset
+X
+ +
+ cols
+ *
+ tileSize
+,
+ y
+);
+
+
+   
+ ctx
+.stroke
+();
+
+
+ 
+ }
+
+
+
+ 
+ for
+ (
+let
+ c
+ =
+ 
+0
+;
+ c
+ <=
+ cols
+;
+ c
+++)
+ {
+
+
+   
+ const
+ x
+ =
+ offsetX
+ +
+ c
+ *
+ tileSize
+;
+
+
+   
+ ctx
+.beginPath
+();
+
+
+   
+ ctx
+.moveTo
+(x
+,
+ offsetY
+);
+
+
+   
+ ctx
+.lineTo
+(x
+,
+ offsetY
+ +
+ rows
+ *
+ tileSize
+);
+
+
+   
+ ctx
+.stroke
+();
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Draw
+ border
+ around
+ grid
+
+
+ 
+ ctx
+.strokeStyle
+ =
+ '
+rgba
+(
+2
+5
+5
+,
+ 
+2
+5
+5
+,
+ 
+2
+5
+5
+,
+ 
+0
+.
+3
+)
+';
+
+
+ 
+ ctx
+.lineWidth
+ =
+ 
+2
+;
+
+
+ 
+ ctx
+.stroke
+Rect
+(offset
+X
+,
+ offsetY
+,
+ cols
+ *
+ tileSize
+,
+ rows
+ *
+ tileSize
+);
+
+
+}
+
+
+
+function
+ update
+()
+ {
+
+
+ 
+ draw
+();
+
+
+ 
+ request
+AnimationFrame
+(update
+);
+
+
+}
+
+
+```
+
+</script>
+<script>
+// -- lane 4 · Palette UI --
+```
+javascript
+
+
+//
+ Lane
+ 
+4
+:
+ Palette
+ UI
+
+
+(function
+ ()
+ {
+
+
+ 
+ var
+ palette
+El
+ =
+ document
+.getElementById
+('
+palette
+');
+
+
+ 
+ var
+ active
+Tile
+ =
+ 
+0
+;
+
+
+
+ 
+ function
+ build
+Palette
+()
+ {
+
+
+   
+ if
+ (!
+palette
+El
+)
+ return
+;
+
+
+   
+ palette
+El
+.innerHTML
+ =
+ '';
+
+
+   
+ for
+ (
+var
+ i
+ =
+ 
+0
+;
+ i
+ <
+ W
+.palette
+.length
+;
+ i
+++)
+ {
+
+
+     
+ var
+ btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+     
+ btn
+.className
+ =
+ '
+palette
+-btn
+';
+
+
+     
+ btn
+.dataset
+.index
+ =
+ i
+;
+
+
+     
+ btn
+.style
+.backgroundColor
+ =
+ W
+.palette
+[i
+];
+
+
+     
+ btn
+.title
+ =
+ '
+Tile
+ '
+ +
+ i
+;
+
+
+     
+ if
+ (
+i
+ ===
+ active
+Tile
+)
+ btn
+.classList
+.add
+('
+active
+');
+
+
+     
+ btn
+.addEventListener
+('
+click
+',
+ function
+ ()
+ {
+
+
+       
+ active
+Tile
+ =
+ parseInt
+(this
+.dataset
+.index
+,
+ 
+1
+0
+);
+
+
+       
+ update
+Active
+();
+
+
+     
+ });
+
+
+     
+ palette
+El
+.appendChild
+(btn
+);
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ function
+ update
+Active
+()
+ {
+
+
+   
+ var
+ btn
+s
+ =
+ palette
+El
+ ?
+ palette
+El
+.querySelectorAll
+('.
+palette
+-btn
+')
+ :
+ [];
+
+
+   
+ for
+ (
+var
+ i
+ =
+ 
+0
+;
+ i
+ <
+ btn
+s
+.length
+;
+ i
+++)
+ {
+
+
+     
+ if
+ (
+parseInt
+(btn
+s
+[i
+].
+dataset
+.index
+,
+ 
+1
+0
+)
+ ===
+ active
+Tile
+)
+ {
+
+
+       
+ btn
+s
+[i
+].
+classList
+.add
+('
+active
+');
+
+
+     
+ }
+ else
+ {
+
+
+       
+ btn
+s
+[i
+].
+classList
+.remove
+('
+active
+');
+
+
+     
+ }
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ function
+ get
+Active
+Tile
+()
+ {
+
+
+   
+ return
+ active
+Tile
+;
+
+
+ 
+ }
+
+
+
+ 
+ function
+ setActive
+Tile
+(idx
+)
+ {
+
+
+   
+ if
+ (
+idx
+ >=
+ 
+0
+ &&
+ idx
+ <
+ W
+.palette
+.length
+)
+ {
+
+
+     
+ active
+Tile
+ =
+ idx
+;
+
+
+     
+ update
+Active
+();
+
+
+   
+ }
+
+
+ 
+ }
+
+
+
+ 
+ //
+ Ex
+pose
+ to
+ global
+ scope
+ for
+ other
+ lanes
+
+
+ 
+ window
+.getActive
+Tile
+ =
+ get
+Active
+Tile
+;
+
+
+ 
+ window
+.set
+Active
+Tile
+ =
+ setActive
+Tile
+;
+
+
+
+ 
+ //
+ Initialize
+ palette
+ when
+ DOM
+ is
+ ready
+
+
+ 
+ if
+ (
+document
+.readyState
+ ===
+ '
+loading
+')
+ {
+
+
+   
+ document
+.addEventListener
+('
+DOMContentLoaded
+',
+ build
+Palette
+);
+
+
+ 
+ }
+ else
+ {
+
+
+   
+ build
+Palette
+();
+
+
+ 
+ }
+
+
+})();
+
+
+```
+
+</script>
+<script>
+// -- lane 5 · Undo/Redo System --
+```
+javascript
+
+
+//
+ Lane
+ 
+5
+:
+ Undo
+/
+Red
+o
+ System
+
+
+(function
+(){
+
+
+ 
+ const
+ MAX
+_STACK
+ =
+ 
+1
+0
+0
+;
+
+
+
+ 
+ function
+ clone
+Grid
+(g
+){
+
+
+   
+ return
+ g
+.map
+(row
+ =>
+ row
+.slice
+());
+
+
+ 
+ }
+
+
+
+ 
+ function
+ push
+State
+(){
+
+
+   
+ undo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ if
+(
+undo
+Stack
+.length
+ >
+ MAX
+_STACK
+)
+ undo
+Stack
+.shift
+();
+
+
+   
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+ 
+ }
+
+
+
+ 
+ function
+ undo
+(){
+
+
+   
+ if
+(
+undo
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+   
+ redo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ grid
+ =
+ undo
+Stack
+.pop
+();
+
+
+   
+ draw
+();
+
+
+ 
+ }
+
+
+
+ 
+ function
+ redo
+(){
+
+
+   
+ if
+(red
+o
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+   
+ undo
+Stack
+.push
+(clone
+Grid
+(grid
+));
+
+
+   
+ grid
+ =
+ redo
+Stack
+.pop
+();
+
+
+   
+ draw
+();
+
+
+ 
+ }
+
+
+
+ 
+ document
+.addEventListener
+('
+keydown
+',
+ function
+(e
+){
+
+
+   
+ if
+((
+e
+.ctrl
+Key
+ ||
+ e
+.meta
+Key
+)
+ &&
+ e
+.key
+ ===
+ '
+z
+'
+ &&
+ !
+e
+.shift
+Key
+){
+
+
+     
+ e
+.preventDefault
+();
+
+
+     
+ undo
+();
+
+
+   
+ }
+
+
+   
+ if
+((
+e
+.ctrl
+Key
+ ||
+ e
+.meta
+Key
+)
+ &&
+ (
+e
+.key
+ ===
+ '
+y
+'
+ ||
+ (
+e
+.key
+ ===
+ '
+z
+'
+ &&
+ e
+.shift
+Key
+))
+){
+
+
+     
+ e
+.preventDefault
+();
+
+
+     
+ redo
+();
+
+
+   
+ }
+
+
+ 
+ });
+
+
+
+ 
+ window
+.undo
+Stack
+ =
+ undo
+Stack
+;
+
+
+ 
+ window
+.red
+o
+Stack
+ =
+ redo
+Stack
+;
+
+
+ 
+ window
+.push
+State
+ =
+ push
+State
+;
+
+
+ 
+ window
+.undo
+ =
+ undo
+;
+
+
+ 
+ window
+.red
+o
+ =
+ redo
+;
+
+
+})();
+
+
+```
+
+</script>
+<script>
+// -- lane 6 · Save/Load JSON --
+```
+javascript
+
+
+//
+ Lane
+ 
+6
+:
+ Save
+/
+Load
+ JSON
+
+
+W
+.save
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ data
+ =
+ {
+
+
+   
+ grid
+:
+ W
+.grid
+,
+
+
+   
+ palette
+:
+ W
+.palette
+,
+
+
+   
+ version
+:
+ 
+1
+,
+
+
+   
+ timestamp
+:
+ Date
+.now
+()
+
+
+ 
+ };
+
+
+ 
+ const
+ json
+ =
+ JSON
+.stringify
+(data
+,
+ null
+,
+ 
+2
+);
+
+
+ 
+ const
+ blob
+ =
+ new
+ Blob
+([
+json
+],
+ {
+ type
+:
+ '
+application
+/json
+'
+ });
+
+
+ 
+ const
+ url
+ =
+ URL
+.createObject
+URL
+(blob
+);
+
+
+ 
+ const
+ a
+ =
+ document
+.createElement
+('
+a
+');
+
+
+ 
+ a
+.href
+ =
+ url
+;
+
+
+ 
+ a
+.download
+ =
+ '
+pixel
+-level
+-'
+ +
+ Date
+.now
+()
+ +
+ '.
+json
+';
+
+
+ 
+ document
+.body
+.appendChild
+(a
+);
+
+
+ 
+ a
+.click
+();
+
+
+ 
+ document
+.body
+.removeChild
+(a
+);
+
+
+ 
+ URL
+.re
+voke
+Object
+URL
+(url
+);
+
+
+};
+
+
+
+W
+.load
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ input
+ =
+ document
+.createElement
+('
+input
+');
+
+
+ 
+ input
+.type
+ =
+ '
+file
+';
+
+
+ 
+ input
+.accept
+ =
+ '.
+json
+,application
+/json
+';
+
+
+ 
+ input
+.on
+change
+ =
+ function
+(e
+)
+ {
+
+
+   
+ const
+ file
+ =
+ e
+.target
+.files
+[
+0
+];
+
+
+   
+ if
+ (!
+file
+)
+ return
+;
+
+
+   
+ const
+ reader
+ =
+ new
+ FileReader
+();
+
+
+   
+ reader
+.onload
+ =
+ function
+(ev
+)
+ {
+
+
+     
+ try
+ {
+
+
+       
+ const
+ data
+ =
+ JSON
+.parse
+(ev
+.target
+.result
+);
+
+
+       
+ if
+ (
+data
+.grid
+)
+ {
+
+
+         
+ W
+.grid
+ =
+ data
+.grid
+;
+
+
+       
+ }
+
+
+       
+ if
+ (
+data
+.palette
+)
+ {
+
+
+         
+ W
+.palette
+ =
+ data
+.palette
+;
+
+
+       
+ }
+
+
+       
+ W
+.undo
+Stack
+ =
+ [];
+
+
+       
+ W
+.red
+o
+Stack
+ =
+ [];
+
+
+       
+ W
+.draw
+();
+
+
+     
+ }
+ catch
+ (
+err
+)
+ {
+
+
+       
+ console
+.error
+('
+Failed
+ to
+ load
+ JSON
+:',
+ err
+);
+
+
+     
+ }
+
+
+   
+ };
+
+
+   
+ reader
+.readAs
+Text
+(file
+);
+
+
+ 
+ };
+
+
+ 
+ input
+.click
+();
+
+
+};
+
+
+```
+
+</script>
+<script>
+// -- lane 7 · Mouse Interaction --
+```
+javascript
+
+
+//
+ Lane
+ 
+7
+:
+ Mouse
+ Interaction
+
+
+(function
+(){
+
+
+ 
+ let
+ is
+Paint
+ing
+ =
+ false
+;
+
+
+ 
+ let
+ is
+Er
+asing
+ =
+ false
+;
+
+
+ 
+ let
+ last
+Paint
+ed
+Cell
+ =
+ null
+;
+
+
+ 
+ let
+ hover
+Cell
+ =
+ null
+;
+
+
+
+ 
+ function
+ get
+Grid
+Coords
+(e
+)
+ {
+
+
+   
+ const
+ rect
+ =
+ canvas
+.getBoundingClientRect
+();
+
+
+   
+ const
+ scaleX
+ =
+ canvas
+.width
+ /
+ rect
+.width
+;
+
+
+   
+ const
+ scaleY
+ =
+ canvas
+.height
+ /
+ rect
+.height
+;
+
+
+   
+ const
+ x
+ =
+ (
+e
+.clientX
+ -
+ rect
+.left
+)
+ *
+ scaleX
+;
+
+
+   
+ const
+ y
+ =
+ (
+e
+.clientY
+ -
+ rect
+.top
+)
+ *
+ scaleY
+;
+
+
+   
+ const
+ col
+ =
+ Math
+.floor
+(x
+ /
+ grid
+.cell
+Size
+);
+
+
+   
+ const
+ row
+ =
+ Math
+.floor
+(y
+ /
+ grid
+.cell
+Size
+);
+
+
+   
+ if
+ (
+col
+ >=
+ 
+0
+ &&
+ col
+ <
+ grid
+.cols
+ &&
+ row
+ >=
+ 
+0
+ &&
+ row
+ <
+ grid
+.rows
+)
+ {
+
+
+     
+ return
+ {
+ col
+,
+ row
+ };
+
+
+   
+ }
+
+
+   
+ return
+ null
+;
+
+
+ 
+ }
+
+
+
+ 
+ function
+ paint
+Cell
+(col
+,
+ row
+,
+ tile
+Id
+)
+ {
+
+
+   
+ if
+ (
+col
+ <
+ 
+0
+ ||
+ col
+ >=
+ grid
+.cols
+ ||
+ row
+ <
+ 
+0
+ ||
+ row
+ >=
+ grid
+.rows
+)
+ return
+;
+
+
+   
+ if
+ (
+grid
+.data
+[row
+][
+col
+]
+ ===
+ tile
+Id
+)
+ return
+;
+
+
+   
+ grid
+.data
+[row
+][
+col
+]
+ =
+ tile
+Id
+;
+
+
+   
+ last
+Paint
+ed
+Cell
+ =
+ {
+ col
+,
+ row
+ };
+
+
+ 
+ }
+
+
+
+ 
+ function
+ erase
+Cell
+(col
+,
+ row
+)
+ {
+
+
+   
+ if
+ (
+col
+ <
+ 
+0
+ ||
+ col
+ >=
+ grid
+.cols
+ ||
+ row
+ <
+ 
+0
+ ||
+ row
+ >=
+ grid
+.rows
+)
+ return
+;
+
+
+   
+ if
+ (
+grid
+.data
+[row
+][
+col
+]
+ ===
+ 
+0
+)
+ return
+;
+
+
+   
+ grid
+.data
+[row
+][
+col
+]
+ =
+ 
+0
+;
+
+
+   
+ last
+Paint
+ed
+Cell
+ =
+ {
+ col
+,
+ row
+ };
+
+
+ 
+ }
+
+
+
+ 
+ function
+ push
+Undo
+()
+ {
+
+
+   
+ const
+ snapshot
+ =
+ grid
+.data
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+   
+ undo
+Stack
+.push
+(snapshot
+);
+
+
+   
+ if
+ (
+undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ undo
+Stack
+.shift
+();
+
+
+   
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+ 
+ }
+
+
+
+ 
+ canvas
+.addEventListener
+('
+mousedown
+',
+ function
+(e
+)
+ {
+
+
+   
+ e
+.preventDefault
+();
+
+
+   
+ const
+ coords
+ =
+ get
+Grid
+Coords
+(e
+);
+
+
+   
+ if
+ (!
+coords
+)
+ return
+;
+
+
+
+   
+ push
+Undo
+();
+
+
+
+   
+ if
+ (
+e
+.button
+ ===
+ 
+0
+)
+ {
+
+
+     
+ is
+Paint
+ing
+ =
+ true
+;
+
+
+     
+ is
+Er
+asing
+ =
+ false
+;
+
+
+     
+ paint
+Cell
+(coords
+.col
+,
+ coords
+.row
+,
+ palette
+.selected
+Tile
+);
+
+
+   
+ }
+ else
+ if
+ (
+e
+.button
+ ===
+ 
+2
+)
+ {
+
+
+     
+ is
+Er
+asing
+ =
+ true
+;
+
+
+     
+ is
+Paint
+ing
+ =
+ false
+;
+
+
+     
+ erase
+Cell
+(coords
+.col
+,
+ coords
+.row
+);
+
+
+   
+ }
+
+
+   
+ last
+Paint
+ed
+Cell
+ =
+ coords
+;
+
+
+ 
+ });
+
+
+
+ 
+ canvas
+.addEventListener
+('
+mousemove
+',
+ function
+(e
+)
+ {
+
+
+   
+ const
+ coords
+ =
+ get
+Grid
+Coords
+(e
+);
+
+
+   
+ hover
+Cell
+ =
+ coords
+;
+
+
+
+   
+ if
+ (
+is
+Paint
+ing
+ &&
+ coords
+)
+ {
+
+
+     
+ paint
+Cell
+(coords
+.col
+,
+ coords
+.row
+,
+ palette
+.selected
+Tile
+);
+
+
+   
+ }
+ else
+ if
+ (
+is
+Er
+asing
+ &&
+ coords
+)
+ {
+
+
+     
+ erase
+Cell
+(coords
+.col
+,
+ coords
+.row
+);
+
+
+   
+ }
+
+
+ 
+ });
+
+
+
+ 
+ canvas
+.addEventListener
+('
+mouseup
+',
+ function
+(e
+)
+ {
+
+
+   
+ is
+Paint
+ing
+ =
+ false
+;
+
+
+   
+ is
+Er
+asing
+ =
+ false
+;
+
+
+   
+ last
+Paint
+ed
+Cell
+ =
+ null
+;
+
+
+ 
+ });
+
+
+
+ 
+ canvas
+.addEventListener
+('
+mouseleave
+',
+ function
+(e
+)
+ {
+
+
+   
+ is
+Paint
+ing
+ =
+ false
+;
+
+
+   
+ is
+Er
+asing
+ =
+ false
+;
+
+
+   
+ hover
+Cell
+ =
+ null
+;
+
+
+   
+ last
+Paint
+ed
+Cell
+ =
+ null
+;
+
+
+ 
+ });
+
+
+
+ 
+ canvas
+.addEventListener
+('
+context
+menu
+',
+ function
+(e
+)
+ {
+
+
+   
+ e
+.preventDefault
+();
+
+
+ 
+ });
+
+
+
+ 
+ //
+ Ex
+pose
+ hover
+Cell
+ for
+ draw
+ lane
+ to
+ use
+
+
+ 
+ window
+._
+hover
+Cell
+ =
+ function
+()
+ {
+
+
+   
+ return
+ hover
+Cell
+;
+
+
+ 
+ };
+
+
+
+ 
+ window
+._
+is
+Paint
+ing
+ =
+ function
+()
+ {
+
+
+   
+ return
+ is
+Paint
+ing
+;
+
+
+ 
+ };
+
+
+
+ 
+ window
+._
+is
+Er
+asing
+ =
+ function
+()
+ {
+
+
+   
+ return
+ is
+Er
+asing
+;
+
+
+ 
+ };
+
+
+})();
+
+
+```
+
+</script>
+<script>
+// -- lane 8 · Toolbar & Controls --
+```
+javascript
+
+
+//
+ Lane
+ 
+8
+:
+ Toolbar
+ &
+ Controls
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ toolbar
+ =
+ document
+.createElement
+('
+div
+');
+
+
+ 
+ toolbar
+.id
+ =
+ '
+toolbar
+';
+
+
+ 
+ toolbar
+.style
+.css
+Text
+ =
+ '
+display
+:flex
+;
+align
+-items
+:center
+;
+gap
+:
+8
+px
+;padding
+:
+8
+px
+ 
+1
+2
+px
+;background
+:#
+2
+a
+2
+a
+2
+a
+;border
+-bottom
+:
+1
+px
+ solid
+ #
+4
+4
+4
+;
+flex
+-wrap
+:
+wrap
+;
+';
+
+
+
+ 
+ const
+ clear
+Btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+ 
+ clear
+Btn
+.textContent
+ =
+ '
+Clear
+';
+
+
+ 
+ clear
+Btn
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+4
+px
+;background
+:#
+c
+0
+3
+9
+2
+b
+;color
+:#
+fff
+;border
+:none
+;border
+-radius
+:
+4
+px
+;
+cursor
+:pointer
+;font
+-size
+:
+1
+3
+px
+;
+';
+
+
+ 
+ clear
+Btn
+.addEventListener
+('
+click
+',
+ ()
+ =>
+ {
+
+
+   
+ if
+ (
+typeof
+ undo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ undo
+Stack
+)
+ {
+
+
+     
+ undo
+Stack
+.push
+(JSON
+.parse
+(JSON
+.stringify
+(grid
+)));
+
+
+     
+ if
+ (
+undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ undo
+Stack
+.shift
+();
+
+
+   
+ }
+
+
+   
+ if
+ (
+typeof
+ redo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ redo
+Stack
+)
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+   
+ for
+ (
+let
+ y
+ =
+ 
+0
+;
+ y
+ <
+ grid
+.length
+;
+ y
+++)
+ {
+
+
+     
+ for
+ (
+let
+ x
+ =
+ 
+0
+;
+ x
+ <
+ grid
+[y
+].
+length
+;
+ x
+++)
+ {
+
+
+       
+ grid
+[y
+][
+x
+]
+ =
+ 
+0
+;
+
+
+     
+ }
+
+
+   
+ }
+
+
+   
+ if
+ (
+typeof
+ draw
+ ===
+ '
+function
+')
+ draw
+();
+
+
+   
+ update
+Status
+('
+Grid
+ cleared
+');
+
+
+ 
+ });
+
+
+
+ 
+ const
+ undo
+Btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+ 
+ undo
+Btn
+.textContent
+ =
+ '
+Undo
+';
+
+
+ 
+ undo
+Btn
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+4
+px
+;background
+:#
+2
+9
+8
+0
+b
+9
+;color
+:#
+fff
+;border
+:none
+;border
+-radius
+:
+4
+px
+;
+cursor
+:pointer
+;font
+-size
+:
+1
+3
+px
+;
+';
+
+
+ 
+ undo
+Btn
+.addEventListener
+('
+click
+',
+ ()
+ =>
+ {
+
+
+   
+ if
+ (
+typeof
+ undo
+ ===
+ '
+function
+')
+ undo
+();
+
+
+   
+ update
+Status
+('
+Undo
+');
+
+
+ 
+ });
+
+
+
+ 
+ const
+ redo
+Btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+ 
+ redo
+Btn
+.textContent
+ =
+ '
+Red
+o
+';
+
+
+ 
+ redo
+Btn
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+4
+px
+;background
+:#
+2
+9
+8
+0
+b
+9
+;color
+:#
+fff
+;border
+:none
+;border
+-radius
+:
+4
+px
+;
+cursor
+:pointer
+;font
+-size
+:
+1
+3
+px
+;
+';
+
+
+ 
+ redo
+Btn
+.addEventListener
+('
+click
+',
+ ()
+ =>
+ {
+
+
+   
+ if
+ (
+typeof
+ redo
+ ===
+ '
+function
+')
+ redo
+();
+
+
+   
+ update
+Status
+('
+Red
+o
+');
+
+
+ 
+ });
+
+
+
+ 
+ const
+ grid
+Select
+ =
+ document
+.createElement
+('
+select
+');
+
+
+ 
+ grid
+Select
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+0
+px
+;background
+:#
+3
+3
+3
+;color
+:#
+eee
+;border
+:
+1
+px
+ solid
+ #
+5
+5
+5
+;border
+-radius
+:
+4
+px
+;font
+-size
+:
+1
+3
+px
+;
+cursor
+:pointer
+;
+';
+
+
+ 
+ const
+ sizes
+ =
+ [
+8
+,
+ 
+1
+6
+,
+ 
+2
+4
+,
+ 
+3
+2
+,
+ 
+4
+8
+,
+ 
+6
+4
+];
+
+
+ 
+ sizes
+.forEach
+(s
+ =>
+ {
+
+
+   
+ const
+ opt
+ =
+ document
+.createElement
+('
+option
+');
+
+
+   
+ opt
+.value
+ =
+ s
+;
+
+
+   
+ opt
+.textContent
+ =
+ `${
+s
+}
+x
+${
+s
+}`
+;
+
+
+   
+ grid
+Select
+.appendChild
+(opt
+);
+
+
+ 
+ });
+
+
+ 
+ grid
+Select
+.value
+ =
+ grid
+.length
+;
+
+
+ 
+ grid
+Select
+.addEventListener
+('
+change
+',
+ ()
+ =>
+ {
+
+
+   
+ const
+ newSize
+ =
+ parseInt
+(grid
+Select
+.value
+,
+ 
+1
+0
+);
+
+
+   
+ if
+ (
+typeof
+ undo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ undo
+Stack
+)
+ {
+
+
+     
+ undo
+Stack
+.push
+(JSON
+.parse
+(JSON
+.stringify
+(grid
+)));
+
+
+     
+ if
+ (
+undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ undo
+Stack
+.shift
+();
+
+
+   
+ }
+
+
+   
+ if
+ (
+typeof
+ redo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ redo
+Stack
+)
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+   
+ const
+ new
+Grid
+ =
+ [];
+
+
+   
+ for
+ (
+let
+ y
+ =
+ 
+0
+;
+ y
+ <
+ newSize
+;
+ y
+++)
+ {
+
+
+     
+ new
+Grid
+[y
+]
+ =
+ [];
+
+
+     
+ for
+ (
+let
+ x
+ =
+ 
+0
+;
+ x
+ <
+ newSize
+;
+ x
+++)
+ {
+
+
+       
+ if
+ (
+y
+ <
+ grid
+.length
+ &&
+ x
+ <
+ grid
+[y
+].
+length
+)
+ {
+
+
+         
+ new
+Grid
+[y
+][
+x
+]
+ =
+ grid
+[y
+][
+x
+];
+
+
+       
+ }
+ else
+ {
+
+
+         
+ new
+Grid
+[y
+][
+x
+]
+ =
+ 
+0
+;
+
+
+       
+ }
+
+
+     
+ }
+
+
+   
+ }
+
+
+   
+ grid
+.length
+ =
+ 
+0
+;
+
+
+   
+ for
+ (
+let
+ y
+ =
+ 
+0
+;
+ y
+ <
+ newSize
+;
+ y
+++)
+ {
+
+
+     
+ grid
+.push
+(new
+Grid
+[y
+]);
+
+
+   
+ }
+
+
+   
+ if
+ (
+typeof
+ draw
+ ===
+ '
+function
+')
+ draw
+();
+
+
+   
+ update
+Status
+(`
+Grid
+ resized
+ to
+ ${
+new
+Size
+}
+x
+${
+new
+Size
+}`
+);
+
+
+ 
+ });
+
+
+
+ 
+ const
+ export
+Btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+ 
+ export
+Btn
+.textContent
+ =
+ '
+Export
+ JSON
+';
+
+
+ 
+ export
+Btn
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+4
+px
+;background
+:#
+2
+7
+ae
+6
+0
+;color
+:#
+fff
+;border
+:none
+;border
+-radius
+:
+4
+px
+;
+cursor
+:pointer
+;font
+-size
+:
+1
+3
+px
+;
+';
+
+
+ 
+ export
+Btn
+.addEventListener
+('
+click
+',
+ ()
+ =>
+ {
+
+
+   
+ try
+ {
+
+
+     
+ const
+ data
+ =
+ JSON
+.stringify
+({
+ grid
+,
+ palette
+:
+ typeof
+ palette
+ !==
+ '
+undefined
+'
+ ?
+ palette
+ :
+ []
+ },
+ null
+,
+ 
+2
+);
+
+
+     
+ const
+ blob
+ =
+ new
+ Blob
+([
+data
+],
+ {
+ type
+:
+ '
+application
+/json
+'
+ });
+
+
+     
+ const
+ url
+ =
+ URL
+.createObject
+URL
+(blob
+);
+
+
+     
+ const
+ a
+ =
+ document
+.createElement
+('
+a
+');
+
+
+     
+ a
+.href
+ =
+ url
+;
+
+
+     
+ a
+.download
+ =
+ '
+level
+.json
+';
+
+
+     
+ document
+.body
+.appendChild
+(a
+);
+
+
+     
+ a
+.click
+();
+
+
+     
+ document
+.body
+.removeChild
+(a
+);
+
+
+     
+ URL
+.re
+voke
+Object
+URL
+(url
+);
+
+
+     
+ update
+Status
+('
+Export
+ed
+ level
+.json
+');
+
+
+   
+ }
+ catch
+ (
+e
+)
+ {
+
+
+     
+ update
+Status
+('
+Export
+ failed
+:
+ '
+ +
+ e
+.message
+,
+ true
+);
+
+
+   
+ }
+
+
+ 
+ });
+
+
+
+ 
+ const
+ import
+Btn
+ =
+ document
+.createElement
+('
+button
+');
+
+
+ 
+ import
+Btn
+.textContent
+ =
+ '
+Import
+ JSON
+';
+
+
+ 
+ import
+Btn
+.style
+.css
+Text
+ =
+ '
+padding
+:
+6
+px
+ 
+1
+4
+px
+;background
+:#
+8
+e
+4
+4
+ad
+;color
+:#
+fff
+;border
+:none
+;border
+-radius
+:
+4
+px
+;
+cursor
+:pointer
+;font
+-size
+:
+1
+3
+px
+;
+';
+
+
+ 
+ const
+ file
+Input
+ =
+ document
+.createElement
+('
+input
+');
+
+
+ 
+ file
+Input
+.type
+ =
+ '
+file
+';
+
+
+ 
+ file
+Input
+.accept
+ =
+ '.
+json
+,application
+/json
+';
+
+
+ 
+ file
+Input
+.style
+.display
+ =
+ '
+none
+';
+
+
+ 
+ import
+Btn
+.addEventListener
+('
+click
+',
+ ()
+ =>
+ file
+Input
+.click
+());
+
+
+ 
+ file
+Input
+.addEventListener
+('
+change
+',
+ (
+e
+)
+ =>
+ {
+
+
+   
+ const
+ file
+ =
+ e
+.target
+.files
+[
+0
+];
+
+
+   
+ if
+ (!
+file
+)
+ return
+;
+
+
+   
+ const
+ reader
+ =
+ new
+ FileReader
+();
+
+
+   
+ reader
+.onload
+ =
+ (
+ev
+)
+ =>
+ {
+
+
+     
+ try
+ {
+
+
+       
+ const
+ data
+ =
+ JSON
+.parse
+(ev
+.target
+.result
+);
+
+
+       
+ if
+ (!
+data
+.grid
+ ||
+ !
+Array
+.isArray
+(data
+.grid
+))
+ {
+
+
+         
+ throw
+ new
+ Error
+('
+Invalid
+ format
+:
+ missing
+ grid
+ array
+');
+
+
+       
+ }
+
+
+       
+ if
+ (
+typeof
+ undo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ undo
+Stack
+)
+ {
+
+
+         
+ undo
+Stack
+.push
+(JSON
+.parse
+(JSON
+.stringify
+(grid
+)));
+
+
+         
+ if
+ (
+undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ undo
+Stack
+.shift
+();
+
+
+       
+ }
+
+
+       
+ if
+ (
+typeof
+ redo
+Stack
+ !==
+ '
+undefined
+'
+ &&
+ redo
+Stack
+)
+ redo
+Stack
+.length
+ =
+ 
+0
+;
+
+
+       
+ grid
+.length
+ =
+ 
+0
+;
+
+
+       
+ for
+ (
+let
+ y
+ =
+ 
+0
+;
+ y
+ <
+ data
+.grid
+.length
+;
+ y
+++)
+ {
+
+
+         
+ grid
+.push
+([...
+data
+.grid
+[y
+]]
+);
+
+
+       
+ }
+
+
+       
+ if
+ (
+data
+.palette
+ &&
+ typeof
+ palette
+ !==
+ '
+undefined
+')
+ {
+
+
+         
+ palette
+.length
+ =
+ 
+0
+;
+
+
+         
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ data
+.palette
+.length
+;
+ i
+++)
+ {
+
+
+           
+ palette
+.push
+(data
+.palette
+[i
+]);
+
+
+         
+ }
+
+
+       
+ }
+
+
+       
+ grid
+Select
+.value
+ =
+
+</script>

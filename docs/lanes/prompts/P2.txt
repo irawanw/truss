@@ -1,0 +1,1 @@
+build a single html file three.js walking demo: a meadow with grass, rocks, a few trees, WASD + pointer-lock look, day sky.

@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# E1.c W1 GPU window (docs/LANES-EXECUTOR.md). Planner reviews, then launches:
+#     timeout 1500 bash tools/lanes/window_w1.sh          (the script self-wraps the timeout too)
+# Never touches GPUs 0,3; never touches pm2 outside the stop/start pair below.
+#
+# Order: preflight -> pm2 stop -> M1 routing dumps (lane texts + control prompts) -> M2 window timings
+#        -> pm2 start + health -> power cap back to 275 W -> doorbell W1 DONE. finish() re-runs the
+#        restore on any exit path so the server never stays down.
+#
+# DEVIATIONS from the brief (flagged to the planner in the doorbell line):
+#  * M1: the brief names build-dsv41/tk-bench-moe-trace, but reading its source (tools/tk-bench/moe_trace.cu)
+#    it is a synthetic kernel bench with random routing; it cannot take text. The real per-token per-layer
+#    top-10 dump is TRUSS_ROUTE_TRACE (src/runtime/moe_exec.cu), driven over tokenized text with
+#    tk-bench-spec, as documented in docs/reference/tests-tools.md (TRACKER #90). Teacher forcing is
+#    approximated: the lane text is the prompt and the bench GENERATES 256 continuation tokens; the trace
+#    records decode-pass routing only (prefill routing is not instrumented by the engine).
+#  * M2: tk-bench-spec verifies at most 9 rows per pass (int32_t win[9] in spec.cu, which is off-limits to
+#    me), so real-text windows exist only for R=8 (drafts=7). R=16..256 are measured with
+#    tk-bench-moe-trace <rows> 0 0 96: real kernel, real shapes, but synthetic routing.
+
+set -euo pipefail
+REPO=/home/green-gpu/trellis-kernel
+LOGD=/tmp/lanes/w1
+QD=/tmp/lanes/quality
+DB=/tmp/lanes/doorbell
+D=$HOME/ML_projects/flashnext
+MODEL=$D/20261003_x31/data/flashnext-x31-00001-of-00002.gguf
+MTP=$D/20260930_truss_tg/data/mtp_x3/flashnext-mtp-x3k3.gguf
+TOK=/mnt/hdd/ml/flashnext/20261003_x31/data/x31_work/stage/tokenizer.json
+CTRL=/mnt/hdd/ml/flashnext/20260930_truss_tg/data/profile_prompts
+USAGE=data/usage_strata_rank.f32
+CAP_GB=48
+
+mkdir -p "$LOGD" "$LOGD/in"
+exec 2>&1
+say() { echo "[$(date +%H:%M:%S)] $*"; }
+ring() { RANG=1; echo "$(date +%H:%M) $*" >> "$DB"; say "rang: $*"; }
+
+# whole-window timeout (self re-exec once)
+if [ -z "${W1_NO_SELF_TIMEOUT:-}" ]; then
+    export W1_NO_SELF_TIMEOUT=1
+    exec timeout --preserve-status 1500 bash "$0" "$@"
+fi
+
+RANG=0
+STOPPED=0
+finish() {
+    local rc=$?
+    if [ "$STOPPED" = 1 ]; then
+        pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1 || true
+        for _ in $(seq 1 90); do
+            curl -s -m 2 http://127.0.0.1:8113/health 2>/dev/null | grep -q '"status": *"ok"' && break
+            sleep 2
+        done
+    fi
+    nvidia-smi -i 1 -pl 275 >/dev/null 2>&1 || true
+    nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
+    if [ "$RANG" = 0 ]; then
+        RANG=1
+        ring "W1 BLOCKED rc=$rc see $LOGD (window aborted)"
+    fi
+}
+trap finish EXIT
+trap 'exit 143' TERM INT
+
+# ---- preflight: GPUs 1,2 only; cap 250 W; job-capped present ----------------------------------------
+nvidia-smi -L | grep -q "GPU 1" && nvidia-smi -L | grep -q "GPU 2" || { ring "W1 BLOCKED nvidia-smi cannot see GPUs 1,2"; exit 1; }
+test -x "$HOME/bin/job-capped" || { ring "W1 BLOCKED ~/bin/job-capped missing"; exit 1; }
+test -f "$MODEL" && test -f "$MTP" && test -f "$TOK" || { ring "W1 BLOCKED model/mtp/tokenizer missing"; exit 1; }
+test -x "$REPO/build-dsv41/tk-bench-spec" || { ring "W1 BLOCKED tk-bench-spec missing"; exit 1; }
+nvidia-smi -i 1 -pl 250 | tail -1
+nvidia-smi -i 2 -pl 250 | tail -1
+export CUDA_VISIBLE_DEVICES=1   # physical GPU 1 only; never 0, never 3
+
+# ---- tokenize the E1.b lane outputs with the served tokenizer (no GPU, no server) ---------------------
+LANES=""
+for P in P1 P2 P3; do
+    for k in 1 2 3 4 5 6 7 8; do
+        src=$QD/$P/lane_$k.txt
+        [ -s "$src" ] || { ring "W1 NEED E1.b lane text missing: $src"; exit 1; }
+        LANES="$LANES $src"
+    done
+done
+timeout 120 python3 - "$TOK" "$LOGD/in" $LANES <<'PY'
+import sys
+from pathlib import Path
+from tokenizers import Tokenizer
+tk = Tokenizer.from_file(sys.argv[1])
+for src in sys.argv[2:]:
+    p = Path(src)
+    ids = tk.encode(p.read_text(), add_special_tokens=False).ids
+    out = Path(sys.argv[2]) / f"{p.parent.name}_{p.stem}.i32"
+    out.write_bytes(b"".join(i.to_bytes(4, "little", signed=True) for i in ids))
+    print(out.name, len(ids))
+PY
+[ -n "$(ls -A "$LOGD/in")" ] || { ring "W1 BLOCKED tokenization produced nothing"; exit 1; }
+
+# engine env mirroring the live serve (realistic routing); single GPU, no layer split
+export TRUSS_LIB=$REPO/build-dsv41/libtruss.so
+export TRUSS_CPU_TRELLIS=1 TRUSS_CPU_DYNAMIC=1 TRUSS_PCIE_FRAC=0.2 TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1
+export TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 TRUSS_SPLIT_ROWS=2048 TRUSS_EXPERT_GB=13
+export TRUSS_BENCH_PLAIN=0
+cd "$REPO"
+
+# ---- pm2 stop (the only window allowed to) -----------------------------------------------------------
+pm2 stop truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1; STOPPED=1
+sleep 3
+
+# ---- M1: per-token per-layer top-10 expert ids over the 8-lane outputs + control ---------------------
+LANE_LIST=$(ls "$LOGD"/in/P*_lane_*.i32 | paste -sd, -)
+TRUSS_ROUTE_TRACE=$LOGD/m1_lanes.trace \
+timeout 600 ~/bin/job-capped $CAP_GB nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$LANE_LIST" \
+    256 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m1_lanes.log" 2>&1 || say "M1 lanes rc=$?"
+CTRL_LIST=$(for i in 0 1 2 3 4 5 6 7; do printf '%s,' "$CTRL/p$i.i32"; done | sed 's/,$//')
+TRUSS_ROUTE_TRACE=$LOGD/m1_control.trace \
+timeout 420 ~/bin/job-capped $CAP_GB nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$CTRL_LIST" \
+    256 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m1_control.log" 2>&1 || say "M1 control rc=$?"
+ls -la "$LOGD"/m1_*.trace 2>/dev/null || say "a route trace is missing (see m1 logs)"
+[ -s "$LOGD/m1_lanes.trace" ] || { ring "W1 BLOCKED m1_lanes.trace empty/missing"; exit 1; }
+
+# ---- M2: real routing windows (R=8 rows/pass) + synthetic kernel sweep R=8..256 ----------------------
+FIRST_LANE=$(ls "$LOGD"/in/P1_lane_1.i32)
+TRUSS_BENCH_PASSLOG=$LOGD/m2_r8_lane0.passlog \
+timeout 180 ~/bin/job-capped $CAP_GB nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$FIRST_LANE" \
+    512 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m2_r8_lane0.log" 2>&1 || say "M2 R8 rc=$?"
+for R in 8 16 64 128 256; do
+    timeout 90 ~/bin/job-capped $CAP_GB nice -n 10 build-dsv41/tk-bench-moe-trace "$R" 0 0 96 \
+        >"$LOGD/m2_moetrace_R$R.log" 2>&1 || say "M2 moe-trace R=$R rc=$?"
+done
+
+# ---- restore: pm2 start, health, power cap 275 W ------------------------------------------------------
+RANG=1   # normal path rings below; keep finish() from double-ringing
+pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1; STOPPED=0
+for i in $(seq 1 90); do
+    curl -s -m 2 http://127.0.0.1:8113/health 2>/dev/null | grep -q '"status": *"ok"' && break
+    sleep 2
+done
+curl -s -m 2 http://127.0.0.1:8113/health | grep -q '"status": *"ok"' || ring "W1 BLOCKED server not healthy 180s"
+nvidia-smi -i 1 -pl 275 | tail -1
+nvidia-smi -i 2 -pl 275 | tail -1
+ring "W1 DONE m1_lanes+m1_control traces + m2 passlog(R8)+moetrace sweep(16-256 synthetic, spec rows<=9) logs $LOGD"
+trap - EXIT

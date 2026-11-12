@@ -1,0 +1,1658 @@
+```
+html
+
+
+<script
+>
+
+
+(function
+ ()
+ {
+
+
+ 
+ const
+ W
+ =
+ window
+.W
+;
+
+
+ 
+ if
+ (!
+W
+ ||
+ !
+W
+.TH
+REE
+ ||
+ !
+W
+.scene
+)
+ return
+;
+
+
+ 
+ const
+ THREE
+ =
+ W
+.TH
+REE
+;
+
+
+
+ 
+ /*
+ ----------
+ shared
+ shader
+ chunks
+ ----------
+ */
+
+
+ 
+ const
+ V
+ERT
+ =
+ `
+
+
+   
+ attribute
+ float
+ a
+Size
+;
+
+
+   
+ attribute
+ float
+ a
+Alpha
+;
+
+
+   
+ attribute
+ vec
+3
+ a
+Color
+;
+
+
+   
+ varying
+ float
+ v
+Alpha
+;
+
+
+   
+ varying
+ vec
+3
+ v
+Color
+;
+
+
+   
+ void
+ main
+()
+ {
+
+
+     
+ v
+Alpha
+ =
+ a
+Alpha
+;
+
+
+     
+ v
+Color
+ =
+ a
+Color
+;
+
+
+     
+ vec
+4
+ mv
+ =
+ model
+View
+Matrix
+ *
+ vec
+4
+(position
+,
+ 
+1
+.
+0
+);
+
+
+     
+ gl
+_Point
+Size
+ =
+ a
+Size
+ *
+ (
+3
+0
+0
+.
+0
+ /
+ max
+(-
+mv
+.z
+,
+ 
+0
+.
+0
+0
+1
+));
+
+
+     
+ gl
+_Position
+ =
+ projection
+Matrix
+ *
+ mv
+;
+
+
+   
+ }
+
+
+ 
+ `
+;
+
+
+ 
+ const
+ FR
+AG
+ =
+ `
+
+
+   
+ varying
+ float
+ v
+Alpha
+;
+
+
+   
+ varying
+ vec
+3
+ v
+Color
+;
+
+
+   
+ void
+ main
+()
+ {
+
+
+     
+ vec
+2
+ c
+ =
+ gl
+_Point
+Coord
+ -
+ 
+0
+.
+5
+;
+
+
+     
+ float
+ d
+ =
+ length
+(c
+);
+
+
+     
+ if
+ (
+d
+ >
+ 
+0
+.
+5
+)
+ discard
+;
+
+
+     
+ float
+ glow
+ =
+ smooth
+step
+(
+0
+.
+5
+,
+ 
+0
+.
+0
+,
+ d
+);
+
+
+     
+ float
+ core
+ =
+ smooth
+step
+(
+0
+.
+1
+6
+,
+ 
+0
+.
+0
+,
+ d
+);
+
+
+     
+ vec
+3
+ col
+ =
+ v
+Color
+ *
+ (
+0
+.
+5
+5
+ +
+ 
+0
+.
+9
+ *
+ core
+);
+
+
+     
+ gl
+_F
+rag
+Color
+ =
+ vec
+4
+(col
+,
+ v
+Alpha
+ *
+ glow
+);
+
+
+   
+ }
+
+
+ 
+ `
+;
+
+
+
+ 
+ function
+ make
+Material
+()
+ {
+
+
+   
+ return
+ new
+ THREE
+.Sh
+ader
+Material
+({
+
+
+     
+ uniforms
+:
+ {},
+
+
+     
+ vertex
+Shader
+:
+ V
+ERT
+,
+
+
+     
+ fragment
+Shader
+:
+ FR
+AG
+,
+
+
+     
+ transparent
+:
+ true
+,
+
+
+     
+ depth
+Write
+:
+ false
+,
+
+
+     
+ blending
+:
+ THREE
+.Add
+itive
+Bl
+ending
+
+
+   
+ });
+
+
+ 
+ }
+
+
+
+ 
+ /*
+ ----------
+ ambient
+ dust
+ /
+ magic
+ sparks
+ ----------
+ */
+
+
+ 
+ const
+ D
+UST
+ =
+ 
+1
+5
+0
+0
+;
+
+
+ 
+ const
+ d
+Pos
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Col
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Size
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Alpha
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Vel
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ d
+Phase
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Speed
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+ 
+ const
+ d
+Max
+ =
+ new
+ Float
+3
+2
+Array
+(D
+UST
+);
+
+
+
+ 
+ const
+ GOLD
+ =
+ new
+ THREE
+.Color
+(
+0
+xff
+d
+2
+7
+a
+);
+
+
+ 
+ const
+ W
+ARM
+ =
+ new
+ THREE
+.Color
+(
+0
+xff
+b
+0
+6
+6
+);
+
+
+ 
+ const
+ CO
+OL
+ =
+ new
+ THREE
+.Color
+(
+0
+x
+9
+fd
+8
+ff
+);
+
+
+ 
+ const
+ WHITE
+ =
+ new
+ THREE
+.Color
+(
+0
+xfff
+4
+e
+0
+);
+
+
+ 
+ const
+ tmp
+ =
+ new
+ THREE
+.Color
+();
+
+
+
+ 
+ const
+ R
+ =
+ 
+2
+6
+;
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ D
+UST
+;
+ i
+++)
+ {
+
+
+   
+ const
+ a
+ =
+ Math
+.random
+()
+ *
+ Math
+.PI
+ *
+ 
+2
+;
+
+
+   
+ const
+ r
+ =
+ Math
+.sqrt
+(Math
+.random
+())
+ *
+ R
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+]
+ =
+ Math
+.cos
+(a
+)
+ *
+ r
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ Math
+.random
+()
+ *
+ 
+2
+2
+ -
+ 
+2
+;
+
+
+   
+ d
+Pos
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ Math
+.sin
+(a
+)
+ *
+ r
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+]
+ =
+ (
+Math
+.random
+()
+ -
+ 
+0
+.
+5
+)
+ *
+ 
+0
+.
+2
+5
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ 
+0
+.
+2
+5
+ +
+ Math
+.random
+()
+ *
+ 
+0
+.
+7
+;
+
+
+   
+ d
+Vel
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ (
+Math
+.random
+()
+ -
+ 
+0
+.
+5
+)
+ *
+ 
+0
+.
+2
+5
+;
+
+
+   
+ d
+Phase
+[i
+]
+ =
+ Math
+.random
+()
+ *
+ Math
+.PI
+ *
+ 
+2
+;
+
+
+   
+ d
+Speed
+[i
+]
+ =
+ 
+0
+.
+4
+ +
+ Math
+.random
+()
+ *
+ 
+1
+.
+1
+;
+
+
+   
+ d
+Size
+[i
+]
+ =
+ 
+1
+.
+2
+ +
+ Math
+.random
+()
+ *
+ 
+3
+.
+4
+;
+
+
+   
+ d
+Max
+[i
+]
+ =
+ 
+0
+.
+2
+5
+ +
+ Math
+.random
+()
+ *
+ 
+0
+.
+5
+5
+;
+
+
+   
+ d
+Alpha
+[i
+]
+ =
+ 
+0
+;
+
+
+   
+ const
+ roll
+ =
+ Math
+.random
+();
+
+
+   
+ if
+ (
+roll
+ <
+ 
+0
+.
+5
+5
+)
+ tmp
+.copy
+(G
+OLD
+);
+
+
+   
+ else
+ if
+ (
+roll
+ <
+ 
+0
+.
+7
+8
+)
+ tmp
+.copy
+(W
+ARM
+);
+
+
+   
+ else
+ if
+ (
+roll
+ <
+ 
+0
+.
+9
+2
+)
+ tmp
+.copy
+(C
+O
+OL
+);
+
+
+   
+ else
+ tmp
+.copy
+(W
+HITE
+);
+
+
+   
+ d
+Col
+[i
+ *
+ 
+3
+]
+ =
+ tmp
+.r
+;
+ d
+Col
+[i
+ *
+ 
+3
+ +
+ 
+1
+]
+ =
+ tmp
+.g
+;
+ d
+Col
+[i
+ *
+ 
+3
+ +
+ 
+2
+]
+ =
+ tmp
+.b
+;
+
+
+ 
+ }
+
+
+
+ 
+ const
+ d
+Geo
+ =
+ new
+ THREE
+.Buffer
+Geometry
+();
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+position
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Pos
+,
+ 
+3
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Color
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Col
+,
+ 
+3
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Size
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Size
+,
+ 
+1
+));
+
+
+ 
+ d
+Geo
+.setAttribute
+('
+a
+Alpha
+',
+ new
+ THREE
+.Buffer
+Attribute
+(d
+Alpha
+,
+ 
+1
+));
+
+
+ 
+ const
+ dust
+ =
+ new
+ THREE
+.Points
+(d
+Geo
+,
+ make
+Material
+());
+
+
+ 
+ dust
+.fr
+ustum
+C
+ulled
+ =
+ false
+;
+
+
+ 
+ W
+.scene
+.add
+(d
+ust
+);
+
+
+
+ 
+ /*
+ ----------
+ spell
+ burst
+ pool
+ ----------
+ */
+
+
+ 
+ const
+ BUR
+ST
+ =
+ 
+2
+6
+0
+0
+;
+
+
+ 
+ const
+ b
+Pos
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Col
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Size
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Alpha
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Vel
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+ *
+ 
+3
+);
+
+
+ 
+ const
+ b
+Life
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Max
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ const
+ b
+Base
+ =
+ new
+ Float
+3
+2
+Array
+(B
+UR
+ST
+);
+
+
+ 
+ for
+ (
+let
+ i
+ =
+ 
+0
+;
+ i
+ <
+ BUR
+ST
+;
+ i
+++)
+ {
+ b
+Life
+[i
+]
+ =
+ 
+0
+;
+ b
+Alpha
+[i
+]
+ =
+ 
+0
+;
+ }
+
+
+
+ 
+ const
+ b
+Geo
+ =
+ new
+ THREE
+.Buffer
+Geometry
+();
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+position
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Pos
+,
+ 
+3
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Color
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Col
+,
+ 
+3
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Size
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Size
+,
+ 
+1
+));
+
+
+ 
+ b
+Geo
+.setAttribute
+('
+a
+Alpha
+',
+ new
+ THREE
+.Buffer
+Attribute
+(b
+Alpha
+,
+ 
+1
+));
+
+
+ 
+ const
+ burst
+ =
+ new
+ THREE
+.Points
+(b
+Geo
+,
+ make
+Material
+());
+
+
+ 
+ burst
+.fr
+ustum
+C
+ulled
+ =
+ false
+;
+
+
+ 
+ W
+.scene
+.add
+(b
+urst
+);
+
+
+
+ 
+ let
+ cursor
+ =
+ 
+0
+;
+
+
+ 
+ function
+ spawn
+B
+urst
+(x
+,
+ y
+,
+ z
+,
+ color
+,
+ count
+)
+ {
+
+
+   
+ const
+ c
+ =
+ color
+ instanceof
+ THREE
+.Color
+ ?
+ color
+ :
+ new
+ THREE
+.Color
+(color
+ ||
+ 
+0
+xff
+d
+2
+7
+a
+);
+
+
+   
+ const
+ n
+ =
+ Math
+.max
+(
+1
+,
+ Math
+.min
+(count
+ ||
+ 
+1
+4
+0
+,
+ BUR
+ST
+));
+
+
+   
+ for
+ (
+let
+ k
+ =
+ 
+0
+;
+ k
+ <
+ n
+;
+ k
+++)
+ {
+
+
+     
+ const
+ i
+ =
+ cursor

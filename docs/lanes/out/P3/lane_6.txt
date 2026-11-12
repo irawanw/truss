@@ -1,0 +1,410 @@
+```
+javascript
+
+
+//
+ Lane
+ 
+6
+:
+ Save
+/
+Load
+ JSON
+
+
+W
+.save
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ data
+ =
+ {
+
+
+   
+ grid
+:
+ W
+.grid
+,
+
+
+   
+ palette
+:
+ W
+.palette
+,
+
+
+   
+ version
+:
+ 
+1
+,
+
+
+   
+ timestamp
+:
+ Date
+.now
+()
+
+
+ 
+ };
+
+
+ 
+ const
+ json
+ =
+ JSON
+.stringify
+(data
+,
+ null
+,
+ 
+2
+);
+
+
+ 
+ const
+ blob
+ =
+ new
+ Blob
+([
+json
+],
+ {
+ type
+:
+ '
+application
+/json
+'
+ });
+
+
+ 
+ const
+ url
+ =
+ URL
+.createObject
+URL
+(blob
+);
+
+
+ 
+ const
+ a
+ =
+ document
+.createElement
+('
+a
+');
+
+
+ 
+ a
+.href
+ =
+ url
+;
+
+
+ 
+ a
+.download
+ =
+ '
+pixel
+-level
+-'
+ +
+ Date
+.now
+()
+ +
+ '.
+json
+';
+
+
+ 
+ document
+.body
+.appendChild
+(a
+);
+
+
+ 
+ a
+.click
+();
+
+
+ 
+ document
+.body
+.removeChild
+(a
+);
+
+
+ 
+ URL
+.re
+voke
+Object
+URL
+(url
+);
+
+
+};
+
+
+
+W
+.load
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ input
+ =
+ document
+.createElement
+('
+input
+');
+
+
+ 
+ input
+.type
+ =
+ '
+file
+';
+
+
+ 
+ input
+.accept
+ =
+ '.
+json
+,application
+/json
+';
+
+
+ 
+ input
+.on
+change
+ =
+ function
+(e
+)
+ {
+
+
+   
+ const
+ file
+ =
+ e
+.target
+.files
+[
+0
+];
+
+
+   
+ if
+ (!
+file
+)
+ return
+;
+
+
+   
+ const
+ reader
+ =
+ new
+ FileReader
+();
+
+
+   
+ reader
+.onload
+ =
+ function
+(ev
+)
+ {
+
+
+     
+ try
+ {
+
+
+       
+ const
+ data
+ =
+ JSON
+.parse
+(ev
+.target
+.result
+);
+
+
+       
+ if
+ (
+data
+.grid
+)
+ {
+
+
+         
+ W
+.grid
+ =
+ data
+.grid
+;
+
+
+       
+ }
+
+
+       
+ if
+ (
+data
+.palette
+)
+ {
+
+
+         
+ W
+.palette
+ =
+ data
+.palette
+;
+
+
+       
+ }
+
+
+       
+ W
+.undo
+Stack
+ =
+ [];
+
+
+       
+ W
+.red
+o
+Stack
+ =
+ [];
+
+
+       
+ W
+.draw
+();
+
+
+     
+ }
+ catch
+ (
+err
+)
+ {
+
+
+       
+ console
+.error
+('
+Failed
+ to
+ load
+ JSON
+:',
+ err
+);
+
+
+     
+ }
+
+
+   
+ };
+
+
+   
+ reader
+.readAs
+Text
+(file
+);
+
+
+ 
+ };
+
+
+ 
+ input
+.click
+();
+
+
+};
+
+
+```

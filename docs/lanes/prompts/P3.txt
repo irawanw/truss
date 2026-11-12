@@ -1,0 +1,1 @@
+build a single html file canvas app: a pixel-art level editor with tile palette, undo, save/load to JSON.

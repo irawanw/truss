@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Wizarding World — A Chronicle of Magic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700;900&family=Cinzel+Decorative:wght@400;700;900&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#07060c; --ink2:#0d0b16; --panel:#141020; --panel2:#1b1528;
+  --gold:#d9b45b; --gold-bright:#f4d98a; --gold-deep:#8a6a2c;
+  --parch:#e9dcc0; --parch-dim:#b7a988; --muted:#8b8196;
+  --gryffindor:#7f0909; --gryffindor2:#d3a625;
+  --slytherin:#0a4d3c; --slytherin2:#aaaaaa;
+  --ravenclaw:#0e1a40; --ravenclaw2:#946b2d;
+  --hufflepuff:#e0a92e; --hufflepuff2:#372e29;
+  --line:rgba(217,180,91,.22);
+  --serif:'EB Garamond',Georgia,serif;
+  --display:'Cinzel',serif;
+  --decor:'Cinzel Decorative',serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--ink); color:var(--parch); font-family:var(--serif);
+  font-size:18px; line-height:1.7; overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:var(--gold);color:#1a1206}
+a{color:inherit;text-decoration:none}
+img{display:block;max-width:100%}
+h1,h2,h3,h4{font-family:var(--display);font-weight:700;line-height:1.05;letter-spacing:.01em}
+
+/* ---------- overlays ---------- */
+#bg{position:fixed;inset:0;z-index:0}
+#bg canvas{display:block}
+#vignette{position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 30%,transparent 40%,rgba(4,3,8,.55) 100%)}
+#grain{position:fixed;inset:-50%;z-index:60;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation:grain 6s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-4%,3%)}40%{transform:translate(3%,-2%)}60%{transform:translate(-2%,4%)}80%{transform:translate(4%,-3%)}100%{transform:translate(0,0)}}
+#flash{position:fixed;inset:0;z-index:55;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 50% 45%,rgba(244,217,138,.5),transparent 60%)}
+#flash.go{animation:flash .5s ease-out}
+@keyframes flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+
+/* ---------- loader ---------- */
+#loader{position:fixed;inset:0;z-index:100;background:var(--ink);display:grid;place-items:center;
+  transition:opacity .9s ease,visibility .9s}
+#loader.hide{opacity:0;visibility:hidden}
+.loader-inner{text-align:center}
+.loader-inner .mark{font-family:var(--decor);font-size:clamp(2.4rem,7vw,4.5rem);color:var(--gold);
+  text-shadow:0 0 30px rgba(217,180,91,.5);animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.55;text-shadow:0 0 18px rgba(217,180,91,.3)}50%{opacity:1;text-shadow:0 0 44px rgba(244,217,138,.7)}}
+.loader-inner p{margin-top:1.2rem;letter-spacing:.4em;text-transform:uppercase;font-size:.72rem;color:var(--muted)}
+.loader-bar{width:220px;height:2px;background:rgba(217,180,91,.18);margin:1.4rem auto 0;overflow:hidden}
+.loader-bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,transparent,var(--gold-bright),transparent);animation:load 1.4s ease-in-out infinite}
+@keyframes load{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+
+/* ---------- nav ---------- */
+nav{position:fixed;top:0;left:0;right:0;z-index:40;display:flex;align-items:center;justify-content:space-between;
+  padding:1.1rem clamp(1.2rem,4vw,3rem);transition:background .4s,padding .4s,border-color .4s;
+  border-bottom:1px solid transparent}
+nav.scrolled{background:rgba(7,6,12,.82);backdrop-filter:blur(10px);border-color:var(--line);padding-top:.7rem;padding-bottom:.7rem}
+.brand{font-family:var(--decor);font-weight:700;font-size:1.15rem;letter-spacing:.06em;color:var(--gold-bright);display:flex;align-items:center;gap:.55rem}
+.brand .bolt{color:var(--gold);font-size:1.3rem}
+.nav-links{display:flex;gap:1.8rem;font-family:var(--display);font-size:.78rem;letter-spacing:.18em;text-transform:uppercase}
+.nav-links a{position:relative;color:var(--parch-dim);transition:color .3s}
+.nav-links a::after{content:"";position:absolute;left:0;bottom:-6px;height:1px;width:0;background:var(--gold);transition:width .35s}
+.nav-links a:hover{color:var(--gold-bright)}
+.nav-links a:hover::after{width:100%}
+.nav-toggle{display:none;background:none;border:1px solid var(--line);color:var(--gold);padding:.4rem .7rem;font-family:var(--display);letter-spacing:.15em;font-size:.7rem;cursor:pointer}
+
+/* ---------- hero ---------- */
+.hero{position:relative;min-height:100vh;display:flex;flex-direction:column;justify-content:center;
+  padding:8rem clamp(1.2rem,5vw,4rem) 4rem;z-index:5}
+.hero .kicker{font-family:var(--display);letter-spacing:.5em;text-transform:uppercase;font-size:.72rem;color:var(--gold);margin-bottom:1.6rem}
+.hero h1{font-family:var(--decor);font-weight:900;font-size:clamp(3rem,11vw,9rem);color:var(--parch);
+  text-shadow:0 4px 40px rgba(0,0,0,.6);max-width:14ch}
+.hero h1 .l2{display:block;color:var(--gold-bright);text-shadow:0 0 40px rgba(244,217,138,.35)}
+.hero .sub{max-width:52ch;margin-top:1.8rem;font-size:clamp(1.05rem,2vw,1.35rem);color:var(--parch-dim);font-style:italic}
+.hero .cta-row{display:flex;gap:1rem;flex-wrap:wrap;margin-top:2.6rem}
+.btn{font-family:var(--display);letter-spacing:.16em;text-transform:uppercase;font-size:.78rem;
+  padding:.95rem 1.7rem;border:1px solid var(--gold);color:var(--gold-bright);background:transparent;cursor:pointer;
+  position:relative;overflow:hidden;transition:color .4s}
+.btn::before{content:"";position:absolute;inset:0;background:var(--gold);transform:translateY(101%);transition:transform .4s cubic-bezier(.7,0,.2,1);z-index:-1}
+.btn:hover{color:#1a1206}
+.btn:hover::before{transform:translateY(0)}
+.btn.solid{background:var(--gold);color:#1a1206}
+.btn.solid::before{background:var(--gold-bright)}
+.hero .scroll-hint{position:absolute;bottom:2rem;left:50%;transform:translateX(-50%);font-family:var(--display);
+  font-size:.68rem;letter-spacing:.35em;text-transform:uppercase;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:.6rem}
+.hero .scroll-hint .line{width:1px;height:40px;background:linear-gradient(var(--gold),transparent);animation:drop 2s ease-in-out infinite}
+@keyframes drop{0%{transform:scaleY(0);transform-origin:top}50%{transform:scaleY(1);transform-origin:top}51%{transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+
+/* ---------- marquee ---------- */
+.marquee{position:relative;z-index:5;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  background:rgba(10,8,16,.6);overflow:hidden;padding:.9rem 0}
+.marquee-track{display:flex;gap:3rem;white-space:nowrap;width:max-content;animation:scroll 34s linear infinite;font-family:var(--display);
+  letter-spacing:.28em;text-transform:uppercase;font-size:.82rem;color:var(--gold)}
+.marquee-track span{display:flex;align-items:center;gap:3rem}
+.marquee-track span::after{content:"✦";color:var(--gold-deep)}
+@keyframes scroll{to{transform:translateX(-50%)}}
+
+/* ---------- sections ---------- */
+section{position:relative;z-index:5;padding:clamp(4rem,10vw,8rem) clamp(1.2rem,5vw,4rem)}
+.wrap{max-width:1200px;margin:0 auto}
+.eyebrow{font-family:var(--display);letter-spacing:.4em;text-transform:uppercase;font-size:.72rem;color:var(--gold);margin-bottom:1.1rem}
+.sec-title{font-size:clamp(2rem,5.5vw,4rem);color:var(--parch)}
+.sec-title em{font-family:var(--serif);font-style:italic;font-weight:400;color:var(--gold-bright)}
+.lead{max-width:60ch;margin-top:1.4rem;color:var(--parch-dim);font-size:1.15rem}
+.rule{height:1px;background:linear-gradient(90deg,var(--gold),transparent);margin:2.4rem 0;opacity:.5}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(34px);transition:opacity 1s cubic-bezier(.2,.7,.2,1),transform 1s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+.reveal.d1{transition-delay:.12s}.reveal.d2{transition-delay:.24s}.reveal.d3{transition-delay:.36s}.reveal.d4{transition-delay:.48s}
+
+/* ---------- houses ---------- */
+.houses{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem;margin-top:3rem}
+.house{position:relative;min-height:440px;border:1px solid var(--line);overflow:hidden;cursor:pointer;
+  background:var(--panel);transition:transform .5s cubic-bezier(.2,.7,.2,1),box-shadow .5s}
+.house::before{content:"";position:absolute;inset:0;background:var(--hbg);opacity:.14;transition:opacity .5s}
+.house::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.7));z-index:1}
+.house:hover{transform:translateY(-10px);box-shadow:0 30px 60px -20px var(--hglow)}
+.house:hover::before{opacity:.3}
+.house .crest{position:absolute;top:1.4rem;left:1.4rem;font-size:2.6rem;z-index:2;filter:drop-shadow(0 0 12px var(--hglow))}
+.house .body{position:absolute;bottom:0;left:0;right:0;padding:1.6rem;z-index:2}
+.house .num{font-family:var(--display);font-size:.7rem;letter-spacing:.3em;color:var(--gold);opacity:.7}
+.house h3{font-size:1.7rem;margin:.3rem 0 .1rem;color:var(--parch)}
+.house .founder{font-style:italic;color:var(--gold-bright);font-size:.95rem;margin-bottom:.9rem}
+.house .traits{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
+.house .traits span{font-family:var(--display);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;
+  padding:.25rem .6rem;border:1px solid var(--line);color:var(--parch-dim)}
+.house .quote{font-style:italic;font-size:.98rem;color:var(--parch-dim);border-left:2px solid var(--gold);padding-left:.8rem;
+  max-height:0;overflow:hidden;opacity:0;transition:max-height .6s,opacity .5s,margin .5s}
+.house:hover .quote{max-height:120px;opacity:1;margin-top:.4rem}
+.house .bar{height:3px;background:rgba(255,255,255,.08);margin-top:1rem;position:relative}
+.house .bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--gold);transition:width 1.4s ease .3s}
+.house.in .bar i{width:var(--pts)}
+.house .pts{font-family:var(--display);font-size:.72rem;letter-spacing:.15em;color:var(--gold);margin-top:.5rem}
+
+/* ---------- spells ---------- */
+.spell-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem;margin-top:3rem}
+.spell{border:1px solid var(--line);background:var(--panel);padding:1.8rem;position:relative;overflow:hidden;
+  transition:transform .4s,border-color .4s,background .4s}
+.spell:hover{transform:translateY(-6px);border-color:var(--gold);background:var(--panel2)}
+.spell .glyph{font-family:var(--decor);font-size:2.4rem;color:var(--gold);opacity:.85;margin-bottom:.6rem}
+.spell h3{font-size:1.5rem;color:var(--gold-bright)}
+.spell .type{font-family:var(--display);font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:.2rem 0 1rem}
+.spell p{color:var(--parch-dim);font-size:1rem}
+.spell .cast{margin-top:1.2rem;font-family:var(--display);font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--gold);border-top:1px solid var(--line);padding-top:1rem;display:flex;justify-content:space-between;align-items:center}
+.spell .cast b{color:var(--gold-bright)}
+
+/* ---------- console ---------- */
+.console{margin-top:3rem;border:1px solid var(--gold);background:linear-gradient(180deg,rgba(20,16,32,.9),rgba(10,8,16,.9));
+  padding:clamp(1.6rem,4vw,3rem);position:relative}
+.console::before{content:"✦";position:absolute;top:-.9rem;left:2rem;background:var(--ink);padding:0 .6rem;color:var(--gold);font-size:1.2rem}
+.console h3{font-size:1.6rem;color:var(--gold-bright);margin-bottom:.4rem}
+.console .hint{color:var(--muted);font-style:italic;margin-bottom:1.6rem}
+.chips{display:flex;flex-wrap:wrap;gap:.6rem;margin-bottom:1.6rem}
+.chip{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;padding:.55rem 1rem;
+  border:1px solid var(--line);color:var(--parch-dim);background:transparent;cursor:pointer;transition:.3s}
+.chip:hover,.chip.active{border-color:var(--gold);color:var(--gold-bright);background:rgba(217,180,91,.08)}
+.cast-row{display:flex;gap:.8rem;flex-wrap:wrap}
+.cast-row input{flex:1;min-width:220px;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--parch);
+  padding:.9rem 1.1rem;font-family:var(--serif);font-size:1.1rem;letter-spacing:.05em}
+.cast-row input:focus{outline:none;border-color:var(--gold)}
+.cast-row input::placeholder{color:var(--muted);font-style:italic}
+.cast-row button{font-family:var(--display);letter-spacing:.16em;text-transform:uppercase;font-size:.8rem;
+  padding:.9rem 1.8rem;border:1px solid var(--gold);background:var(--gold);color:#1a1206;cursor:pointer;transition:.3s}
+.cast-row button:hover{background:var(--gold-bright);box-shadow:0 0 30px rgba(244,217,138,.4)}
+#spell-out{margin-top:1.6rem;min-height:3.4rem;font-family:var(--decor);font-size:clamp(1.4rem,4vw,2.4rem);
+  color:var(--gold-bright);text-shadow:0 0 24px rgba(244,217,138,.4);opacity:0;transition:opacity .4s}
+#spell-out.show{opacity:1}
+#spell-desc{color:var(--parch-dim);font-style:italic;margin-top:.4rem;min-height:1.4rem}
+
+/* ---------- duel ---------- */
+.duel{margin-top:3rem;border:1px solid var(--line);background:var(--panel);padding:clamp(1.6rem,4vw,3rem);position:relative}
+.duel .score{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.6rem}
+.duel .score .who{font-family:var(--display);letter-spacing:.15em;text-transform:uppercase;font-size:.8rem;color:var(--parch-dim)}
+.duel .score .who b{color:var(--gold-bright);font-size:1.4rem;display:block}
+.duel .score .who.you b{color:#7fd6c0}
+.duel .score .who.opp b{color:#e08a8a}
+.duel .score .round{font-family:var(--display);font-size:.72rem;letter-spacing:.2em;color:var(--muted)}
+.duel .prompt{text-align:center;font-family:var(--decor);font-size:clamp(1.6rem,5vw,3rem);color:var(--gold-bright);
+  text-shadow:0 0 24px rgba(244,217,138,.35);margin-bottom:1.4rem;min-height:3rem}
+.duel .prompt .vs{color:var(--muted);font-family:var(--serif);font-style:italic;font-size:1rem;display:block;margin-top:.4rem}
+.duel .choices{display:flex;flex-wrap:wrap;gap:.7rem;justify-content:center}
+.duel .choices button{font-family:var(--display);font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;
+  padding:.8rem 1.2rem;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--parch);cursor:pointer;transition:.25s}
+.duel .choices button:hover{border-color:var(--gold);color:var(--gold-bright);transform:translateY(-3px)}
+.duel .verdict{text-align:center;margin-top:1.4rem;font-style:italic;color:var(--parch-dim);min-height:1.6rem}
+.duel .verdict.win{color:#7fd6c0}.duel .verdict.lose{color:#e08a8a}
+.duel .reset{margin-top:1.2rem;text-align:center}
+.duel .reset button{font-family:var(--display);font-size:.7rem;letter-spacing:.15em;text-transform:uppercase;
+  background:none;border:1px solid var(--line);color:var(--muted);padding:.5rem 1rem;cursor:pointer;transition:.3s}
+.duel .reset button:hover{color:var(--gold);border-color:var(--gold)}
+
+/* ---------- timeline ---------- */
+.timeline{margin-top:3rem;position:relative;padding-left:2rem}
+.timeline::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:linear-gradient(var(--gold),transparent)}
+.tl-item{position:relative;padding:0 0 2.6rem 2rem}
+.tl-item::before{content:"";position:absolute;left:-5px;top:.5rem;width:11px;height:11px;border-radius:50%;
+  background:var(--gold);box-shadow:0 0 14px var(--gold)}
+.tl-item .yr{font-family:var(--display);font-size:.72rem;letter-spacing:.25em;color:var(--gold)}
+.tl-item h3{font-size:1.5rem;color:var(--parch);margin:.2rem 0 .4rem}
+.tl-item p{color:var(--parch-dim);max-width:60ch}
+
+/* ---------- gallery ---------- */
+.gallery{display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:150px;gap:1rem;margin-top:3rem}
+.g-item{position:relative;overflow:hidden;border:1px solid var(--line)}
+.g-item img{width:100%;height:100%;object-fit:cover;filter:sepia(.35) brightness(.7) contrast(1.05);
+  transition:transform 1.2s cubic-bezier(.2,.7,.2,1),filter .6s}
+.g-item:hover img{transform:scale(1.12);filter:sepia(.1) brightness(.95)}
+.g-item .cap{position:absolute;left:0;bottom:0;right:0;padding:1rem;background:linear-gradient(transparent,rgba(0,0,0,.85));
+  font-family:var(--display);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--gold-bright);
+  transform:translateY(100%);transition:transform .5s}
+.g-item:hover .cap{transform:translateY(0)}
+.g1{grid-column:span 3;grid-row:span 2}.g2{grid-column:span 3}.g3{grid-column:span 2}
+.g4{grid-column:span 2}.g5{grid-column:span 2}.g6{grid-column:span 3;grid-row:span 2}.g7{grid-column:span 3}
+
+/* ---------- quote ---------- */
+.quote-sec{text-align:center;padding:clamp(5rem,12vw,9rem) 1.5rem}
+.quote-sec blockquote{font-family:var(--serif);font-style:italic;font-size:clamp(1.6rem,4.5vw,3rem);
+  color:var(--parch);max-width:22ch;margin:0 auto;line-height:1.3}
+.quote-sec blockquote::before{content:"“";font-family:var(--decor);color:var(--gold);font-size:1.4em;display:block;line-height:.5}
+.quote-sec cite{display:block;margin-top:1.6rem;font-family:var(--display);font-style:normal;letter-spacing:.25em;
+  text-transform:uppercase;font-size:.78rem;color:var(--gold)}
+
+/* ---------- footer ---------- */
+footer{position:relative;z-index:5;border-top:1px solid var(--line);padding:clamp(3rem,7vw,5rem) clamp(1.2rem,5vw,4rem) 3rem;
+  background:rgba(7,6,12,.7)}
+.foot-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:2rem;max-width:1200px;margin:0 auto}
+.foot-grid .brand{font-size:1.6rem;margin-bottom:1rem}
+.foot-grid p{color:var(--muted);max-width:40ch;font-size:.95rem}
+.foot-col h4{font-family:var(--display);font-size:.72rem;letter-spacing:.25em;text-transform:uppercase;color:var(--gold);margin-bottom:1rem}
+.foot-col a{display:block;color:var(--parch-dim);font-size:.95rem;padding:.25rem 0;transition:color .3s}
+.foot-col a:hover{color:var(--gold-bright)}
+.foot-bottom{max-width:1200px;margin:3rem auto 0;padding-top:1.5rem;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:1rem;color:var(--muted);font-size:.82rem;font-style:italic}
+
+/* ---------- responsive ---------- */
+@media(max-width:900px){
+  .houses{grid-template-columns:repeat(2,1fr)}
+  .spell-grid{grid-template-columns:repeat(2,1fr)}
+  .gallery{grid-template-columns:repeat(4,1fr)}
+  .g1,.g6{grid-column:span 4;grid-row:span 2}.g2,.g7{grid-column:span 4}.g3,.g4,.g5{grid-column:span 2}
+  .foot-grid{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .nav-links{display:none;position:absolute;top:100%;right:0;flex-direction:column;background:rgba(7,6,12,.96);
+    padding:1.4rem 2rem;border:1px solid var(--line);gap:1rem}
+  .nav-links.open{display:flex}
+  .nav-toggle{display:block}
+  .houses{grid-template-columns:1fr}
+  .spell-grid{grid-template-columns:1fr}
+  .gallery{grid-template-columns:repeat(2,1fr)}
+  .g1,.g2,.g6,.g7{grid-column:span 2}.g3,.g4,.g5{grid-column:span 1}
+}
+@media(prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .reveal{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<div id="loader"><div class="loader-inner">
+  <div class="mark">✦</div>
+  <p>Summoning the Great Hall</p>
+  <div class="loader-bar"><i></i></div>
+</div></div>
+
+<div id="bg"></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+<div id="flash"></div>
+
+<nav id="nav">
+  <a href="#top" class="brand"><span class="bolt">⚡</span> Wizarding World</a>
+  <button class="nav-toggle" id="navToggle">Menu</button>
+  <div class="nav-links" id="navLinks">
+    <a href="#houses">Houses</a>
+    <a href="#spells">Spells</a>
+    <a href="#duel">Duel</a>
+    <a href="#chronicle">Chronicle</a>
+    <a href="#gallery">Gallery</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="kicker">Est. 1991 · Hogwarts School of Witchcraft &amp; Wizardry</div>
+  <h1>The Wizarding<span class="l2">World</span></h1>
+  <p class="sub">A chronicle of magic — of wands and wards, of four houses and one boy who lived, and of the spells that lit a thousand floating candles.</p>
+  <div class="cta-row">
+    <a href="#spells" class="btn solid">Cast a Spell</a>
+    <a href="#houses" class="btn">Choose Your House</a>
+  </div>
+  <div class="scroll-hint"><span>Descend</span><span class="line"></span></div>
+</header>
+
+<div class="marquee"><div class="marquee-track">
+  <span>Expecto Patronum</span><span>Wingardium Leviosa</span><span>Accio</span><span>Expelliarmus</span><span>Lumos Maxima</span><span>Revelio</span><span>Protego</span><span>Avada Kedavra</span>
+  <span>Expecto Patronum</span><span>Wingardium Leviosa</span><span>Accio</span><span>Expelliarmus</span><span>Lumos Maxima</span><span>Revelio</span><span>Protego</span><span>Avada Kedavra</span>
+</div></div>
+
+<section id="houses">
+  <div class="wrap">
+    <div class="eyebrow reveal">The Sorting</div>
+    <h2 class="sec-title reveal d1">Four Houses, <em>One Castle</em></h2>
+    <p class="lead reveal d2">On the first night of every year, the Sorting Hat reads the heart of each new student and calls a name. Hover a house to hear its creed.</p>
+    <div class="houses">
+      <article class="house reveal" style="--hbg:linear-gradient(160deg,#7f0909,#d3a625);--hglow:rgba(211,166,37,.5);--pts:82%">
+        <div class="crest">🦁</div>
+        <div class="body">
+          <div class="num">House I</div>
+          <h3>Gryffindor</h3>
+          <div class="founder">Godric Gryffindor</div>
+          <div class="traits"><span>Courage</span><span>Bravery</span><span>Chivalry</span></div>
+          <p class="quote">"Where dwell the brave at heart, their daring, nerve and chivalry set Gryffindors apart."</p>
+          <div class="bar"><i></i></div>
+          <div class="pts">820 points</div>
+        </div>
+      </article>
+      <article class="house reveal d1" style="--hbg:linear-gradient(160deg,#0a4d3c,#aaaaaa);--hglow:rgba(10,120,90,.5);--pts:74%">
+        <div class="crest">🐍</div>
+        <div class="body">
+          <div class="num">House II</div>
+          <h3>Slytherin</h3>
+          <div class="founder">Salazar Slytherin</div>
+          <div class="traits"><span>Ambition</span><span>Cunning</span><span>Resourcefulness</span></div>
+          <p class="quote">"Those cunning folk use any means to achieve their ends — the cunning use every tool."</p>
+          <div class="bar"><i></i></div>
+          <div class="pts">740 points</div>
+        </div>
+      </article>
+      <article class="house reveal d2" style="--hbg:linear-gradient(160deg,#0e1a40,#946b2d);--hglow:rgba(148,107,45,.5);--pts:69%">
+        <div class="crest">🦅</div>
+        <div class="body">
+          <div class="num">House III</div>
+          <h3>Ravenclaw</h3>
+          <div class="founder">Rowena Ravenclaw</div>
+          <div class="traits"><span>Wisdom</span><span>Wit</span><span>Learning</span></div>
+          <p class="quote">"Wit beyond measure is man's greatest treasure — the wise seek knowledge evermore."</p>
+          <div class="bar"><i></i></div>
+          <div class="pts">690 points</div>
+        </div>
+      </article>
+      <article class="house reveal d3" style="--hbg:linear-gradient(160deg,#e0a92e,#372e29);--hglow:rgba(224,169,46,.5);--pts:61%">
+        <div class="crest">🦡</div>
+        <div class="body">
+          <div class="num">House IV</div>
+          <h3>Hufflepuff</h3>
+          <div class="founder">Helga Hufflepuff</div>
+          <div class="traits"><span>Loyalty</span><span>Patience</span><span>Fairness</span></div>
+          <p class="quote">"Those patient Hufflepuffs are true and unafraid of toil — the loyal never turn away."</p>
+          <div class="bar"><i></i></div>
+          <div class="pts">610 points</div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="spells">
+  <div class="wrap">
+    <div class="eyebrow reveal">The Spellbook</div>
+    <h2 class="sec-title reveal d1">Words That <em>Shape the World</em></h2>
+    <p class="lead reveal d2">Every spell is a small act of will. Below, a selection from the curriculum — then try the console and cast one yourself.</p>
+    <div class="spell-grid">
+      <article class="spell reveal"><div class="glyph">✦</div><h3>Expecto Patronum</h3><div class="type">Defensive · Charm</div><p>Conjures a Patronus — a guardian of pure light, born from a single happy memory, to drive back the Dementors.</p><div class="cast"><span>Difficulty</span><b>Advanced</b></div></article>
+      <article class="spell reveal d1"><div class="glyph">✧</div><h3>Wingardium Leviosa</h3><div class="type">Charm · Levitation</div><p>Raises objects into the air. Remember: it's Levi-o-sa, not Levi-o-sar — the wrist must flick.</p><div class="cast"><span>Difficulty</span><b>Beginner</b></div></article>
+      <article class="spell reveal d2"><div class="glyph">✷</div><h3>Expelliarmus</h3><div class="type">Disarming · Charm</div><p>Knocks a wand from an opponent's hand. Harry's signature move — and the spell that ended a war.</p><div class="cast"><span>Difficulty</span><b>Intermediate</b></div></article>
+      <article class="spell reveal"><div class="glyph">✹</div><h3>Accio</h3><div class="type">Summoning · Charm</div><p>Draws a named object hurtling toward the caster across any distance. The broomstick obeys.</p><div class="cast"><span>Difficulty</span><b>Beginner</b></div></article>
+      <article class="spell reveal d1"><div class="glyph">✺</div><h3>Lumos Maxima</h3><div class="type">Light · Charm</div><p>Ignites a brilliant, sustained light at the wand's tip — enough to read by, or to blind.</p><div class="cast"><span>Difficulty</span><b>Beginner</b></div></article>
+      <article class="spell reveal d2"><div class="glyph">✵</div><h3>Revelio</h3><div class="type">Revealing · Charm</div><p>Strips away concealment and illusion, exposing what was hidden — maps, traps, and secrets alike.</p><div class="cast"><span>Difficulty</span><b>Intermediate</b></div></article>
+    </div>
+
+    <div class="console reveal">
+      <h3>The Casting Console</h3>
+      <p class="hint">Speak the incantation. The Great Hall will answer.</p>
+      <div class="chips" id="chips"></div>
+      <div class="cast-row">
+        <input id="spellInput" placeholder="Type an incantation… e.g. Expecto Patronum" autocomplete="off">
+        <button id="castBtn">Cast</button>
+      </div>
+      <div id="spell-out"></div>
+      <div id="spell-desc"></div>
+    </div>
+
+    <div class="duel reveal">
+      <div class="score">
+        <div class="who you">You<b id="youScore">0</b></div>
+        <div class="round" id="roundLabel">Round 1 of 5</div>
+        <div class="who opp">The Duelist<b id="oppScore">0</b></div>
+      </div>
+      <div class="prompt" id="duelPrompt">Choose your spell</div>
+      <div class="choices" id="duelChoices"></div>
+      <div class="verdict" id="duelVerdict"></div>
+      <div class="reset"><button id="duelReset">Begin a new duel</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="chronicle">
+  <div class="wrap">
+    <div class="eyebrow reveal">The Chronicle</div>
+    <h2 class="sec-title reveal d1">A Boy Who <em>Lived</em></h2>
+    <p class="lead reveal d2">Seven years at Hogwarts, and one war that changed the wizarding world forever.</p>
+    <div class="timeline">
+      <div class="tl-item reveal"><div class="yr">1981</div><h3>The Night Everything Changed</h3><p>A curse rebounds. A lightning-bolt scar. A mother's love becomes the oldest magic there is.</p></div>
+      <div class="tl-item reveal"><div class="yr">1991</div><h3>The Letter Arrives</h3><p>Hagrid breaks down a door on a rock in the sea, and a cupboard under the stairs becomes a life among the stars.</p></div>
+      <div class="tl-item reveal"><div class="yr">1992</div><h3>The Chamber of Secrets</h3><p>A diary, a basilisk, and a phoenix's song — the first of many times Harry refuses to look away.</p></div>
+      <div class="tl-item reveal"><div class="yr">1994</div><h3>The Triwizard Tournament</h3><p>Dragons, a lake, and a maze. A name placed in a goblet that should never have held his.</p></div>
+      <div class="tl-item reveal"><div class="yr">1996</div><h3>The Half-Blood Prince</h3><p>Secrets in the margins of a textbook, and a tower where a promise is kept in the worst possible way.</p></div>
+      <div class="tl-item reveal"><div class="yr">1998</div><h3>The Battle of Hogwarts</h3><p>Wands raised against the dark. A forest, a sacrifice, and a final spell that ends the war.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="gallery">
+  <div class="wrap">
+    <div class="eyebrow reveal">The Archive</div>
+    <h2 class="sec-title reveal d1">Scenes from <em>the Castle</em></h2>
+    <div class="gallery">
+      <div class="g-item g1 reveal"><img src="https://picsum.photos/seed/hogwarts-castle-night/900/700" alt=""><div class="cap">Hogwarts at Dusk</div></div>
+      <div class="g-item g2 reveal d1"><img src="https://picsum.photos/seed/great-hall-candles/900/400" alt=""><div class="cap">The Great Hall</div></div>
+      <div class="g-item g3 reveal d2"><img src="https://picsum.photos/seed/golden-snitch/500/400" alt=""><div class="cap">The Golden Snitch</div></div>
+      <div class="g-item g4 reveal"><img src="https://picsum.photos/seed/wand-oak/500/400" alt=""><div class="cap">Wand &amp; Core</div></div>
+      <div class="g-item g5 reveal d1"><img src="https://picsum.photos/seed/sorting-hat/500/400" alt=""><div class="cap">The Sorting Hat</div></div>
+      <div class="g-item g6 reveal d2"><img src="https://picsum.photos/seed/forbidden-forest/900/700" alt=""><div class="cap">The Forbidden Forest</div></div>
+      <div class="g-item g7 reveal"><img src="https://picsum.photos/seed/hogwarts-express-train/900/400" alt=""><div class="cap">Platform Nine &amp; Three-Quarters</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="quote-sec">
+  <blockquote class="reveal">Happiness can be found, even in the darkest of times, if one only remembers to turn on the light.</blockquote>
+  <cite class="reveal d1">— Albus Dumbledore</cite>
+</section>
+
+<footer>
+  <div class="foot-grid">
+    <div>
+      <div class="brand"><span class="bolt">⚡</span> Wizarding World</div>
+      <p>A fan-made tribute to the world of Harry Potter, built with Three.js. No affiliation with Warner Bros. or J.K. Rowling. Magic, for the love of it.</p>
+    </div>
+    <div class="foot-col">
+      <h4>Explore</h4>
+      <a href="#houses">The Houses</a>
+      <a href="#spells">The Spellbook</a>
+      <a href="#duel">The Duel</a>
+      <a href="#chronicle">The Chronicle</a>
+    </div>
+    <div class="foot-col">
+      <h4>Curriculum</h4>
+      <a href="#spells">Charms</a>
+      <a href="#spells">Defence</a>
+      <a href="#spells">Transfiguration</a>
+      <a href="#spells">Potions</a>
+    </div>
+  </div>
+  <div class="foot-bottom">
+    <span>© MMXXIV · Mischief Managed</span>
+    <span>Rendered in WebGL · No Muggles were harmed</span>
+  </div>
+</footer>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============ THREE.JS SCENE ============ */
+const bg = document.getElementById('bg');
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+bg.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x07060c, 0.012);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 2.2, 15);
+
+/* lights */
+scene.add(new THREE.AmbientLight(0x2a2440, 0.6));
+const moon = new THREE.DirectionalLight(0x9fb4ff, 0.5);
+moon.position.set(-6, 12, 4);
+scene.add(moon);
+const warm = new THREE.PointLight(0xffb060, 2.2, 40, 2);
+warm.position.set(0, 6, 2);
+scene.add(warm);
+
+/* starfield */
+const starGeo = new THREE.BufferGeometry();
+const starCount = 1400;
+const sp = new Float32Array(starCount*3);
+for(let i=0;i<starCount;i++){
+  const r = 60 + Math.random()*40;
+  const t = Math.random()*Math.PI*2, p = Math.acos(2*Math.random()-1);
+  sp[i*3]=r*Math.sin(p)*Math.cos(t);
+  sp[i*3+1]=r*Math.cos(p)*0.6+10;
+  sp[i*3+2]=r*Math.sin(p)*Math.sin(t);
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(sp,3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({color:0xf4d98a,size:0.18,transparent:true,opacity:.8,blending:THREE.AdditiveBlending,depthWrite:false}));
+scene.add(stars);
+
+/* floating candles */
+const candles = [];
+const candleGroup = new THREE.Group();
+scene.add(candleGroup);
+const flameMat = new THREE.MeshBasicMaterial({color:0xffcf7a, transparent:true, opacity:.95, blending:THREE.AdditiveBlending, depthWrite:false});
+const waxMat = new THREE.MeshStandardMaterial({color:0xe9dcc0, emissive:0x3a2c14, emissiveIntensity:.4, roughness:.6});
+for(let i=0;i<26;i++){
+  const g = new THREE.Group();
+  const h = 0.5 + Math.random()*0.9;
+  const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.07,h,8), waxMat);
+  wax.position.y = h/2;
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), flameMat);
+  flame.scale.y = 1.8; flame.position.y = h+0.12;
+  const light = new THREE.PointLight(0xffb060, 0.9, 6, 2);
+  light.position.y = h+0.1;
+  g.add(wax, flame, light);
+  g.position.set((Math.random()-0.5)*22, 1+Math.random()*7, (Math.random()-0.5)*14 - 2);
+  g.userData = { baseY:g.position.y, phase:Math.random()*Math.PI*2, speed:0.4+Math.random()*0.5, flame };
+  candleGroup.add(g); candles.push(g);
+}
+
+/* golden snitch */
+const snitch = new THREE.Group();
+const core = new THREE.Mesh(new THREE.SphereGeometry(0.28,24,24), new THREE.MeshStandardMaterial({color:0xf4d98a, metalness:1, roughness:.25, emissive:0x8a6a2c, emissiveIntensity:.6}));
+const wingMat = new THREE.MeshStandardMaterial({color:0xf4d98a, metalness:1, roughness:.3, transparent:true, opacity:.85, side:THREE.DoubleSide});
+const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.22,0.7,4), wingMat);
+const wingR = wingL.clone();
+wingL.position.set(-0.35,0.15,0); wingL.rotation.z = Math.PI/2.4;
+wingR.position.set(0.35,0.15,0); wingR.rotation.z = -Math.PI/2.4;
+const snitchLight = new THREE.PointLight(0xf4d98a, 1.6, 12, 2);
+snitch.add(core, wingL, wingR, snitchLight);
+snitch.position.set(4, 4, 3);
+scene.add(snitch);
+
+/* spellbook */
+const book = new THREE.Group();
+const coverMat = new THREE.MeshStandardMaterial({color:0x2a1c3a, roughness:.7, metalness:.2});
+const pageMat = new THREE.MeshStandardMaterial({color:0xe9dcc0, roughness:.9});
+const cover = new THREE.Mesh(new THREE.BoxGeometry(2.4,0.28,1.8), coverMat);
+const pages = new THREE.Mesh(new THREE.BoxGeometry(2.2,0.2,1

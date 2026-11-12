@@ -1,0 +1,1719 @@
+```
+javascript
+
+
+//
+ Lane
+ 
+2
+:
+ Core
+ State
+ &
+ Init
+
+
+const
+ W
+ =
+ {
+
+
+ 
+ canvas
+:
+ null
+,
+
+
+ 
+ ctx
+:
+ null
+,
+
+
+ 
+ grid
+:
+ [],
+
+
+ 
+ palette
+:
+ [],
+
+
+ 
+ undo
+Stack
+:
+ [],
+
+
+ 
+ redo
+Stack
+:
+ [],
+
+
+ 
+ save
+:
+ null
+,
+
+
+ 
+ load
+:
+ null
+,
+
+
+ 
+ undo
+:
+ null
+,
+
+
+ 
+ redo
+:
+ null
+,
+
+
+ 
+ draw
+:
+ null
+,
+
+
+ 
+ update
+:
+ null
+,
+
+
+ 
+ init
+:
+ null
+
+
+};
+
+
+
+//
+ Grid
+ configuration
+
+
+const
+ GRID
+_COLS
+ =
+ 
+3
+2
+;
+
+
+const
+ GRID
+_ROWS
+ =
+ 
+2
+4
+;
+
+
+const
+ TILE
+_SIZE
+ =
+ 
+1
+6
+;
+
+
+
+//
+ Initialize
+ grid
+ with
+ empty
+ tiles
+ (
+0
+ =
+ empty
+)
+
+
+function
+ init
+Grid
+()
+ {
+
+
+ 
+ W
+.grid
+ =
+ [];
+
+
+ 
+ for
+ (
+let
+ r
+ =
+ 
+0
+;
+ r
+ <
+ GRID
+_ROWS
+;
+ r
+++)
+ {
+
+
+   
+ W
+.grid
+[r
+]
+ =
+ [];
+
+
+   
+ for
+ (
+let
+ c
+ =
+ 
+0
+;
+ c
+ <
+ GRID
+_COLS
+;
+ c
+++)
+ {
+
+
+     
+ W
+.grid
+[r
+][
+c
+]
+ =
+ 
+0
+;
+
+
+   
+ }
+
+
+ 
+ }
+
+
+}
+
+
+
+//
+ Palette
+ colors
+ (
+index
+ 
+0
+ is
+ empty
+/
+transparent
+)
+
+
+function
+ init
+Palette
+()
+ {
+
+
+ 
+ W
+.palette
+ =
+ [
+
+
+   
+ {
+ name
+:
+ '
+Empty
+',
+ color
+:
+ '
+transparent
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Black
+',
+ color
+:
+ '#
+0
+0
+0
+0
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+White
+',
+ color
+:
+ '#
+FFFFFF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Red
+',
+ color
+:
+ '#
+FF
+0
+0
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Green
+',
+ color
+:
+ '#
+0
+0
+FF
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Blue
+',
+ color
+:
+ '#
+0
+0
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Yellow
+',
+ color
+:
+ '#
+FFFF
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+C
+yan
+',
+ color
+:
+ '#
+0
+0
+FFFF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+M
+agenta
+',
+ color
+:
+ '#
+FF
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Orange
+',
+ color
+:
+ '#
+FF
+8
+8
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Purple
+',
+ color
+:
+ '#
+8
+8
+0
+0
+FF
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Brown
+',
+ color
+:
+ '#
+8
+8
+4
+4
+0
+0
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Gray
+',
+ color
+:
+ '#
+8
+8
+8
+8
+8
+8
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Light
+ Gray
+',
+ color
+:
+ '#
+CCCCCC
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Dark
+ Gray
+',
+ color
+:
+ '#
+4
+4
+4
+4
+4
+4
+'
+ },
+
+
+   
+ {
+ name
+:
+ '
+Pink
+',
+ color
+:
+ '#
+FF
+8
+8
+CC
+'
+ }
+
+
+ 
+ ];
+
+
+}
+
+
+
+//
+ Current
+ state
+ variables
+
+
+let
+ current
+Tile
+Index
+ =
+ 
+1
+;
+ //
+ Default
+ to
+ first
+ non
+-empty
+ tile
+
+
+let
+ is
+Drawing
+ =
+ false
+;
+
+
+let
+ last
+Draw
+n
+Cell
+ =
+ null
+;
+
+
+
+//
+ Get
+ canvas
+ context
+
+
+function
+ init
+Canvas
+()
+ {
+
+
+ 
+ W
+.canvas
+ =
+ document
+.getElementById
+('
+game
+Canvas
+');
+
+
+ 
+ if
+ (!
+W
+.canvas
+)
+ {
+
+
+   
+ console
+.error
+('
+Canvas
+ element
+ not
+ found
+');
+
+
+   
+ return
+;
+
+
+ 
+ }
+
+
+ 
+ W
+.ctx
+ =
+ W
+.canvas
+.getContext
+('
+2
+d
+');
+
+
+ 
+ W
+.canvas
+.width
+ =
+ GRID
+_COLS
+ *
+ TILE
+_SIZE
+;
+
+
+ 
+ W
+.canvas
+.height
+ =
+ GRID
+_ROWS
+ *
+ TILE
+_SIZE
+;
+
+
+}
+
+
+
+//
+ Convert
+ mouse
+ coordinates
+ to
+ grid
+ cell
+
+
+function
+ get
+Grid
+Cell
+(e
+)
+ {
+
+
+ 
+ const
+ rect
+ =
+ W
+.canvas
+.getBoundingClientRect
+();
+
+
+ 
+ const
+ x
+ =
+ e
+.clientX
+ -
+ rect
+.left
+;
+
+
+ 
+ const
+ y
+ =
+ e
+.clientY
+ -
+ rect
+.top
+;
+
+
+ 
+ const
+ col
+ =
+ Math
+.floor
+(x
+ /
+ TILE
+_SIZE
+);
+
+
+ 
+ const
+ row
+ =
+ Math
+.floor
+(y
+ /
+ TILE
+_SIZE
+);
+
+
+ 
+ if
+ (
+col
+ >=
+ 
+0
+ &&
+ col
+ <
+ GRID
+_COLS
+ &&
+ row
+ >=
+ 
+0
+ &&
+ row
+ <
+ GRID
+_ROWS
+)
+ {
+
+
+   
+ return
+ {
+ row
+,
+ col
+ };
+
+
+ 
+ }
+
+
+ 
+ return
+ null
+;
+
+
+}
+
+
+
+//
+ Save
+ current
+ grid
+ state
+ to
+ undo
+ stack
+
+
+function
+ push
+Undo
+State
+()
+ {
+
+
+ 
+ const
+ state
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.undo
+Stack
+.push
+(state
+);
+
+
+ 
+ //
+ Clear
+ redo
+ stack
+ when
+ new
+ action
+ is
+ performed
+
+
+ 
+ W
+.red
+o
+Stack
+ =
+ [];
+
+
+ 
+ //
+ Limit
+ undo
+ stack
+ size
+
+
+ 
+ if
+ (
+W
+.undo
+Stack
+.length
+ >
+ 
+5
+0
+)
+ {
+
+
+   
+ W
+.undo
+Stack
+.shift
+();
+
+
+ 
+ }
+
+
+}
+
+
+
+//
+ Undo
+ function
+
+
+W
+.undo
+ =
+ function
+()
+ {
+
+
+ 
+ if
+ (
+W
+.undo
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+ 
+ //
+ Save
+ current
+ state
+ to
+ redo
+ stack
+
+
+ 
+ const
+ currentState
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.red
+o
+Stack
+.push
+(current
+State
+);
+
+
+ 
+ //
+ Restore
+ previous
+ state
+
+
+ 
+ W
+.grid
+ =
+ W
+.undo
+Stack
+.pop
+();
+
+
+ 
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+};
+
+
+
+//
+ Red
+o
+ function
+
+
+W
+.red
+o
+ =
+ function
+()
+ {
+
+
+ 
+ if
+ (
+W
+.red
+o
+Stack
+.length
+ ===
+ 
+0
+)
+ return
+;
+
+
+ 
+ //
+ Save
+ current
+ state
+ to
+ undo
+ stack
+
+
+ 
+ const
+ currentState
+ =
+ W
+.grid
+.map
+(row
+ =>
+ [...
+row
+]);
+
+
+ 
+ W
+.undo
+Stack
+.push
+(current
+State
+);
+
+
+ 
+ //
+ Restore
+ next
+ state
+
+
+ 
+ W
+.grid
+ =
+ W
+.red
+o
+Stack
+.pop
+();
+
+
+ 
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+};
+
+
+
+//
+ Save
+ to
+ JSON
+
+
+W
+.save
+ =
+ function
+()
+ {
+
+
+ 
+ const
+ data
+ =
+ {
+
+
+   
+ grid
+:
+ W
+.grid
+,
+
+
+   
+ palette
+:
+ W
+.palette
+,
+
+
+   
+ cols
+:
+ GRID
+_COLS
+,
+
+
+   
+ rows
+:
+ GRID
+_ROWS
+
+
+ 
+ };
+
+
+ 
+ const
+ json
+ =
+ JSON
+.stringify
+(data
+,
+ null
+,
+ 
+2
+);
+
+
+ 
+ const
+ blob
+ =
+ new
+ Blob
+([
+json
+],
+ {
+ type
+:
+ '
+application
+/json
+'
+ });
+
+
+ 
+ const
+ url
+ =
+ URL
+.createObject
+URL
+(blob
+);
+
+
+ 
+ const
+ a
+ =
+ document
+.createElement
+('
+a
+');
+
+
+ 
+ a
+.href
+ =
+ url
+;
+
+
+ 
+ a
+.download
+ =
+ '
+level
+.json
+';
+
+
+ 
+ a
+.click
+();
+
+
+ 
+ URL
+.re
+voke
+Object
+URL
+(url
+);
+
+
+};
+
+
+
+//
+ Load
+ from
+ JSON
+
+
+W
+.load
+ =
+ function
+(json
+String
+)
+ {
+
+
+ 
+ try
+ {
+
+
+   
+ const
+ data
+ =
+ JSON
+.parse
+(json
+String
+);
+
+
+   
+ if
+ (
+data
+.grid
+ &&
+ Array
+.isArray
+(data
+.grid
+))
+ {
+
+
+     
+ W
+.grid
+ =
+ data
+.grid
+;
+
+
+     
+ if
+ (
+data
+.palette
+)
+ {
+
+
+       
+ W
+.palette
+ =
+ data
+.palette
+;
+
+
+     
+ }
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+ catch
+ (
+e
+)
+ {
+
+
+   
+ console
+.error
+('
+Failed
+ to
+ load
+ level
+:',
+ e
+);
+
+
+ 
+ }
+
+
+};
+
+
+
+//
+ Mouse
+ event
+ handlers
+
+
+function
+ onMouse
+Down
+(e
+)
+ {
+
+
+ 
+ if
+ (
+e
+.button
+ ===
+ 
+0
+)
+ {
+ //
+ Left
+ click
+
+
+   
+ is
+Drawing
+ =
+ true
+;
+
+
+   
+ push
+Undo
+State
+();
+
+
+   
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+   
+ if
+ (
+cell
+)
+ {
+
+
+     
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ current
+Tile
+Index
+;
+
+
+     
+ last
+Draw
+n
+Cell
+ =
+ cell
+;
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+ else
+ if
+ (
+e
+.button
+ ===
+ 
+2
+)
+ {
+ //
+ Right
+ click
+ -
+ erase
+
+
+   
+ is
+Drawing
+ =
+ true
+;
+
+
+   
+ push
+Undo
+State
+();
+
+
+   
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+   
+ if
+ (
+cell
+)
+ {
+
+
+     
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ 
+0
+;
+
+
+     
+ last
+Draw
+n
+Cell
+ =
+ cell
+;
+
+
+     
+ if
+ (
+W
+.draw
+)
+ W
+.draw
+();
+
+
+   
+ }
+
+
+ 
+ }
+
+
+}
+
+
+
+function
+ onMouse
+Move
+(e
+)
+ {
+
+
+ 
+ if
+ (!
+is
+Drawing
+)
+ return
+;
+
+
+ 
+ const
+ cell
+ =
+ get
+Grid
+Cell
+(e
+);
+
+
+ 
+ if
+ (
+cell
+ &&
+ (!
+last
+Draw
+n
+Cell
+ ||
+ cell
+.row
+ !==
+ last
+Draw
+n
+Cell
+.row
+ ||
+ cell
+.col
+ !==
+ last
+Draw
+n
+Cell
+.col
+))
+ {
+
+
+   
+ const
+ tile
+Index
+ =
+ e
+.buttons
+ ===
+ 
+2
+ ?
+ 
+0
+ :
+ current
+Tile
+Index
+;
+
+
+   
+ W
+.grid
+[cell
+.row
+][
+cell
+.col
+]
+ =
+ tile
+Index
+;
+
+
+   
+ last
+Draw
+n
+Cell
+ =
