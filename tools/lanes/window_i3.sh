@@ -676,7 +676,7 @@ fi
         echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. One bench process per arm - same model, prompts,"
         echo "steps, sizes and served env; the ONLY difference between the arms is \`TRUSS_XSLOT_MIXER\`:"
         for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
-            echo "- mixer=$ARM = $([ "$ARM" = 1 ] && echo 'the BATCHED mixer: rope/prepare/select/attention, the GDN conv + delta-rule and the PLE conv + hist run ONCE per chunk, each row indexing its own slot state on the device' || echo 'the I3 PER-ROW mixer: the same kernels called once per row at T=1') - raw \`$LOGD/m$ARM/xslot.log\`"
+            echo "- mixer=${ARM#m} = $([ "${ARM#m}" = 1 ] && echo 'the BATCHED mixer: rope/prepare/select/attention, the GDN conv + delta-rule and the PLE conv + hist run ONCE per chunk, each row indexing its own slot state on the device' || echo 'the I3 PER-ROW mixer: the same kernels called once per row at T=1') - raw \`$LOGD/$ARM/xslot.log\`"
         done
         echo ""
         echo "Each arm's own report follows, unchanged (\`arm=xrows\` is the cross-slot pass under that arm's mixer,"
