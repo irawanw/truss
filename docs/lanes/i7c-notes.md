@@ -39,3 +39,18 @@ Caveat on I7b's a1 result: the audit's third check reads `meta_pending(l)` AFTER
 `meta_up`, so under META_ORDER=0 it was structurally blind - a1's 0 violations does not exonerate the meta
 path. What DOES exonerate it is stronger: fix/fix2 ran with META_ORDER=1 (the ordering enforced) and still
 measured 6.96 / 20.33.
+
+## Addenda (03:10 / 03:25)
+
+Planner hint 1 -> arm `a0` (DYNAMIC=1, ADMIT_IDLE=0: the claim path off - the only dynamic-only code; exact =>
+the bug is in claim/admit_step, incl. hint 2's landing-event ambiguity: `Y.ring_at == off` checks the offset,
+not which claim). Hint 4 (checksum also AFTER the layer's compute event) is NOT implemented yet - ck still
+checks at fetch time only.
+
+Single-load addendum: NO knob needs a reload - `MoeExec::set_option` already switches `pcie_frac`/`hint_k`
+live behind `drain_jobs()`, and `cpu_dynamic`/`admit_idle` setters landed now (serve() reads both per pass;
+`admit_u_` is allocated on demand). `TRUSS_MOE_AUDIT` is read once per process (static in serve()) - the only
+knob that would need a reload, and it applies to one arm (ck). What is NOT done is the bench `--arms` loop
+(one load, re-set between arms, per-arm gate-CSV/log split - xslot.cu's measurement body is one straight-line
+function with a single gate-log FILE*) plus the window's single-run parse; the A/B therefore still runs one
+process per arm.

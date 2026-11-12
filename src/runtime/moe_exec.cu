@@ -239,6 +239,13 @@ bool MoeExec::set_option(const std::string & name, double v)
     else if (name == "tail_skip") o_.tail_skip = (int) v;
     else if (name == "pcie_frac") o_.pcie_frac = (float) v;
     else if (name == "hint_k") o_.hint_k = (int) v;
+    // I7c addendum: the A/B knobs must be switchable between arms in ONE load. serve() reads cpu_dynamic_ and
+    // admit_idle_ per pass (the drain above holds off the driver), so these are live like pcie_frac/hint_k.
+    else if (name == "cpu_dynamic") cpu_dynamic_ = ((int) v != 0) && cpu_tier_ && o_.doorbell;
+    else if (name == "admit_idle") {
+        admit_idle_ = ((int) v) > 0 && cpu_tier_ && o_.doorbell ? (int) v : 0;
+        if (admit_idle_ > 0 && admit_u_.empty()) admit_u_.assign((size_t) n_store() * E_, 0.f);
+    }
     else if (name == "hint_min_rows") o_.hint_min_rows = (int) v;
     else if (name == "adapt_every") {
         o_.adapt_every = (int) v;

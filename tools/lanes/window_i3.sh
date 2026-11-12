@@ -242,9 +242,10 @@ elif [ "$MODE" = I7c ]; then
     #   h0   HINT_K=0, DYNAMIC=1 - kills hint/prefetch allocations and their evictions: gone => the hints did it
     #   p0   PCIE_FRAC=0, DYNAMIC=1 - no PCIe copies at all (demand copies die too, the store runs copy-free)
     #   d0p  DYNAMIC=0 - re-confirm EXACT on this exact binary (the control)
+    #   a0   ADMIT_IDLE=0 - the claim/admit path OFF (planner hint: it is the only dynamic-only code)
     #   ck   TRUSS_MOE_AUDIT=2 - before the plan: first+last 4 KiB of every routed slot vs the host copy (sampled
     #        one layer per stage per pass); a mismatch prints slot/expert/seq/how the slot was filled
-    ARMS=${ARMS:-"h0:1:none:1:cur:1:1:1:0:0: p0:1:none:1:cur:1:1:1:0::0 d0p:1:none:1:cur:1:0:1:0:: ck:1:none:1:cur:1:1:1:2::"}
+    ARMS=${ARMS:-"h0:1:none:1:cur:1:1:1:0:0: p0:1:none:1:cur:1:1:1:0::0 d0p:1:none:1:cur:1:0:1:0:: a0:1:none:1:cur:1:1:1:0:::0 ck:1:none:1:cur:1:1:1:2::"}
     ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
 else
     _CT=${CPU_TRELLIS:-1}
@@ -293,13 +294,14 @@ fi
 
 : > "$LOGD/arms.txt"           # "<arm> <status> <logdir>" per arm, read by the report step
 for SPEC in $ARMS; do
-    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT AHINTK AFRAC <<< "$SPEC"
+    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT AHINTK AFRAC AIDLE <<< "$SPEC"
     ADYN=${ADYN:-${CPU_DYNAMIC:-1}}   # I7: per-arm CPU_DYNAMIC (the 7th spec field); other modes keep the global default
-    AEXTRA=()                        # I7b/I7c per-arm switches: 8 META_ORDER, 9 MOE_AUDIT, 10 HINT_K, 11 PCIE_FRAC
+    AEXTRA=()                        # I7b/I7c per-arm switches: 8 META_ORDER, 9 MOE_AUDIT, 10 HINT_K, 11 PCIE_FRAC, 12 ADMIT_IDLE
     [ -n "${AORDER:-}" ] && AEXTRA+=("TRUSS_META_ORDER=$AORDER")
     [ -n "${AAUDIT:-}" ] && AEXTRA+=("TRUSS_MOE_AUDIT=$AAUDIT")
     [ -n "${AHINTK:-}" ] && AEXTRA+=("TRUSS_HINT_K=$AHINTK")
     [ -n "${AFRAC:-}" ] && AEXTRA+=("TRUSS_PCIE_FRAC=$AFRAC")
+    [ -n "${AIDLE:-}" ] && AEXTRA+=("TRUSS_ADMIT_IDLE=$AIDLE")
     [ "$ABENCH" = i4 ] && ABENCH="$BENCH_I4" || ABENCH="$BENCH"
     if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then         # join the background build before this arm
         [ -n "$BUILD_I4_PID" ] && { say "i4 arm: waiting for the background build (pid $BUILD_I4_PID)";
@@ -394,6 +396,7 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         h0) ALABEL="I7c arm h0 (HINT_K=0, DYNAMIC=1: no hint/prefetch allocations or their evictions - gone => the hint path corrupts the data)" ;;
         p0) ALABEL="I7c arm p0 (PCIE_FRAC=0, DYNAMIC=1: no PCIe copies at all - what the GPU reads is only ever what a copy-free store holds)" ;;
         d0p) ALABEL="I7c arm d0p (DYNAMIC=0: re-confirm EXACT on this exact binary - the control)" ;;
+        a0) ALABEL="I7c arm a0 (DYNAMIC=1, ADMIT_IDLE=0: the claim/admit path OFF - planner hint: it is the only dynamic-only code; exact => the bug is in claim/admit_step)" ;;
         ck) ALABEL="I7c arm ck (TRUSS_MOE_AUDIT=2, DYNAMIC=1: first+last 4 KiB of every routed slot vs the host copy before the plan - prints the first bad slot with how it was filled)" ;;
         fix) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix (meta_up fix: fetch() reports an unordered meta-table upload as a copy, CPU_DYNAMIC=1)"; else ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)"; fi ;;
         fix2) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; else ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; fi ;;
@@ -794,8 +797,8 @@ fi
 # ---- I7c: the A/B numbers + the ck checksum tally -------------------------------------------------------------
 CK_BAD=0; CK_FIRST=""
 if [ "$MODE" = I7c ]; then
-    S2_H0=$(solo2_max h0); S2_P0=$(solo2_max p0); S2_D0P=$(solo2_max d0p); S2_CK=$(solo2_max ck)
-    PM_H0=$(pass_ms_x h0); PM_P0=$(pass_ms_x p0); PM_D0P=$(pass_ms_x d0p); PM_CK=$(pass_ms_x ck)
+    S2_H0=$(solo2_max h0); S2_P0=$(solo2_max p0); S2_D0P=$(solo2_max d0p); S2_A0=$(solo2_max a0); S2_CK=$(solo2_max ck)
+    PM_H0=$(pass_ms_x h0); PM_P0=$(pass_ms_x p0); PM_D0P=$(pass_ms_x d0p); PM_A0=$(pass_ms_x a0); PM_CK=$(pass_ms_x ck)
     CK_BAD=$( { grep -c "^MOE_AUDIT2: layer" "$LOGD/ck/xslot.err" 2>/dev/null; } || true); CK_BAD=${CK_BAD:-0}
     CK_FIRST=$( { grep "^MOE_AUDIT2: layer" "$LOGD/ck/xslot.err" 2>/dev/null | head -3 | tr '\n' ';'; } || true)
     if [ -n "$S2_D0P" ] && awk -v a="$S2_D0P" 'BEGIN{exit !(a+0 == 0)}'; then GATE_LINE="d0p EXACT (A/B window - no fix arm yet)"; else GATE_LINE="d0p NOT exact ($S2_D0P) - control broken, re-check the binary"; fi
@@ -812,28 +815,31 @@ fi
         echo "slot): a slot refilled under the reader, a claim whose copy this pass's \`go\` does not cover, or a CPU"
         echo "worker reading x before publish. A/B first, theory after:"
         echo ""
-        echo "| arm | HINT_K | PCIE_FRAC | DYNAMIC | AUDIT | solo2 max_logit_diff | pass_ms mean xrows | margin>0.5 mismatches | status |"
-        echo "|---|---|---|---|---|---|---|---|---|"
-        for A in h0 p0 d0p ck; do
+        echo "| arm | HINT_K | PCIE_FRAC | DYNAMIC | ADMIT_IDLE | AUDIT | solo2 max_logit_diff | pass_ms mean xrows | margin>0.5 mismatches | status |"
+        echo "|---|---|---|---|---|---|---|---|---|---|"
+        for A in h0 p0 d0p a0 ck; do
             AST=$(awk -v a="$A" '$1 == a { print $2 }' "$LOGD/arms.txt" 2>/dev/null)
             ABIG=$( { awk -F, '$11=="0" && $7+0>0.5' "$LOGD/$A/xslot-gate.csv" 2>/dev/null | wc -l; } || true)
             case "$A" in
-                h0) HK=0; PF=0.2; DY=1; AU=0 ;;
-                p0) HK=3; PF=0; DY=1; AU=0 ;;
-                d0p) HK=3; PF=0.2; DY=0; AU=0 ;;
-                ck) HK=3; PF=0.2; DY=1; AU=2 ;;
+                h0) HK=0; PF=0.2; DY=1; AI=64; AU=0 ;;
+                p0) HK=3; PF=0; DY=1; AI=64; AU=0 ;;
+                d0p) HK=3; PF=0.2; DY=0; AI=64; AU=0 ;;
+                a0) HK=3; PF=0.2; DY=1; AI=0; AU=0 ;;
+                ck) HK=3; PF=0.2; DY=1; AI=64; AU=2 ;;
             esac
             case "$A" in
                 h0) V=$(solo2_max h0); M=$(pass_ms_x h0) ;;
                 p0) V=$(solo2_max p0); M=$(pass_ms_x p0) ;;
                 d0p) V=$(solo2_max d0p); M=$(pass_ms_x d0p) ;;
+                a0) V=$(solo2_max a0); M=$(pass_ms_x a0) ;;
                 ck) V=$(solo2_max ck); M=$(pass_ms_x ck) ;;
             esac
-            echo "| $A | $HK | $PF | $DY | $AU | ${V:--} | ${M:--} | ${ABIG:-0} | ${AST:-no-arm} |"
+            echo "| $A | $HK | $PF | $DY | $AI | $AU | ${V:--} | ${M:--} | ${ABIG:-0} | ${AST:-no-arm} |"
         done
         echo ""
         echo "**Reading: $GATE_LINE.** h0 clean + ck clean => the hint/prefetch allocations evict a slot a later gemm"
-        echo "still reads; p0 clean => the copy path itself; ck bad => WHICH slot and how it was filled:"
+        echo "still reads; a0 clean => the claim/admit_step path (the only dynamic-only code); p0 clean => the copy"
+        echo "path itself; ck bad => WHICH slot and how it was filled:"
         echo ""
         echo "ck checksum audit (\`TRUSS_MOE_AUDIT=2\`): $CK_BAD bad-slot lines; first: \`${CK_FIRST:-none}\`"
         echo ""
@@ -994,15 +1000,15 @@ if [ "$MODE" = I7c ] && [ -n "$PARTS" ]; then
     {
         echo -n "| $NROW | 11-13 | Lanes I7c: the DATA A/B - HINT_K=0 / PCIE_FRAC=0 / DYNAMIC=0 control / slot-checksum audit (measured) | "
         echo -n "$ST_BENCH at S=8 x$STEPS teacher gate + teacher-fed solo2; solo2 max_logit_diff h0=${S2_H0:-n/a} "
-        echo -n "p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}; pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} "
+        echo -n "p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} a0=${S2_A0:-n/a} ck=${S2_CK:-n/a}; pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} "
         echo -n "d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}; ck audit bad slots: $CK_BAD ${CK_FIRST:+[first: $CK_FIRST]}; "
         echo -n "control: $GATE_LINE; golden FIRST on GPU 1: $GOLDEN_LINE; "
         echo "table docs/lanes/i7c-results.md; raw $LOGD |"
     } >> "$REPO/TRACKER.md"
     {
         echo "- $(date +%H:%M) I7c window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
-        echo -n "solo2 max_logit_diff h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}; "
-        echo -n "pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}; "
+        echo -n "solo2 max_logit_diff h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} a0=${S2_A0:-n/a} ck=${S2_CK:-n/a}; "
+        echo -n "pass_ms xrows h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} a0=${PM_A0:-n/a} ck=${PM_CK:-n/a}; "
         echo -n "ck bad slots $CK_BAD ${CK_FIRST:+(first: $CK_FIRST)}; $GATE_LINE; golden $GOLDEN_LINE; "
         echo "table docs/lanes/i7c-results.md; raw $LOGD."
     } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
@@ -1011,7 +1017,7 @@ if [ "$MODE" = I7c ] && [ -n "$PARTS" ]; then
 fi
 
 if [ "$MODE" = I7c ]; then
-    echo "I7c DONE bench=$ST_BENCH control=[$GATE_LINE] solo2max=[h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} ck=${S2_CK:-n/a}] pass_ms=[h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} ck=${PM_CK:-n/a}] ck_bad=${CK_BAD} ck_first=[${CK_FIRST:-none}] golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+    echo "I7c DONE bench=$ST_BENCH control=[$GATE_LINE] solo2max=[h0=${S2_H0:-n/a} p0=${S2_P0:-n/a} d0p=${S2_D0P:-n/a} a0=${S2_A0:-n/a} ck=${S2_CK:-n/a}] pass_ms=[h0=${PM_H0:-n/a} p0=${PM_P0:-n/a} d0p=${PM_D0P:-n/a} a0=${PM_A0:-n/a} ck=${PM_CK:-n/a}] ck_bad=${CK_BAD} ck_first=[${CK_FIRST:-none}] golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I7b ]; then
     echo "I7b DONE bench=$ST_BENCH gate=$GATE_LINE solo2max=[a1=${S2_A1:-n/a} fix=${S2_FIX:-n/a} fix2=${S2_FIX2:-n/a}] pass_ms=[a1=${PM_A1:-n/a} fix=${PM_FIX:-n/a} fix2=${PM_FIX2:-n/a}] det_fix_pair=$DET_LINE audit_a1=${AUD_A1:-0} golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
