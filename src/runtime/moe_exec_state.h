@@ -36,6 +36,7 @@ struct MoeExec::Bell {
     int * plan = nullptr, * need_copy = nullptr;                // mapped words the driver writes (wait_plan)
     int * go = nullptr, * d_mids = nullptr;                     // device
     unsigned * arrive = nullptr;   // device: the fused route+publish's CTA counter (zeroed once, resets itself)
+    cudaEvent_t serial_ev[2] = {}; // I7h: TRUSS_DOORBELL_SERIAL gate, slot seq % 2 (run_doorbell records, serve gates)
     int seq = 0;                   // host: the last seq enqueued
 };
 

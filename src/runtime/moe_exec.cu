@@ -21,6 +21,12 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     : g_(g), k_(k), layers_(std::move(layers)), E_(n_expert), K_(topk), o_(o), prof_(prof)
 {
     require(k_.topk == K_, "expert kernels' top-k differs from the model's");
+    const char * sv = std::getenv("TRUSS_DOORBELL_SERIAL");   // I7h debug knob (docs/lanes/BRIEF-I7h.md)
+    if (sv) {
+        const int s = std::atoi(sv);
+        serial_go_ = s == 1 || s == 2;
+        serial_gate_ = s == 1 || s == 4;
+    }
     (void) max_rows;
     window_ws_ = g_.alloc<unsigned char>(k_.window_ws());
     route_arrive_ = g_.alloc<unsigned>(1);   // B2: the fused lone-router kernel's self-resetting CTA counter (zeroed)

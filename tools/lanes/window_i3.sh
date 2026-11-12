@@ -14,6 +14,7 @@
 #                                                              (a1 audit on the old meta ordering, fix, fix2), SIZES=8,
 #     MODE=I7c timeout 2600 bash tools/lanes/window_i3.sh      I7c: golden FIRST + the DATA A/B (h0 HINT_K=0,
 #     MODE=I7g GOLDEN=0 timeout 900 bash tools/lanes/window_i3.sh  I7g: the SPLIT A/B - ONE arm (hpa env + TRUSS_MOE_AUDIT=3): do the two solo runs' SPLIT lines differ?
+#     MODE=I7h GOLDEN=0 timeout 900 bash tools/lanes/window_i3.sh  I7h: the ORDERING A/B - ONE arm (hpa env + TRUSS_DOORBELL_SERIAL=1): does forcing full ordering make dynamic exact?
 #                                                              p0 PCIE_FRAC=0, d0p DYNAMIC=0, ck AUDIT=2), SIZES=8,
 #         d0 (CPU_DYNAMIC=0 control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2
 #         max_logit_diff < 0.1; then golden 7 configs twice + byte-compare on build-i7g/engine_golden (GOLDEN=1
@@ -78,7 +79,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2 max_logit_diff < 0.1; golden 7/7
 # (GOLDEN=1 default, engine_golden from build-i7g - its OWN libtruss.so, build-dsv41's live one is never touched).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -91,7 +92,7 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
 # I7b: the mtp slice for the 3 mtp configs. The original at 20261014_engine_refactor/data/ is gone (TRACKER #180);
@@ -256,6 +257,14 @@ elif [ "$MODE" = I7g ]; then
     # to $AD/solo-b.stderr; the report diffs them per layer and finds the first step whose logits moved.
     ARMS=${ARMS:-"hpa:1:none:1:cur:1:1:3:0:0:0"}
     ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
+elif [ "$MODE" = I7h ]; then
+    # I7h = the ORDERING A/B: I7g measured SPLIT_IDENTICAL with the logits still moving from step 0 (row 0, 0.955) -
+    # an ordering race the static mode's slack hides? ONE arm, the hpa env + TRUSS_DOORBELL_SERIAL=1: every layer's
+    # wait_plan also waits for go (need_copy = seq always, go signaled even with no copies) AND the copies wait
+    # behind a compute-stream event recorded by run_doorbell before that pass's wait_plan. Bisect values for field
+    # 13 if needed: 2 = go wait only, 4 = compute gate only (same binary, two arms).
+    ARMS=${ARMS:-"ser:1:none:1:cur:1:1:1:0:0:0:0:1"}
+    ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
 else
     _CT=${CPU_TRELLIS:-1}
     ARMS=""
@@ -303,14 +312,15 @@ fi
 
 : > "$LOGD/arms.txt"           # "<arm> <status> <logdir>" per arm, read by the report step
 for SPEC in $ARMS; do
-    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT AHINTK AFRAC AIDLE <<< "$SPEC"
+    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN AORDER AAUDIT AHINTK AFRAC AIDLE ASERIAL <<< "$SPEC"
     ADYN=${ADYN:-${CPU_DYNAMIC:-1}}   # I7: per-arm CPU_DYNAMIC (the 7th spec field); other modes keep the global default
-    AEXTRA=()                        # I7b/I7c per-arm switches: 8 META_ORDER, 9 MOE_AUDIT, 10 HINT_K, 11 PCIE_FRAC, 12 ADMIT_IDLE
+    AEXTRA=()                        # I7b/I7c per-arm switches: 8 META_ORDER, 9 MOE_AUDIT, 10 HINT_K, 11 PCIE_FRAC, 12 ADMIT_IDLE; I7h: 13 DOORBELL_SERIAL
     [ -n "${AORDER:-}" ] && AEXTRA+=("TRUSS_META_ORDER=$AORDER")
     [ -n "${AAUDIT:-}" ] && AEXTRA+=("TRUSS_MOE_AUDIT=$AAUDIT")
     [ -n "${AHINTK:-}" ] && AEXTRA+=("TRUSS_HINT_K=$AHINTK")
     [ -n "${AFRAC:-}" ] && AEXTRA+=("TRUSS_PCIE_FRAC=$AFRAC")
     [ -n "${AIDLE:-}" ] && AEXTRA+=("TRUSS_ADMIT_IDLE=$AIDLE")
+    [ -n "${ASERIAL:-}" ] && AEXTRA+=("TRUSS_DOORBELL_SERIAL=$ASERIAL")
     [ "$ABENCH" = i4 ] && ABENCH="$BENCH_I4" || ABENCH="$BENCH"
     if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then         # join the background build before this arm
         [ -n "$BUILD_I4_PID" ] && { say "i4 arm: waiting for the background build (pid $BUILD_I4_PID)";
@@ -408,6 +418,7 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         a0) ALABEL="I7c arm a0 (DYNAMIC=1, ADMIT_IDLE=0: the claim/admit path OFF - planner hint: it is the only dynamic-only code; exact => the bug is in claim/admit_step)" ;;
         ck) ALABEL="I7c arm ck (TRUSS_MOE_AUDIT=2, DYNAMIC=1: first+last 4 KiB of every routed slot vs the host copy before the plan - prints the first bad slot with how it was filled)" ;;
         hpa) ALABEL="I7g arm hpa (hpa env + TRUSS_MOE_AUDIT=3: every MoE call prints its SPLIT line; the two solo runs' lines are diffed per layer)" ;;
+        ser) ALABEL="I7h arm ser (hpa env + TRUSS_DOORBELL_SERIAL=1: every layer waits for go, and the copies wait behind run_doorbell's compute event)" ;;
         fix) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix (meta_up fix: fetch() reports an unordered meta-table upload as a copy, CPU_DYNAMIC=1)"; else ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)"; fi ;;
         fix2) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; else ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; fi ;;
         *) ALABEL="$TAG arm $ARM" ;;
@@ -876,6 +887,18 @@ PY
     say "I7g: SPLIT verdict $SPLIT_LINE ${SPLIT_FIRST:+(first: $SPLIT_FIRST)}; first logit-moving step: $LOGIT_STEP; solo2 max=${S2_HPA:-n/a}"
 fi
 
+# ---- I7h: does full ordering (TRUSS_DOORBELL_SERIAL=1) make the dynamic split exact? -------------------------
+SER_LINE="n/a"; LOGIT_STEP_H="n/a"; S2_SER=""
+if [ "$MODE" = I7h ]; then
+    S2_SER=$(solo2_max ser)
+    if [ -z "$S2_SER" ]; then SER_LINE=n/a
+    elif awk -v a="$S2_SER" 'BEGIN { exit !(a + 0 == 0) }'; then SER_LINE=SERIAL_EXACT   # every solo2 line bit-exact
+    else SER_LINE=SERIAL_STILL_BAD; fi
+    LOGIT_STEP_H=$(awk -F, 'NR > 1 && $10+0 != 0 {print "S" $1 " row " $2 " step " $3 " maxdiff " $10; exit}' "$LOGD/ser/xslot-solo2.csv" 2>/dev/null)
+    LOGIT_STEP_H=${LOGIT_STEP_H:-none}
+    say "I7h: solo2 max=${S2_SER:-n/a} -> $SER_LINE; first logit-moving step: $LOGIT_STEP_H"
+fi
+
 # ---- the merged report: one section per arm, both measured in this one window ------------------------------
 {
     if [ "$MODE" = I7c ]; then
@@ -916,6 +939,17 @@ fi
         echo "ck checksum audit (\`TRUSS_MOE_AUDIT=2\`): $CK_BAD bad-slot lines; first: \`${CK_FIRST:-none}\`"
         echo ""
         echo "golden FIRST on GPU 1 (twice + byte compare, mtp slice regenerated): $GOLDEN_LINE"
+    elif [ "$MODE" = I7h ]; then
+        echo "# I7h - does forcing full ordering (\`TRUSS_DOORBELL_SERIAL=1\`) make the dynamic split exact? (hpa env)"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. I7g: the SPLIT is identical between the two"
+        echo "teacher-fed solo runs, yet the logits move from step 0 (hpa env: hint, PCIe-copy and claim paths off),"
+        echo "and static mode is exact but ~2x slower - its slack hides an ordering race. \`TRUSS_DOORBELL_SERIAL=1\`"
+        echo "forces full ordering every layer: the GPU always waits for go (signaled even with no copies), and the"
+        echo "copies wait behind a compute-stream event recorded by run_doorbell before that pass's wait_plan, so"
+        echo "wait_compute happens on the doorbell path too. Bisect inside the binary: 2 = go wait only, 4 = gate only."
+        echo ""
+        echo "solo2 max_logit_diff ser=${S2_SER:--}; **verdict: $SER_LINE**; first step whose logits moved: ${LOGIT_STEP_H:-n/a}."
     elif [ "$MODE" = I7g ]; then
         echo "# I7g - does the CPU/GPU SPLIT itself differ between the two teacher-fed solo runs? (hpa env + TRUSS_MOE_AUDIT=3)"
         echo ""
@@ -1122,7 +1156,29 @@ if [ "$MODE" = I7g ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I7g ]; then
+# ---- I7h: TRACKER row + LOG line - append only, measured values ----------------------------------------------
+if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I7h: does TRUSS_DOORBELL_SERIAL=1 (forced full ordering) make the dynamic split exact? (hpa env, measured) | "
+        echo -n "$ST_BENCH at S=8 x$STEPS teacher gate + teacher-fed solo2; solo2 max_logit_diff ser=${S2_SER:-n/a}; "
+        echo -n "verdict: $SER_LINE; first step whose logits moved: ${LOGIT_STEP_H:-n/a}; golden: n/a (GOLDEN=0); "
+        echo "table docs/lanes/i7h-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I7h window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
+        echo -n "solo2 max_logit_diff ser=${S2_SER:-n/a}; verdict $SER_LINE; "
+        echo -n "first logit-moving step ${LOGIT_STEP_H:-n/a}; raw $LOGD/ser; table docs/lanes/i7h-results.md."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "TRACKER row $NROW + LOG line written"
+fi
+
+if [ "$MODE" = I7h ]; then
+    echo "I7h DONE bench=$ST_BENCH solo2max=[ser=${S2_SER:-n/a}] verdict=$SER_LINE first_logit_step=[${LOGIT_STEP_H:-n/a}] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I7g ]; then
     echo "I7g DONE bench=$ST_BENCH solo2max=[hpa=${S2_HPA:-n/a}] split=$SPLIT_LINE split_first=[${SPLIT_FIRST:-none}] first_logit_step=[${LOGIT_STEP:-n/a}] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I7c ]; then

@@ -25,6 +25,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -188,6 +189,9 @@ private:
     std::unique_ptr<ExpertStore> store_;
     int n_hot_ = 0;
     bool all_resident_ = false;   // every expert of the stage on the device, no CPU tier: decode needs no copy plan
+    // I7h (TRUSS_DOORBELL_SERIAL, debug only, default 0): 1 = both halves, 2 = every layer's wait_plan also waits
+    // for go (need_copy = seq always), 4 = the copies wait behind a compute-stream event recorded by run_doorbell
+    bool serial_go_ = false, serial_gate_ = false;
     void * window_ws_ = nullptr;
     unsigned * route_arrive_ = nullptr;   // B2: the fused lone-router kernel's self-resetting CTA counter
     int * ids_host_ = nullptr;                  // pinned: routing + prediction of a fetch chunk

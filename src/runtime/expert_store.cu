@@ -341,6 +341,11 @@ void ExpertStore::wait_compute(cudaStream_t compute)
     TRUSS_CUDA(cudaStreamWaitEvent(copy_, compute_mark_, 0));
 }
 
+void ExpertStore::gate(cudaEvent_t ev)
+{
+    if (ev) TRUSS_CUDA(cudaStreamWaitEvent(copy_, ev, 0));   // I7h: the copies issued next wait behind the caller's point
+}
+
 void ExpertStore::begin_stream(cudaStream_t compute)
 {
     prof_harvest();

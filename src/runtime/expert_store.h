@@ -105,6 +105,10 @@ public:
     // gave the ids already orders it), and signal(l, flag, seq) queues, behind every copy issued so far, a write of
     // seq to the device word flag, which a spin kernel on the compute stream waits for instead of acquire().
     void signal(int layer, int * flag, int seq);
+    // I7h (TRUSS_DOORBELL_SERIAL=1/4): the copy stream waits behind a compute-stream event the CALLER recorded, at
+    // a point it knows cannot sit behind the go wait these copies feed - unlike wait_compute() called at fetch()
+    // time from the driver thread, which races behind that very wait_plan and would cycle.
+    void gate(cudaEvent_t ev);
     void upload(void * dst, const void * src, size_t bytes);         // a small copy (pinned src) on the copy stream
     void acquire(int layer, cudaStream_t compute);                 // compute waits for layer l's copies
     void release(int layer, cudaStream_t compute);                 // compute is done with slot l % 2 (stream mode)

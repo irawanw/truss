@@ -24,6 +24,15 @@ void MoeExec::run_doorbell(const Call & c, bool cpu_on, bool fused, bool hint)
     engine::Profile * const pf = layers_[l].profiled ? prof_ : nullptr;
     Bell & b = bells_[l];
     const int seq = ++b.seq;
+    if (serial_gate_) {   // I7h (TRUSS_DOORBELL_SERIAL): this pass's copies wait for the compute stream up to HERE -
+        // recorded before the wait_plan this call enqueues, so the gate can never land behind the go wait those
+        // copies feed (wait_plan -> go -> copies -> gate -> wait_plan would hang; recording it at fetch() time on
+        // the driver thread races into exactly that). Slot seq % 2: the host enqueues at most one step ahead of
+        // the driver, so pass p+1's record cannot overwrite the slot serve() is about to gate on.
+        if (!b.serial_ev[seq & 1])
+            TRUSS_CUDA(cudaEventCreateWithFlags(&b.serial_ev[seq & 1], cudaEventDisableTiming));
+        TRUSS_CUDA(cudaEventRecord(b.serial_ev[seq & 1], g_.s));
+    }
     const int n_x = pub_x_lazy() && !cpu_on ? 0 : T * dm;
     if (fused) {
         // the hint's prediction goes along in the same launch; its weights were never read, so it needs no device

@@ -150,6 +150,9 @@ void MoeExec::serve(const Job & j, Bell & b)
     // copies is not ordered behind the copy stream; one that copies also waits for go, which the copy stream writes
     // behind its copies
     dbg_phase_ = 5;
+    // I7h (TRUSS_DOORBELL_SERIAL=1/4): the copies wait behind the compute point run_doorbell recorded for THIS pass
+    // (a queued window kernel of an earlier layer may still read a slot ring_put() is about to overwrite).
+    if (serial_gate_) store_->gate(b.serial_ev[j.seq & 1]);
     const bool copied = store_->fetch(l, gpu_ids.data(), (int) gpu_ids.size(), nullptr);
     // TRUSS_MOE_AUDIT=1 (I7b): per (layer, pass) every routed expert must be applied exactly once, with its weight -
     // by the GPU (the plan's mids) or by the CPU tier (a slot) - and the plan must not be raised over a meta table
@@ -183,8 +186,10 @@ void MoeExec::serve(const Job & j, Bell & b)
         if (chk % 2048 == 0)
             std::fprintf(stderr, "MOE_AUDIT: checks %ld violations %ld\n", chk, s_viol.load());
     }
-    if (copied) store_->signal(l, b.go, j.seq);   // go before the hints: this layer must not wait for the next one's
-    *(volatile int *) b.need_copy = copied ? j.seq : 0;
+    // I7h (TRUSS_DOORBELL_SERIAL=1/2): every layer's wait_plan also waits for go - go is signaled on the copy
+    // stream even when this call queued no copies, so each gemm lands behind every copy issued so far
+    if (copied || serial_go_) store_->signal(l, b.go, j.seq);   // go before the hints: this layer must not wait for the next one's
+    *(volatile int *) b.need_copy = (copied || serial_go_) ? j.seq : 0;
     std::atomic_thread_fence(std::memory_order_release);
     *(volatile int *) b.plan = j.seq;
     auto ms = [](auto a, auto c) { return std::chrono::duration<double, std::milli>(c - a).count(); };
