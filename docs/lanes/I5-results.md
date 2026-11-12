@@ -1,6 +1,6 @@
 # I5 — the batched cross-slot mixer under TRUSS_XSLOT (setup; no numbers yet)
 
-Written 01:45 by the I5 executor. **No window has been run for I5** — this file describes what is built and what the
+Written 01:20 by the I5 executor. **No window has been run for I5** — this file describes what is built and what the
 window measures; every number in it will come from the window run, which overwrites this file. Stage brief:
 `docs/LANES-EXECUTOR.md` Stage I5. Previous stage: `docs/lanes/I4-results.md` (teacher gate + layer bisect).
 
