@@ -65,3 +65,12 @@
   P2 undef W 22->0, tail 33.1->1.8 s, console 8->12; P3 undef W 11->95 (core exports no W + core lane hit
   4096=length). Flag kept off; second bug found: module core vs classic plugin lanes = execution order.
   Docs: docs/lanes/E2-results.md, out/e2_union_{lanes,control}.csv.
+- 20:05 W2 started (script only, not run). tools/lanes/window_w2.sh: W1 safety frame (24G canary, G-suffix caps,
+  sudo -n -pl, trap restores pm2 truss-x31-2gpu + 275 W on every exit, self timeout 1800, GPUs 1,2 only). Inside:
+  stop the :8115 proxy (exact PIDs) -> pm2 stop -> 8-slot server :8113 = served settings of selfopt_brain_2gpu.sh
+  except TRUSS_SLOTS=8 --n-ctx 65536 (8x8192 pos, REPORT-002 s8; --name lane8w2 so pkill can never hit the pm2
+  server; job-capped ${CAP_GB}G ceiling, cap>=56G gate after the stop) -> health 300s -> proxy :8115 --par 8 ->
+  P1-P3 B 8x3072 (quality.py --b-only) -> P1-P3 A one call 6000 (quality.py NEW --a-only: --max-tokens is the
+  shared budget, A must not split 8x750) -> per-slot decode lines + nvidia-smi --loop=2 util/power -> restore
+  (ours down, pm2 start, health, 275 W, served --par 1 proxy back) -> W2 DONE. bash -n ok; a-only path dry-ran
+  live with max_tokens 8 (A.html/meta.json written, proxy untouched). Not executed - planner launches.

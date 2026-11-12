@@ -51,8 +51,12 @@ AP.add_argument("--recheck-all", action="store_true", help="E1-fix: --recheck ov
 AP.add_argument("--proxy-url", default="http://127.0.0.1:8115/v1/chat/completions",
                 help="E2: B-side endpoint (point it at a second proxy instance, e.g. :8116 --core-first)")
 AP.add_argument("--b-only", action="store_true", help="E2: re-run only the B side; never touch or regenerate A")
+AP.add_argument("--a-only", action="store_true", help="W2: run only the A side (serial :8113); never call the "
+                                                      "proxy — its max_tokens is the A budget, not 8 lane budgets")
 AP.add_argument("--report-path", default="", help="E2: write the report here instead of docs/lanes/E1-quality.md")
 A = AP.parse_args()
+if A.a_only and A.b_only:
+    AP.error("--a-only and --b-only are mutually exclusive")
 
 DIRECT = "http://127.0.0.1:8113/v1/chat/completions"
 PROXY = "http://127.0.0.1:8115/v1/chat/completions"
@@ -277,20 +281,30 @@ def main():
             a_html = extract_html(a["text"])
             open(os.path.join(pdir, "A.raw.txt"), "w").write(a["text"])
             open(os.path.join(pdir, "A.html"), "w").write(a_html)
-        print(f"== {p}: B proxy {A.lanes} lanes", flush=True)
-        try:
-            b = run_b(prompt)
-        except Exception as e:
+        print(f"== {p}: {'A only' if A.a_only else 'B proxy %d lanes' % A.lanes}", flush=True)
+        if A.a_only:   # W2: A-only comparison run; the proxy is never called
             b = {"text": "", "tok": 0, "secs": 0.0, "finish": "", "lanes": [], "html": "", "receipt": "",
-                 "manifest": "", "lane_finish": {}, "truncated": f"0/{A.lanes}", "error": repr(e)}
-        open(os.path.join(pdir, "B.raw.txt"), "w").write(b["text"])   # client stream, debug only
-        open(os.path.join(pdir, "B.html"), "w").write(b["html"])      # E1-fix: from the proxy's saved file
-        for k, topic, text in b["lanes"]:                              # E1-fix: raw proxy lane texts
-            open(os.path.join(pdir, f"lane_{k}.txt"), "w").write(text)
-        if b.get("manifest") and os.path.exists(b["manifest"]):
-            shutil.copy(b["manifest"], os.path.join(pdir, "manifest.json"))   # W1 resolves lane paths here
+                 "manifest": "", "lane_finish": {}, "truncated": "0/0", "error": "skipped (a-only)"}
+        else:
+            try:
+                b = run_b(prompt)
+            except Exception as e:
+                b = {"text": "", "tok": 0, "secs": 0.0, "finish": "", "lanes": [], "html": "", "receipt": "",
+                     "manifest": "", "lane_finish": {}, "truncated": f"0/{A.lanes}", "error": repr(e)}
+        if not A.a_only:
+            open(os.path.join(pdir, "B.raw.txt"), "w").write(b["text"])   # client stream, debug only
+            open(os.path.join(pdir, "B.html"), "w").write(b["html"])      # E1-fix: from the proxy's saved file
+            for k, topic, text in b["lanes"]:                             # E1-fix: raw proxy lane texts
+                open(os.path.join(pdir, f"lane_{k}.txt"), "w").write(text)
+            if b.get("manifest") and os.path.exists(b["manifest"]):
+                shutil.copy(b["manifest"], os.path.join(pdir, "manifest.json"))   # W1 resolves lane paths here
         row = {"prompt": prompt}
-        sides = (("B", b["html"], b),) if A.b_only else (("A", a_html, a), ("B", b["html"], b))
+        if A.a_only:
+            sides = (("A", a_html, a),)
+        elif A.b_only:
+            sides = (("B", b["html"], b),)
+        else:
+            sides = (("A", a_html, a), ("B", b["html"], b))
         for side, html, res in sides:
             scripts = extract_scripts(html)
             chk = node_check(scripts, pdir)
@@ -311,10 +325,10 @@ def main():
                   f"syntax_ok={row[side]['syntax_ok']} undefW={row[side]['undef_count']} errors={len(errs)} "
                   f"truncated={row[side]['truncated']}", flush=True)
         json.dump(row, open(os.path.join(pdir, "meta.json"), "w"), indent=1)
-        if not A.no_publish and not A.b_only:   # E2: b-only has no A side; publish stays an E1 step
+        if not A.no_publish and not A.b_only and not A.a_only:   # E2/W2: partial runs do not publish
             publish(pdir, p)
         rows[p] = row
-    if not A.b_only:   # E2: the B-only rerun writes meta.json only; E2-results.md is written by hand
+    if not A.b_only and not A.a_only:   # partial runs write meta.json only; reports are written by hand
         report(rows)
 
 
