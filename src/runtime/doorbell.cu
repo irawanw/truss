@@ -24,7 +24,7 @@ __global__ void publish_kernel(const int * ids, const int * pred, const float * 
 __global__ void spin_kernel(const volatile int * flag, int seq)
 {
     while (*flag < seq) __nanosleep(256);
-    __threadfence();
+    __threadfence_system();   // I7: the flag may be a mapped HOST word - a device-scope fence cannot acquire host writes
 }
 
 __global__ void wait_plan_kernel(const volatile int * plan, const volatile int * need_copy, const volatile int * go,
@@ -43,9 +43,19 @@ __global__ void wait_plan_kernel(const volatile int * plan, const volatile int *
     for (int i = threadIdx.x; i < n; i += blockDim.x) dst[i] = mapped_ids[i];
 }
 
-// x is mapped host memory: 16-byte reads (a quarter of the PCIe read requests of 4-byte ones)
-__global__ void add_mapped_kernel(float * y, const float * x, int n)
+// x is mapped host memory: 16-byte reads (a quarter of the PCIe read requests of 4-byte ones).
+// I7 (the CPU-tier race, docs/lanes/i7-notes.md): the spin and the read MUST be one kernel. The old join launched
+// spin_kernel (flag: mapped host word cpu_done) and this reader separately - a kernel-boundary order says nothing
+// about when HOST writes become visible, and the reader's cached loads could hit L2 lines of the same reused b.y
+// from the previous pass. So: thread 0 of EVERY block spins the volatile flag, takes a SYSTEM-scope acquire, and
+// only then may the block read x - the same acquire wait_plan_kernel uses for the host's plan.
+__global__ void spin_add_mapped_kernel(float * y, const float * x, int n, const volatile int * flag, int seq)
 {
+    if (threadIdx.x == 0) {
+        while (*flag < seq) __nanosleep(128);
+        __threadfence_system();
+    }
+    __syncthreads();
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (4 * i + 3 < n) {
         const float4 v = reinterpret_cast<const float4 *>(x)[i];
@@ -80,9 +90,9 @@ void wait_plan(const volatile int * plan, const volatile int * need_copy, const 
     TRUSS_CUDA(cudaGetLastError());
 }
 
-void add_mapped(float * y, const float * x, int n, cudaStream_t stream)
+void spin_add_mapped(float * y, const float * x, int n, const volatile int * flag, int seq, cudaStream_t stream)
 {
-    add_mapped_kernel<<<((n + 3) / 4 + 255) / 256, 256, 0, stream>>>(y, x, n);
+    spin_add_mapped_kernel<<<((n + 3) / 4 + 255) / 256, 256, 0, stream>>>(y, x, n, flag, seq);
     TRUSS_CUDA(cudaGetLastError());
 }
 

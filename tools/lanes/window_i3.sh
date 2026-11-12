@@ -9,6 +9,10 @@
 #         i4  the 6ea23c8 bench (build-dsv41-i4, executor-prebuilt; else built here, CPU, background) - same gate
 #         cp0 CPU_TRELLIS=0 - the I4-audit suspect (CPU-tier expert serving) A/B
 #     report docs/lanes/i6-results.md (determinism verdict + per-arm sections); TRACKER/LOG written by the window.
+#     MODE=I7 timeout 1800 bash tools/lanes/window_i3.sh      I7: the CPU-tier join FIX gate - three arms, SIZES=8,
+#         d0 (CPU_DYNAMIC=0 control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2
+#         max_logit_diff < 0.1; then golden 7 configs twice + byte-compare on build-i7g/engine_golden (GOLDEN=1
+#         default; its OWN libtruss.so - build-dsv41's live one is never touched). report docs/lanes/i7-results.md.
 #
 # I4 (the default here): the bench runs the NON-CASCADING gate - every step feeds BOTH arms the solo arm's token - and
 #   logs per row and step both argmax ids, the solo top1-top2 margin and the max |logit diff| ($LOGD/xslot-gate.csv).
@@ -65,8 +69,11 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # I6: MODE=I6 runs the S=8 bug hunt - the same gate TWICE (determinism or race), the layer dump at the first
 # margin>0.5 step, the SAME gate on a 6ea23c8 build (present there or not) and a CPU_TRELLIS=0 A/B. Everything
 # else (restore, budget, report machinery) is shared with I5 mode, which stays the default.
+# I7: MODE=I7 gates the CPU-tier handshake FIX (docs/lanes/i7-notes.md): d0 (CPU_DYNAMIC=0, the suspect-(c)
+# control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2 max_logit_diff < 0.1; golden 7/7
+# (GOLDEN=1 default, engine_golden from build-i7g - its OWN libtruss.so, build-dsv41's live one is never touched).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -79,7 +86,9 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
+BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
 export TEACHER DUMP LOGD RESULTS
 DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
 D=$HOME/ML_projects/flashnext
@@ -195,15 +204,22 @@ CAP_GB=$(cap_gib)
 say "ceiling right now ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
 
 ST_BENCH=NOT_RUN
-# The arm list: "<name>:<mixer>:<dump>:<solo2>:<bench>:<cpu_trellis>". I5 = the mixer A/B (unchanged).
+# The arm list: "<name>:<mixer>:<dump>:<solo2>:<bench>:<cpu_trellis>[:<cpu_dynamic>]". I5 = the mixer A/B (unchanged).
 # I6 = the S=8 bug hunt, five arms, all SIZES=8 (the bug is S=8-only):
 #   r1  current build, mixer=1, teacher gate + the teacher-fed solo2 floor      (gate log #1)
 #   r2  the SAME again - compare r1/r2 gate CSVs: same row/step/tokens = DETERMINISTIC, moved = RACE
 #   dmp current build, TRUSS_XSLOT_DUMP=all -> layer bisect at the first margin>0.5 step (row 5 step 4)
 #   i4  the 6ea23c8 bench, same prompts/steps/env -> present there or not (old bench: no --solo2 flag)
 #   cp0 CPU_TRELLIS=0 - the I4-audit suspect (CPU-tier expert serving): bug gone => localized to the CPU tier
+# I7 = the CPU-tier handshake fix gate, three arms, SIZES=8, all with the teacher gate + teacher-fed solo2:
+#   d0   CPU_DYNAMIC=0 - the suspect-(c) control: with the fix it should read like fix; without, like r1 (MOVED bug)
+#   fix  the fixed build (spin_add_mapped join, docs/lanes/i7-notes.md)
+#   fix2 the fix again - the pair must AGREE and both must have solo2 max_logit_diff < 0.1 (the gate)
 if [ "$MODE" = I6 ]; then
     ARMS=${ARMS:-"r1:1:none:1:cur:1 r2:1:none:0:cur:1 dmp:1:all:0:cur:1 i4:1:all:0:i4:1 cp0:1:none:0:cur:0"}
+    ARM_MIN_FIRST=480; ARM_MIN_LATER=300; ARM_TOFF=40
+elif [ "$MODE" = I7 ]; then
+    ARMS=${ARMS:-"d0:1:none:1:cur:1:0 fix:1:none:1:cur:1:1 fix2:1:none:1:cur:1:1"}
     ARM_MIN_FIRST=480; ARM_MIN_LATER=300; ARM_TOFF=40
 else
     _CT=${CPU_TRELLIS:-1}
@@ -226,7 +242,8 @@ fi
 
 : > "$LOGD/arms.txt"           # "<arm> <status> <logdir>" per arm, read by the report step
 for SPEC in $ARMS; do
-    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT <<< "$SPEC"
+    IFS=: read -r NAME MIXER ADUMP ASOLO2 ABENCH ACT ADYN <<< "$SPEC"
+    ADYN=${ADYN:-${CPU_DYNAMIC:-1}}   # I7: per-arm CPU_DYNAMIC (the 7th spec field); other modes keep the global default
     [ "$ABENCH" = i4 ] && ABENCH="$BENCH_I4" || ABENCH="$BENCH"
     if [ "$NAME" = i4 ] && [ ! -x "$ABENCH" ]; then         # join the background build before this arm
         [ -n "$BUILD_I4_PID" ] && { say "i4 arm: waiting for the background build (pid $BUILD_I4_PID)";
@@ -262,7 +279,7 @@ for SPEC in $ARMS; do
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
-        TRUSS_CPU_TRELLIS="$ACT" TRUSS_CPU_DYNAMIC="${CPU_DYNAMIC:-1}" TRUSS_PCIE_FRAC=0.2 \
+        TRUSS_CPU_TRELLIS="$ACT" TRUSS_CPU_DYNAMIC="$ADYN" TRUSS_PCIE_FRAC=0.2 \
         TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
         TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
@@ -273,7 +290,7 @@ for SPEC in $ARMS; do
         > "$AD/xslot.log" 2> "$AD/xslot.err" &
     BENCH_PID=$!
     say "arm $NAME: bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN \
-sizes=$SIZES teacher=$TEACHER solo2=$ASOLO2 dump=$ADUMP mixer=$MIXER cpu_trellis=$ACT bench=${ABENCH#$REPO/})"
+sizes=$SIZES teacher=$TEACHER solo2=$ASOLO2 dump=$ADUMP mixer=$MIXER cpu_trellis=$ACT cpu_dynamic=$ADYN bench=${ABENCH#$REPO/})"
     BENCH_RC=0
     wait "$BENCH_PID" || BENCH_RC=$?
     BENCH_PID=""
@@ -315,6 +332,9 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         dmp) ALABEL="I6 arm dmp (current build, TRUSS_XSLOT_DUMP=all: layer bisect at the first margin>0.5 step)" ;;
         i4) ALABEL="I6 arm i4 (the 6ea23c8 build, same S=8 teacher gate - present there or not)" ;;
         cp0) ALABEL="I6 arm cp0 (current build, CPU_TRELLIS=0: the CPU-tier expert-serving A/B)" ;;
+        d0) ALABEL="I7 arm d0 (fixed build, CPU_DYNAMIC=0: the suspect-(c) control - static split, same join)" ;;
+        fix) ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)" ;;
+        fix2) ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)" ;;
         *) ALABEL="$TAG arm $ARM" ;;
     esac
     PART="$LOGD/part-$ARM.md"
@@ -594,12 +614,13 @@ PY
     say "arm $ARM: report part $PART"
 done
 
-# ---- I6 (offline, CPU only): the determinism pair - r1 vs r2, same build, same env, two processes -----------
+# ---- determinism pair (offline, CPU only): I6 r1 vs r2, I7 fix vs fix2 - same build, same env, two processes -----
 DET_LINE="n/a"
-if [ "$MODE" = I6 ]; then
-    python3 - "$LOGD" <<'PY' || true
-import sys
-LOGD = sys.argv[1]
+if [ "$MODE" = I6 ]; then DET_A=r1; DET_B=r2; elif [ "$MODE" = I7 ]; then DET_A=fix; DET_B=fix2; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ]; then
+    python3 - "$LOGD" "$DET_A" "$DET_B" <<'PY' || true
+import sys, os
+LOGD, A, B = sys.argv[1], sys.argv[2], sys.argv[3]
 def load(p):
     try:
         out = {}
@@ -610,11 +631,12 @@ def load(p):
         return out
     except OSError:
         return None
-a, b = load(f"{LOGD}/r1/xslot-gate.csv"), load(f"{LOGD}/r2/xslot-gate.csv")
-md = ["## I6 determinism pair - the SAME build, same env, same prompts, run twice in this window", ""]
+a, b = load(f"{LOGD}/{A}/xslot-gate.csv"), load(f"{LOGD}/{B}/xslot-gate.csv")
+md = [f"## Determinism pair - the SAME build, same env, same prompts, run twice in this window ({A} vs {B})", ""]
+token = "NOT_COMPARABLE"
 if a is None or b is None:
-    md.append("NOT COMPARABLE: one of the two gate logs is missing (r1 %s, r2 %s)."
-              % ("ok" if a is not None else "MISSING", "ok" if b is not None else "MISSING"))
+    md.append("NOT COMPARABLE: one of the two gate logs is missing (%s %s, %s %s)."
+              % (A, "ok" if a is not None else "MISSING", B, "ok" if b is not None else "MISSING"))
 else:
     ka, kb = set(a), set(b)
     big_a = sorted(k for k in ka if a[k][2] > 0.5)
@@ -623,40 +645,101 @@ else:
     # and legitimately move between processes)
     same_big = big_a == big_b and all(a[k][:2] == b[k][:2] for k in big_a)
     if big_a and big_b and same_big:
+        token = "DETERMINISTIC"
         verdict = ("DETERMINISTIC - the margin>0.5 mismatches are the SAME rows/steps and SAME tokens in both "
                    "processes: a RACE is ruled out, this is a reproducible data-dependent divergence")
     elif not big_a and not big_b:
-        verdict = "NO BUG CLASS in either run - every mismatch in both runs is a near-tie (solo margin < 0.5)"
+        token = "NO_BUG_CLASS"
+        verdict = ("NO BUG CLASS in either run - every mismatch in both runs is a near-tie (solo margin < 0.5): "
+                   "no margin>0.5 divergence at all")
     elif big_a and big_b:
-        verdict = ("MOVED - the two runs disagree on the margin>0.5 mismatches (r1 %s, r2 %s): timing-sensitive, "
-                   "points at a RACE" % (big_a, big_b))
+        token = "MOVED"
+        verdict = ("MOVED - the two runs disagree on the margin>0.5 mismatches (%s %s, %s %s): timing-sensitive, "
+                   "points at a RACE" % (A, big_a, B, big_b))
     else:
-        verdict = ("ONE-SIDED - a margin>0.5 mismatch appeared in only one run (r1 %s, r2 %s): timing-sensitive, "
-                   "points at a RACE" % (big_a or "none", big_b or "none"))
+        token = "ONE_SIDED"
+        verdict = ("ONE-SIDED - a margin>0.5 mismatch appeared in only one run (%s %s, %s %s): timing-sensitive, "
+                   "points at a RACE" % (A, big_a or "none", B, big_b or "none"))
     md += [f"**Verdict: {verdict}.**", ""]
-    md += ["| S | row | step | r1: want/got solo_margin maxdiff | r2: want/got solo_margin maxdiff |", "|---|---|---|---|---|"]
+    md += [f"| S | row | step | {A}: want/got solo_margin maxdiff | {B}: want/got solo_margin maxdiff |",
+           "|---|---|---|---|---|"]
     for k in sorted(ka | kb):
         va = f"{a[k][0]}/{a[k][1]} {a[k][2]:.4f} {a[k][3]:.3g}" if k in a else "-"
         vb = f"{b[k][0]}/{b[k][1]} {b[k][2]:.4f} {b[k][3]:.3g}" if k in b else "-"
         md.append(f"| {k[0]} | {k[1]} | {k[2]} | {va} | {vb} |")
-    md += ["", f"- margin>0.5 (BUG-class) mismatches: r1 {big_a or 'none'}, r2 {big_b or 'none'}; "
-           f"all mismatches r1 {len(ka)}, r2 {len(kb)}."]
-try:
+    md += ["", f"- margin>0.5 (BUG-class) mismatches: {A} {big_a or 'none'}, {B} {big_b or 'none'}; "
+           f"all mismatches {A} {len(ka)}, {B} {len(kb)}."]
+if os.path.exists(f"{LOGD}/i4/xslot-gate.csv"):   # I6 only: the 6ea23c8 verdict line
     n = sum(1 for r in (ln.strip().split(",") for ln in open(f"{LOGD}/i4/xslot-gate.csv"))
             if len(r) >= 11 and r[10] == "0" and float(r[6]) > 0.5)
     md += ["", f"- 6ea23c8 (the i4 arm): {n} mismatches with solo margin > 0.5 -> the bug is "
            + ("PRESENT there too (not a regression since I4)." if n else "ABSENT there (regression since I4).")]
-except OSError:
-    md += ["", "- 6ea23c8 (the i4 arm): no gate log - not comparable."]
+md += ["", f"VERDICT_TOKEN: {token}"]
 open(f"{LOGD}/determinism.md", "w").write("\n".join(md) + "\n")
 PY
-    DET_LINE=$(grep -o "Verdict: [A-Z]*" "$LOGD/determinism.md" 2>/dev/null | head -1 | cut -d" " -f2)
+    DET_LINE=$(grep -o "VERDICT_TOKEN: [A-Z_]*" "$LOGD/determinism.md" 2>/dev/null | head -1 | cut -d" " -f2)
     DET_LINE=${DET_LINE:-NOT_COMPARABLE}
+fi
+
+# ---- I7: golden on the fixed build (GPU, in-window; build-i7g has its OWN libtruss.so, build-dsv41's live one
+# is never touched) - run the 7 configs twice and byte-compare, plus the gate numbers from the arm logs ----------
+GOLDEN_LINE="n/a"
+solo2_max() { { grep -h "arm=solo2" "$LOGD/$1/xslot.log" 2>/dev/null | grep -o "max_logit_diff=[0-9.eE+-]*" | tail -1 | cut -d= -f2; } || true; }
+pass_ms_x() { { grep -h "arm=xrows pass_ms" "$LOGD/$1/xslot.log" 2>/dev/null | grep -o "pass_ms mean=[0-9.]*" | tail -1 | cut -d= -f2; } || true; }
+GATE_LINE="n/a"
+if [ "$MODE" = I7 ]; then
+    if [ "$GOLDEN" = 1 ] && [ -x "$BENCH_GOLDEN" ]; then
+        GT=$(( ($(remain) - 90) / 2 )); if [ "$GT" -gt 600 ]; then GT=600; elif [ "$GT" -lt 90 ]; then GT=90; fi
+        say "golden: run.sh on $REPO/build-i7g twice + byte-compare (<=${GT}s each, GPUs 1,2)"
+        env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID timeout "$GT" \
+            bash "$REPO/tests/golden/run.sh" "$REPO/build-i7g" "$LOGD/golden-a" > "$LOGD/golden-a.log" 2>&1 || true
+        env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID timeout "$GT" \
+            bash "$REPO/tests/golden/run.sh" "$REPO/build-i7g" "$LOGD/golden-b" > "$LOGD/golden-b.log" 2>&1 || true
+        bash "$REPO/tests/golden/run.sh" compare "$LOGD/golden-a" "$LOGD/golden-b" > "$LOGD/golden-compare.log" 2>&1 || true
+        G_OKA=$(grep -c "^ok " "$LOGD/golden-a.log" 2>/dev/null || true)
+        G_OKB=$(grep -c "^ok " "$LOGD/golden-b.log" 2>/dev/null || true)
+        G_ID=$(grep -c "^IDENTICAL " "$LOGD/golden-compare.log" 2>/dev/null || true)
+        G_DF=$(grep -c "^DIFFER " "$LOGD/golden-compare.log" 2>/dev/null || true)
+        GOLDEN_LINE="${G_ID} identical, ${G_DF} differ, ok ${G_OKA}/${G_OKB} (configs: $(awk '$1 == "ok" || $1 == "FAIL" {printf "%s ", $2}' "$LOGD/golden-a.log" 2>/dev/null))"
+        say "golden: $GOLDEN_LINE"
+    elif [ "$GOLDEN" = 1 ]; then
+        GOLDEN_LINE="n/a (no $BENCH_GOLDEN - build it on CPU: cmake --build $REPO/build-i7g --target engine_golden)"
+        say "golden SKIP: $BENCH_GOLDEN missing"
+    fi
+    S2_D0=$(solo2_max d0); S2_FIX=$(solo2_max fix); S2_FIX2=$(solo2_max fix2)
+    PM_D0=$(pass_ms_x d0); PM_FIX=$(pass_ms_x fix); PM_FIX2=$(pass_ms_x fix2)
+    if [ -n "$S2_FIX" ] && [ -n "$S2_FIX2" ] && awk -v a="$S2_FIX" -v b="$S2_FIX2" 'BEGIN{exit !(a+0 < 0.1 && b+0 < 0.1)}'; then
+        GATE_LINE=PASS
+    elif [ -n "$S2_FIX" ] || [ -n "$S2_FIX2" ]; then
+        GATE_LINE=FAIL
+    fi
 fi
 
 # ---- the merged report: one section per arm, both measured in this one window ------------------------------
 {
-    if [ "$MODE" = I6 ]; then
+    if [ "$MODE" = I7 ]; then
+        echo "# I7 - the CPU-tier doorbell join fixed: gate = fix AND fix2 solo2 max_logit_diff < 0.1"
+        echo ""
+        echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. The fix (docs/lanes/i7-notes.md): the CPU rows"
+        echo "join is ONE kernel (\`spin_add_mapped\`) whose every block takes a system-scope acquire on \`cpu_done\`"
+        echo "before reading the reused mapped \`b.y\` - before, the spin and the reads were separate kernels, so the"
+        echo "reads could hit L2 lines of the PREVIOUS pass's rows while the flag already read \`seq\`."
+        echo "All arms: S=8, teacher gate, teacher-fed solo2, CPU_TRELLIS=1; \`d0\` = CPU_DYNAMIC=0 (suspect-(c) control)."
+        echo ""
+        echo "**Gate: $GATE_LINE** (fix and fix2 both solo2 max_logit_diff < 0.1); fix vs fix2 pair: \`$DET_LINE\`."
+        echo ""
+        echo "| arm | CPU_DYNAMIC | solo2 max_logit_diff (gate < 0.1) | pass_ms mean xrows | margin>0.5 mismatches | status |"
+        echo "|---|---|---|---|---|---|"
+        for A in d0 fix fix2; do
+            AST=$(awk -v a="$A" '$1 == a { print $2 }' "$LOGD/arms.txt" 2>/dev/null)
+            ABIG=$( { awk -F, '$11=="0" && $7+0>0.5' "$LOGD/$A/xslot-gate.csv" 2>/dev/null | wc -l; } || true)
+            echo "| $A | $([ "$A" = d0 ] && echo 0 || echo 1) | $(v=$(solo2_max "$A"); echo "${v:--}") | $(v=$(pass_ms_x "$A"); echo "${v:--}") | ${ABIG:-0} | ${AST:-no-arm} |"
+        done
+        echo ""
+        echo "golden (the fixed build, 7 configs run twice and byte-compared): $GOLDEN_LINE"
+        echo ""
+        [ -f "$LOGD/determinism.md" ] && cat "$LOGD/determinism.md" && echo ""
+    elif [ "$MODE" = I6 ]; then
         echo "# I6 - the S=8 teacher-gate bug: determinism, layer bisect, and the 6ea23c8 A/B"
         echo ""
         echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. All arms: S=8 only (the bug is S=8-only),"
@@ -712,7 +795,31 @@ if [ "$MODE" = I6 ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I6 ]; then
+# ---- I7: TRACKER row + LOG line - append only, measured values ----------------------------------------------
+if [ "$MODE" = I7 ] && [ -n "$PARTS" ]; then
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I7: CPU-tier join fixed (spin_add_mapped) - gate $GATE_LINE (measured) | "
+        echo -n "$ST_BENCH at S=8 x$STEPS teacher gate + teacher-fed solo2; solo2 max_logit_diff d0=${S2_D0:-n/a} "
+        echo -n "fix=${S2_FIX:-n/a} fix2=${S2_FIX2:-n/a} (gate fix&fix2 < 0.1 = $GATE_LINE); fix vs fix2 = $DET_LINE; "
+        echo -n "pass_ms mean xrows d0=${PM_D0:-n/a} fix=${PM_FIX:-n/a} fix2=${PM_FIX2:-n/a}; golden: $GOLDEN_LINE; "
+        echo "table docs/lanes/i7-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I7 window run (planner launched): bench=$ST_BENCH at S=8 x$STEPS teacher gate; "
+        echo -n "solo2 max_logit_diff d0=${S2_D0:-n/a} fix=${S2_FIX:-n/a} fix2=${S2_FIX2:-n/a} -> gate $GATE_LINE; "
+        echo -n "fix vs fix2 pair $DET_LINE; pass_ms xrows d0=${PM_D0:-n/a} fix=${PM_FIX:-n/a} fix2=${PM_FIX2:-n/a}; "
+        echo -n "golden $GOLDEN_LINE; table docs/lanes/i7-results.md; raw $LOGD."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "TRACKER row $NROW + LOG line written"
+fi
+
+if [ "$MODE" = I7 ]; then
+    echo "I7 DONE bench=$ST_BENCH gate=$GATE_LINE solo2max=[d0=${S2_D0:-n/a} fix=${S2_FIX:-n/a} fix2=${S2_FIX2:-n/a}] pass_ms=[d0=${PM_D0:-n/a} fix=${PM_FIX:-n/a} fix2=${PM_FIX2:-n/a}] det_fix_pair=$DET_LINE golden=[$GOLDEN_LINE] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I6 ]; then
     I4ST=$(awk '$1 == "i4" { print $2 }' "$LOGD/arms.txt")
     I4N=$(awk -F, '$11=="0" && $7+0>0.5' "$LOGD/i4/xslot-gate.csv" 2>/dev/null | wc -l)
     I4V="n/a"; [ "$I4ST" = OK ] && { [ "$I4N" -gt 0 ] && I4V=present || I4V=absent; }

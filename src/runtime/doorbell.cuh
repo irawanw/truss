@@ -5,8 +5,9 @@
 //   publish       the GPU copies the layer's routing (ids, the next layer's predicted ids, weights) and FFN input rows
 //                 into mapped pinned host memory, then raises the layer's doorbell (a mapped int = the pass's seq);
 //   spin_until    a one-thread kernel holds the stream until a flag reaches seq: the "go" word the copy stream writes
-//                 after the layer's expert copies, or the CPU tier's done flag;
-//   add_mapped    routed += the CPU tier's rows, read from mapped host memory.
+//                 after the layer's expert copies;
+//   spin_add_mapped  routed += the CPU tier's rows from mapped host memory, acquiring the done flag in the SAME
+//                 kernel as the reads (I7).
 // A host driver thread (qwen4exp::Forward) spins on each doorbell, splits the experts, issues the copies and the CPU
 // work, and raises the flags. Flags only increase (seq per pass), so no reset is needed between passes.
 #pragma once
@@ -29,7 +30,9 @@ void spin_until(const volatile int * flag, int seq, cudaStream_t stream);
 void wait_plan(const volatile int * plan, const volatile int * need_copy, const volatile int * go, int seq,
                const int * mapped_ids, int * dst, int n, cudaStream_t stream);
 
-// y [n] += x [n], x in mapped host memory
-void add_mapped(float * y, const float * x, int n, cudaStream_t stream);
+// y [n] += x [n] with x in mapped host memory, AFTER the mapped host word flag reaches seq: the spin and the reads
+// are ONE kernel and every block takes a __threadfence_system() acquire between them (I7 - the CPU tier's rows must
+// not be read from stale L2 lines of the reused buffer; see docs/lanes/i7-notes.md).
+void spin_add_mapped(float * y, const float * x, int n, const volatile int * flag, int seq, cudaStream_t stream);
 
 }  // namespace truss::runtime

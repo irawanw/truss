@@ -184,8 +184,10 @@ void MoeExec::run(const Call & c)
     if (!shared_done) shared();
     if (pf) pf->record(ml, 5, g_.s);   // the CPU tier's join (its spin is the section)
     if (cpu_rows_ < 0) {   // doorbell path: wait for the CPU tier's rows (mapped) and add them
-        runtime::spin_until(bells_[l].cpu_done, bells_[l].seq, g_.s);
-        runtime::add_mapped(c.routed, bells_[l].y, -cpu_rows_ * k_.d_model, g_.s);
+        // I7: ONE kernel for the flag and the reads - the old spin_until + add_mapped pair let the reader hit stale
+        // L2 lines of the reused b.y (host writes are only acquired by a system-scope fence in the READING kernel).
+        runtime::spin_add_mapped(c.routed, bells_[l].y, -cpu_rows_ * k_.d_model, bells_[l].cpu_done, bells_[l].seq,
+                                 g_.s);
         cpu_rows_ = 0;
     }
     // recorded on every path: elapsed time between a recorded and a never-recorded event reads garbage
