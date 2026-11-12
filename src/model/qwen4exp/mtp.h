@@ -51,6 +51,8 @@ private:
         float * pending_h = nullptr;      // hidden state [hc][d] of the last committed row
         bool has_pending = false;
         bool dc_on = false;               // a deferred commit of dc_T rows at dc_pos0
+        bool dc_parked = false;           // I8: on_accept already stored its rows in res_keep (a cross-slot verify
+                                          // pass: the residual holds every slot's rows, not this window's at row 0)
         int dc_pos0 = 0, dc_T = 0, dc_delta = 0;
         std::vector<int32_t> dc_tokens;
         bool ahead = false;               // draft() already computed the next commit's first row

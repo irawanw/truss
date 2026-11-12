@@ -106,7 +106,8 @@ void Stage::run_chunk(const int32_t * tokens, int pos0, int T, const LayerHook &
 // its own slot, and no verify window / drafter / 3-D position exists on this path.
 // I4: `hook` is run_chunk's LayerHook (residual after each layer, device rows, with a g.sync() before it) - only the
 // xslot bench passes one, to dump a row's hidden state after a layer and bisect a cross-slot pass by layer.
-void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T, const LayerHook & hook)
+void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T, const LayerHook & hook,
+                     bool tentative)
 {
     require(o_.xslot, "run_rows() needs Options::xslot (TRUSS_XSLOT=1)");
     require(T > 0 && T <= max_chunk_, "cross-slot pass of " + std::to_string(T) + " rows (max " +
@@ -117,8 +118,16 @@ void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * r
     for (int t = 0; t < T; ++t) {
         require(row_slot[t] >= 0 && row_slot[t] < (int) slots_.size(), "run_rows(): no such slot");
         require(row_pos[t] + 1 <= seq_ctx_, "cross-slot row past this slot's seq_ctx");
-        for (int u = 0; u < t; ++u)
-            require(row_slot[u] != row_slot[t], "run_rows(): two rows of one pass name the same slot");
+        if (tentative) {   // I8: one GROUP of rows per slot (its verify window): slots ascending, positions consecutive
+            if (t) {
+                require(row_slot[t] >= row_slot[t - 1], "run_rows(): tentative rows must be grouped by slot, ascending");
+                if (row_slot[t] == row_slot[t - 1])
+                    require(row_pos[t] == row_pos[t - 1] + 1,
+                            "run_rows(): tentative rows of one slot must sit at consecutive positions");
+            }
+        } else
+            for (int u = 0; u < t; ++u)
+                require(row_slot[u] != row_slot[t], "run_rows(): two rows of one pass name the same slot");
         pmin = std::min(pmin, row_pos[t]), pmax = std::max(pmax, row_pos[t]);
     }
     if (moe_) moe_->check_driver();
@@ -130,7 +139,7 @@ void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * r
     int * dev = g_.sc->alloc<int>(2 * (size_t) T);
     TRUSS_CUDA(cudaMemcpyAsync(dev, row_slot, sizeof(int) * T, cudaMemcpyHostToDevice, g_.s));
     TRUSS_CUDA(cudaMemcpyAsync(dev + T, row_pos, sizeof(int) * T, cudaMemcpyHostToDevice, g_.s));
-    const Chunk c{ tokens, pmin, T, row_slot[0], false, false, nullptr, 0, ChunkExtra{},
+    const Chunk c{ tokens, pmin, T, row_slot[0], tentative, false, nullptr, 0, ChunkExtra{},
                    dev, dev + T, row_slot, row_pos };
     const size_t row_bytes = sizeof(float) * (size_t) T * fam_.res_width();
     if (first_) {
@@ -156,6 +165,20 @@ void Stage::run_rows(const int32_t * tokens, const int * row_slot, const int * r
     }
     prof_->flush(T, -1);
     ss.last_T = T;   // head(0, T) reads this pass's rows, like after run_chunk
+    if (tentative) {   // I8: open each involved slot's verify window over its group (row0: its rows in the residual)
+        for (int t0 = 0; t0 < T; ) {
+            int t1 = t0 + 1;
+            while (t1 < T && row_slot[t1] == row_slot[t0]) ++t1;
+            SlotState & sr = slots_[row_slot[t0]];
+            require(!sr.open, "run_rows(): slot " + std::to_string(row_slot[t0]) + " already has an open verify window");
+            sr.vw_tokens.assign(tokens + t0, tokens + t1);
+            sr.vw = { row_pos[t0], t1 - t0, sr.vw_tokens.data() };
+            sr.vw.row0 = t0;
+            sr.open = true;
+            t0 = t1;
+        }
+        return;   // nothing commits: accept(n) commits each window's first n rows
+    }
     for (int t = 0; t < T; ++t)   // each row's token is committed to its OWN slot
         for (Stateful * s : states_) s->commit(*this, row_slot[t], tokens + t, 1);
 }

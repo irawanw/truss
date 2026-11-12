@@ -19,6 +19,9 @@ class Stage;
 struct Window {   // the open verify window of a slot on a stage
     int pos0 = 0, T = 0;
     const int32_t * tokens = nullptr;
+    // I8: a cross-slot verify pass (Stage::run_rows tentative) - the window's rows sit at this row offset in the
+    // pass's residual (the drafter's deferred commit reads its rows from there). 0: the window owns the residual.
+    int row0 = 0;
 };
 
 // A cross-slot batched pass (Options::xslot, I3): the chunk's rows belong to DIFFERENT sequence slots - row t is one

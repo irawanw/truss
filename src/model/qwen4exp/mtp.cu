@@ -144,6 +144,11 @@ void MtpDrafter::on_accept(engine::Stage & st, int slot, int n, const engine::Wi
     Slot & s = s_[slot];
     s.dc_on = n > 0, s.dc_pos0 = w.pos0, s.dc_T = n, s.dc_delta = st.rope_delta();
     s.dc_tokens.assign(w.tokens, w.tokens + n);
+    s.dc_parked = false;
+    if (n > 0 && w.row0) {   // I8 cross-slot verify pass: park THIS slot's rows now, from their row offset
+        st.gpu().copy(s.res_keep, st.small_res() + (size_t) w.row0 * c_.hc_dim(), (size_t) n * c_.hc_dim());
+        s.dc_parked = true;
+    }
 }
 
 void MtpDrafter::flush(engine::Stage & st, int slot)
@@ -160,21 +165,22 @@ void MtpDrafter::flush(engine::Stage & st, int slot)
 void MtpDrafter::park(engine::Stage & st, int slot)
 {
     const Slot & s = s_[slot];
-    if (s.dc_on) st.gpu().copy(s.res_keep, st.small_res(), (size_t) s.dc_T * c_.hc_dim());
+    if (s.dc_on && !s.dc_parked) st.gpu().copy(s.res_keep, st.small_res(), (size_t) s.dc_T * c_.hc_dim());
 }
 
 void MtpDrafter::unpark(engine::Stage & st, int slot)
 {
-    const Slot & s = s_[slot];
+    Slot & s = s_[slot];
     if (!s.dc_on) return;
     st.gpu().copy(st.small_res(), s.res_keep, (size_t) s.dc_T * c_.hc_dim());
     st.use_small();
+    s.dc_parked = false;   // the rows live in small_res now
 }
 
 void MtpDrafter::reset(engine::Stage &, int slot)
 {
     Slot & s = s_[slot];
-    s.has_pending = false, s.dc_on = false, s.ahead = false;
+    s.has_pending = false, s.dc_on = false, s.dc_parked = false, s.ahead = false;
 }
 
 void MtpDrafter::accept(engine::Stage &, int, int, const engine::Window &) {}   // the block never runs a window

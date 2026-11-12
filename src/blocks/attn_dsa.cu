@@ -70,10 +70,23 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
     half * att16 = sc.alloc<half>((size_t) T * H * D);
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     lin_.lin_multi({ { w_.q, qfull }, { w_.k, k }, { w_.v, v }, { w_.idx_q, iq }, { w_.idx_k, ik } }, ia, T);
-    engine::require(!rows || (!tentative && !rp.pos3), "Dsa: a cross-slot pass is text-only and never tentative");
+    engine::require(!rows || !rp.pos3, "Dsa: a cross-slot pass is text-only");
+    engine::require(!rows || !tentative || !rows->batched,
+                    "Dsa: a tentative cross-slot pass needs the per-row path (TRUSS_XSLOT_MIXER=0)");
     if (tentative) {
-        g.copy(L.partial_snap, L.idx_partial, partial_floats());
-        g.copy(L.raw_ik, ik, (size_t) T * ID);
+        if (rows) {   // I8: snapshot each involved slot and keep its group's raw keys (groups are contiguous rows)
+            for (int t0 = 0; t0 < T; ) {
+                int t1 = t0 + 1;
+                while (t1 < T && rows->slot_h[t1] == rows->slot_h[t0]) ++t1;
+                Slot & R = s_[rows->slot_h[t0]];
+                g.copy(R.partial_snap, R.idx_partial, partial_floats());
+                g.copy(R.raw_ik, ik + (size_t) t0 * ID, (size_t) (t1 - t0) * ID);
+                t0 = t1;
+            }
+        } else {
+            g.copy(L.partial_snap, L.idx_partial, partial_floats());
+            g.copy(L.raw_ik, ik, (size_t) T * ID);
+        }
     }
     if (rows && rows->batched) {   // I5: one launch per kernel for the chunk, each row on ITS OWN slot's caches
         engine::require(rows->T == T, "Dsa: RowMap T does not match the chunk");

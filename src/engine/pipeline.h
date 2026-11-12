@@ -39,6 +39,13 @@ public:
     // bench's layer bisect uses it; every timed pass passes nullptr.
     void xrows(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr,
                const LayerHook & hook = nullptr);
+    // I8 (tk-bench-xslot --drafts): a CROSS-SLOT verify pass - T <= fetch_rows() rows, grouped by slot in ascending
+    // slot order (1 + drafts rows per slot at that slot's position, consecutive), each group a tentative verify
+    // window (the stateful blocks snapshot each involved slot). With logits, all T rows come back [T][n_vocab].
+    // xaccept(n_of_slot) then commits each involved slot's first n rows (n_of_slot indexed by slot) and advances its
+    // position. Needs Options::spec_rows >= a group's rows and TRUSS_XSLOT_MIXER=0 (the per-row state path).
+    void xverify(const int32_t * tokens, const int * row_slot, int T, float * logits = nullptr);
+    void xaccept(const int * n_of_slot);
     void verify(const int32_t * tokens, int T);     // a tentative window (accept() commits its first n rows)
     void accept(int n);
     int draft(int32_t next, int n, int32_t * out);
@@ -119,6 +126,8 @@ private:
     std::atomic<int> active_{ 0 };   // read by other threads' calls between select() and their work (review H2)
     int seq_ctx_ = 0;
     Drafter::Sampling ds_{};
+    struct Xv { int slot, base, cnt; };           // xverify()'s open pass: one group per involved slot
+    std::vector<Xv> xv_;
 };
 
 template <class F> void Pipeline::each_stage(F && f)   // every stage in layer order, its device current

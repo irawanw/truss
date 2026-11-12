@@ -45,7 +45,27 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     half * o16 = sc.alloc<half>((size_t) T * vd);
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     lin_.lin_multi({ { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } }, ia, T);
-    engine::require(!rows || !tentative, "Gdn: a cross-slot pass is never tentative");
+    engine::require(!rows || !tentative || !rows->batched,
+                    "Gdn: a tentative cross-slot pass needs the per-row path (TRUSS_XSLOT_MIXER=0)");
+    if (tentative) {   // accept() may redo the accepted rows from these (I8: per involved slot, its group's rows)
+        if (rows) {
+            for (int t0 = 0; t0 < T; ) {
+                int t1 = t0 + 1;
+                while (t1 < T && rows->slot_h[t1] == rows->slot_h[t0]) ++t1;
+                Slot & R = s_[rows->slot_h[t0]];
+                g.copy(R.conv_snap, R.conv, d_.conv_floats());
+                g.copy(R.raw_qkv, qkv + (size_t) t0 * d_.conv_dim(), (size_t) (t1 - t0) * d_.conv_dim());
+                g.copy(R.raw_alpha, alpha + (size_t) t0 * Hv, (size_t) (t1 - t0) * Hv);
+                g.copy(R.raw_beta, beta_raw + (size_t) t0 * Hv, (size_t) (t1 - t0) * Hv);
+                t0 = t1;
+            }
+        } else {
+            g.copy(L.conv_snap, L.conv, d_.conv_floats());
+            g.copy(L.raw_qkv, qkv, (size_t) T * d_.conv_dim());
+            g.copy(L.raw_alpha, alpha, (size_t) T * Hv);
+            g.copy(L.raw_beta, beta_raw, (size_t) T * Hv);
+        }
+    }
     if (rows && rows->batched) {   // I5: one launch per kernel for the whole chunk, each row on its own slot's buffers
         engine::require(rows->T == T, "Gdn: RowMap T does not match the chunk");
         std::vector<float *> st, cv;
@@ -63,17 +83,16 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
                          beta_raw + (size_t) t * Hv, lin_.f32(w_.dt_bias), lin_.f32(w_.a), 1, d_.eps,
                          q + (size_t) t * kd, k + (size_t) t * kd, v + (size_t) t * vd, gt + (size_t) t * Hv,
                          beta + (size_t) t * Hv, g.s);
+            // I8 tentative: the group's rows chain on the window buffer (accept(n == T) flips it, n < T replays into
+            // state()); conv advances in place, accept() restores it from conv_snap first.
+            const bool first_row = !tentative || t == 0 || rows->slot_h[t] != rows->slot_h[t - 1];
+            float * s_in = tentative && !first_row ? R.state_buf[1 - R.cur] : R.state();
+            float * s_out = tentative ? R.state_buf[1 - R.cur] : R.state();
             gdn::delta_rule(q + (size_t) t * kd, k + (size_t) t * kd, v + (size_t) t * vd, gt + (size_t) t * Hv,
-                            beta + (size_t) t * Hv, R.state(), R.state(), core + (size_t) t * vd, 1, d_.groups, Hv,
+                            beta + (size_t) t * Hv, s_in, s_out, core + (size_t) t * vd, 1, d_.groups, Hv,
                             g.s);
         }
     } else {
-        if (tentative) {   // accept() may redo the accepted rows from these
-            g.copy(L.conv_snap, L.conv, d_.conv_floats());
-            g.copy(L.raw_qkv, qkv, (size_t) T * d_.conv_dim());
-            g.copy(L.raw_alpha, alpha, (size_t) T * Hv);
-            g.copy(L.raw_beta, beta_raw, (size_t) T * Hv);
-        }
         gdn::prepare(dm, qkv, lin_.f32(w_.conv1d), L.conv, alpha, beta_raw, lin_.f32(w_.dt_bias), lin_.f32(w_.a), T,
                      d_.eps, q, k, v, gt, beta, g.s);
         gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T,

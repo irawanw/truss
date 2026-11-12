@@ -28,6 +28,13 @@
 //
 // usage: tk-bench-xslot <model.gguf> <prompts> [steps=64] [n_ctx=196608] [chunk=8192] [usage|-] [sizes=1,2,4,8]
 //                       [plen=1024] [warm=8] [--teacher] [--gate-log=<path>]
+// I8 flags:
+//   --mtp=<path>   the MTP drafter's gguf (enables drafts; needs --drafts with a nonzero entry).
+//   --drafts=<list>  per size (same length as sizes): drafts per slot per pass. A config with d > 0 runs ONE pass
+//              per step over S*(1+d) rows (1 + d per slot, Pipeline::xverify), greedily accepts each slot's draft
+//              prefix and takes the bonus token (Pipeline::xaccept). Reported per config: pass_ms, aggregate tok/s
+//              (accepted tokens per pass / pass time) and the acceptance rate (accepted / proposed drafts). Its
+//              gate: every emitted token vs the solo reference, teacher-resynced on a mismatch (no cascade).
 //   <prompts>  comma-separated prompt entries; each is a raw int32-id file (@path, as tk-bench-decode takes) with an
 //              optional slice: @path[:off[:len]]. Slot r uses entry r % n_entries, so ONE entry with an offset per
 //              slot (e.g. "@code.i32:0,@code.i32:4096,...") is fine; the served prompts come from lanes-e2/w1/in.
@@ -202,13 +209,17 @@ int main(int argc, char ** argv)
     }
     // ---- flags (anywhere in the line); everything else is positional, in the order above
     bool teacher = false, solo2 = false;   // solo2 (I5): the noise floor - the solo arm twice, compared with itself
-    std::string gate_log_opt;
+    std::string gate_log_opt, mtp_path;    // I8: --mtp=<path> + --drafts=<list> (one entry per size)
+    std::vector<int> drafts;
     std::vector<const char *> pos;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--teacher")) teacher = true;
         else if (!strcmp(argv[i], "--solo2")) solo2 = teacher = true;   // needs run 1's logits, so it implies teacher
         else if (!strncmp(argv[i], "--gate-log=", 11)) gate_log_opt = argv[i] + 11;
         else if (!strcmp(argv[i], "--gate-log")) { /* the path is the next arg */ }
+        else if (!strncmp(argv[i], "--mtp=", 6)) mtp_path = argv[i] + 6;
+        else if (!strncmp(argv[i], "--drafts=", 9))
+            for (const auto & s : split(argv[i] + 9, ',')) drafts.push_back(std::atoi(s.c_str()));
         else pos.push_back(argv[i]);
     }
     if (pos.size() < 2) {
@@ -224,15 +235,29 @@ int main(int argc, char ** argv)
         std::vector<int> sizes;
         for (const auto & s : split(pa(6) ? pa(6) : "1,2,4,8", ',')) sizes.push_back(std::atoi(s.c_str()));
         if (sizes.empty()) throw std::runtime_error("no sizes");
+        if (drafts.empty()) drafts.assign(sizes.size(), 0);
+        engine::require(drafts.size() == sizes.size(), "--drafts needs one entry per size");
+        const int maxd = *std::max_element(drafts.begin(), drafts.end());
+        engine::require(maxd == 0 || !mtp_path.empty(), "--drafts with a nonzero entry needs --mtp=<path>");
+        for (size_t i = 0; i < sizes.size(); ++i)
+            engine::require(sizes[i] * (1 + drafts[i]) <= engine::Pipeline::fetch_rows(),
+                            "xslot: S * (1 + d) must fit one decode-size pass (S=" + std::to_string(sizes[i]) +
+                                " d=" + std::to_string(drafts[i]) + ")");
 
         const auto file = gguf::File::open(pa(0));
         if (const char * ov = std::getenv("TRUSS_EXPERT_OVERLAY")) file->overlay_list(ov);   // X3.1 experts (#118)
-        const auto fam = engine::open_family(*file, {});
+        engine::DrafterFiles df;   // I8: empty path = no drafter at all (the d=0 arms)
+        df.path = mtp_path;
+        const auto fam = engine::open_family(*file, df);
         const int n_vocab = fam->n_vocab(), n_layer = fam->n_layer(), res_w = fam->res_width();
 
         engine::Options o;
         engine::apply_env(o);   // the served env: TRUSS_LAYER_SPLIT(+_DEVICE), TRUSS_ACT, TRUSS_PCIE_FRAC, ...
         o.xslot = true;         // this bench exists to measure the cross-slot pass; everything else keeps the default
+        if (maxd > 0) {
+            o.spec_rows = 1 + maxd;   // the verify windows' raw-row buffers (1 token + d drafts per slot)
+            o.xslot_mixer = false;    // a tentative cross-slot pass runs the per-row state path (I3)
+        }
         const int smax = *std::max_element(sizes.begin(), sizes.end());
         o.slots = std::max(o.slots, smax);
         engine::require(o.slots >= smax, "xslot: TRUSS_SLOTS must cover the largest S");
@@ -245,7 +270,13 @@ int main(int argc, char ** argv)
         if (prompts.empty()) throw std::runtime_error("no prompts");
         std::fprintf(stderr, "xslot: %d prompt entries, %d ids each, S in {", (int) prompts.size(), plen);
         for (size_t i = 0; i < sizes.size(); ++i) std::fprintf(stderr, "%s%d", i ? "," : "", sizes[i]);
-        std::fprintf(stderr, "}, %d steps%s\n", steps, teacher ? " + teacher gate" : "");
+        std::fprintf(stderr, "}, %d steps%s", steps, teacher ? " + teacher gate" : "");
+        if (maxd > 0) {
+            std::fprintf(stderr, ", drafts per size {");
+            for (size_t i = 0; i < drafts.size(); ++i) std::fprintf(stderr, "%s%d", i ? "," : "", drafts[i]);
+            std::fprintf(stderr, "} (MTP %s, spec_rows %d)", mtp_path.c_str(), o.spec_rows);
+        }
+        std::fprintf(stderr, "\n");
 
         // I4 layer bisect: which layers to capture, and where the raw rows go (empty dir: summary only)
         std::vector<int> dump_layers = parse_layers(std::getenv("TRUSS_XSLOT_DUMP"), n_layer);
@@ -315,7 +346,8 @@ int main(int argc, char ** argv)
                                     "max_logit_diff,match\n");
         }
 
-        for (int S : sizes) {
+        for (size_t ci = 0; ci < sizes.size(); ++ci) {
+            const int S = sizes[ci], d = drafts[ci];   // I8: d drafts per slot per pass (0: the pure xrows arm)
             for (int r = 0; r < S; ++r) row_slot[r] = r;
             std::vector<const std::vector<int32_t> *> p((size_t) S);
             for (int r = 0; r < S; ++r) p[r] = &prompts[r % prompts.size()];
@@ -370,6 +402,91 @@ int main(int argc, char ** argv)
                     cur[r] = *next_h;
                 }
             };
+
+            // --- I8: MTP drafts on the cross-slot pass. Each pass: d greedy drafts per slot (the MTP block), ONE
+            //     verify pass over the grouped rows (1 + d per slot), accept each slot's draft prefix whose token
+            //     equals that row's argmax, plus the bonus token. Gate: emitted tokens vs the solo reference,
+            //     teacher-resynced on a mismatch so nothing cascades.
+            if (d > 0) {
+                constexpr int WW = 9;   // 1 + up to 8 drafts per slot
+                std::vector<int32_t> win((size_t) S * WW), toks(smax);
+                std::vector<int> rslot(smax), nwr(smax), nacc(smax), kpos(smax, 0);
+                long emitted = 0, acc = 0, prop = 0, bad = 0;
+                int bad_r = -1, bad_i = -1, bad_got = -1, bad_want = -1;
+                const auto draft_pass = [&](bool check) -> double {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    for (int r = 0; r < S; ++r) {   // the drafter chains d rows per slot (greedy, min_p off)
+                        f.select(r);
+                        win[(size_t) r * WW] = cur[r];
+                        nwr[r] = f.draft(cur[r], d, win.data() + (size_t) r * WW + 1);
+                    }
+                    int T = 0;   // grouped rows: slot ascending, that slot's window first
+                    for (int r = 0; r < S; ++r)
+                        for (int j = 0; j <= nwr[r]; ++j) {
+                            toks[T] = win[(size_t) r * WW + j];
+                            rslot[T] = r;
+                            ++T;
+                        }
+                    f.xverify(toks.data(), rslot.data(), T, logits);
+                    for (int t = 0; t < T; ++t)
+                        sampling::argmax(logits + (size_t) t * n_vocab, n_vocab, next_d + t, f.stream());
+                    TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, sizeof(int) * T, cudaMemcpyDeviceToHost, f.stream()));
+                    TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                    int base = 0;
+                    for (int r = 0; r < S; ++r) {   // greedy prefix accept: draft j counts iff row j-1's argmax = it
+                        int a = 0;
+                        while (a < nwr[r] && next_h[base + a] == win[(size_t) r * WW + 1 + a]) ++a;
+                        const int32_t bonus = next_h[base + a];   // row a's argmax: the free token after the prefix
+                        nacc[r] = 1 + a;
+                        base += 1 + nwr[r];
+                        acc += a, prop += nwr[r], emitted += 1 + a;
+                        bool resync = false;
+                        if (check) {   // emitted token j (1..a+1) vs ref[k + j - 1]; k = rows committed after the prompt
+                            for (int j = 1; j <= a + 1; ++j) {
+                                const int32_t got = j <= a ? win[(size_t) r * WW + j] : bonus;
+                                if (kpos[r] < steps) {
+                                    if (got != ref[r][kpos[r]] && bad == 0)
+                                        bad_r = r, bad_i = kpos[r], bad_got = got, bad_want = ref[r][kpos[r]];
+                                    resync = resync || got != ref[r][kpos[r]];   // a mismatch: feed the teacher's token
+                                    bad += got != ref[r][kpos[r]];
+                                }
+                                ++kpos[r];
+                            }
+                        }
+                        cur[r] = resync ? ref[r][std::min(kpos[r] - 1, steps - 1)] : bonus;
+                    }
+                    f.xaccept(nacc.data());
+                    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                };
+                restart();
+                phase("mtp-warm", S);
+                for (int i = 0; i < warm; ++i) draft_pass(false);
+                phase("mtp-timed", S);
+                restart();
+                std::fill(kpos.begin(), kpos.end(), 0);
+                emitted = acc = prop = bad = 0;
+                bad_r = bad_i = bad_got = bad_want = -1;
+                std::vector<double> ms;
+                for (int i = 0; i < steps; ++i) ms.push_back(draft_pass(true));
+                Stat x;
+                x.feed(ms);
+                const double tok_pass = (double) emitted / steps;
+                std::printf("xslot: S=%d d=%d arm=mtp pass_ms mean=%.3f median=%.3f min=%.3f max=%.3f tok/pass=%.2f "
+                            "tok_s_agg=%.1f tok_s_per_slot=%.1f accept_rate=%.3f acc_per_pass=%.2f drafts_pass=%.2f\n",
+                            S, d, x.mean, x.med, x.lo, x.hi, tok_pass, 1e3 * tok_pass / x.mean,
+                            1e3 * tok_pass / x.mean / S, prop ? (double) acc / prop : 0.0, (double) acc / steps,
+                            (double) prop / steps);
+                std::printf("xslot: S=%d d=%d mtp gate emitted=%ld mismatches=%ld %s\n", S, d, emitted, bad,
+                            bad ? "FIRST MISMATCH" : "OK (every emitted token = that slot decoding alone)");
+                if (bad)
+                    std::printf("xslot: S=%d d=%d mtp gate first mismatch row=%d ref_index=%d got=%d want=%d\n", S, d,
+                                bad_r, bad_i, bad_got, bad_want);
+                sections("mtp", S, steps);
+                phase("mtp-end", S);
+                std::fflush(stdout);
+                continue;   // the xrows/teacher/dump/solo2/solo body answers the d=0 questions
+            }
+
             restart();
             phase("xrows-warm", S);
             for (int i = 0; i < warm; ++i) {

@@ -15,6 +15,10 @@
 #     MODE=I7c timeout 2600 bash tools/lanes/window_i3.sh      I7c: golden FIRST + the DATA A/B (h0 HINT_K=0,
 #     MODE=I7g GOLDEN=0 timeout 900 bash tools/lanes/window_i3.sh  I7g: the SPLIT A/B - ONE arm (hpa env + TRUSS_MOE_AUDIT=3): do the two solo runs' SPLIT lines differ?
 #     MODE=I7h GOLDEN=0 timeout 900 bash tools/lanes/window_i3.sh  I7h: the ORDERING A/B - ONE arm (hpa env + TRUSS_DOORBELL_SERIAL=1): does forcing full ordering make dynamic exact?
+#     MODE=I8 GOLDEN=0 timeout 600 bash tools/lanes/window_i3.sh   I8: MTP drafts on the cross-slot pass - ONE arm, ONE
+#                                                             load: S=8 d=0 (baseline), S=4 d=1, S=2 d=3 (rows total 8
+#                                                             each, MIXER=0, served env): per config pass_ms, tok/s,
+#                                                             accept rate and the teacher gate -> does drafting beat 142?
 #                                                              p0 PCIE_FRAC=0, d0p DYNAMIC=0, ck AUDIT=2), SIZES=8,
 #         d0 (CPU_DYNAMIC=0 control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2
 #         max_logit_diff < 0.1; then golden 7 configs twice + byte-compare on build-i7g/engine_golden (GOLDEN=1
@@ -79,7 +83,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # control), fix and fix2 (the fixed build twice). Gate: fix AND fix2 solo2 max_logit_diff < 0.1; golden 7/7
 # (GOLDEN=1 default, engine_golden from build-i7g - its OWN libtruss.so, build-dsv41's live one is never touched).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; elif [ "$MODE" = I8 ]; then TAG=I8; LOWER=i8; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -92,7 +96,8 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; elif [ "$MODE" = I8 ]; then SIZES_DEFAULT=8,4,2; else SIZES_DEFAULT=1,2,4,8; fi
+DRAFTS=${DRAFTS:-0,1,3}                    # I8: drafts per size (parallel to SIZES): S=8 d=0, S=4 d=1, S=2 d=3
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
 # I7b: the mtp slice for the 3 mtp configs. The original at 20261014_engine_refactor/data/ is gone (TRACKER #180);
@@ -193,6 +198,7 @@ say "job-capped canary ok"
 test -f "$MODEL" || { ring "$TAG BLOCKED model $MODEL missing"; exit 1; }
 test -f "$USAGE" || { ring "$TAG BLOCKED usage file $USAGE missing"; exit 1; }
 test -x "$BENCH" || { ring "$TAG NEED tk-bench-xslot is not built (run: cmake --build build-dsv41 --target tk-bench-xslot -j 8) - this window builds nothing"; exit 1; }
+if [ "$MODE" = I8 ]; then test -f "$MTP_SLICE" || { ring "$TAG BLOCKED mtp slice $MTP_SLICE missing"; exit 1; }; fi
 PROMPTS=""
 for i in 1 2 3 4 5 6 7 8; do
     f=$PIND/P1_lane_$i.i32
@@ -264,6 +270,13 @@ elif [ "$MODE" = I7h ]; then
     # behind a compute-stream event recorded by run_doorbell before that pass's wait_plan. Bisect values for field
     # 13 if needed: 2 = go wait only, 4 = compute gate only (same binary, two arms).
     ARMS=${ARMS:-"ser:1:none:1:cur:1:1:1:0:0:0:0:1"}
+    ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
+elif [ "$MODE" = I8 ]; then
+    # I8 = MTP drafts on the cross-slot pass (BRIEF-I8). ONE arm, ONE load: SIZES=8,4,2 with DRAFTS=0,1,3 (rows total
+    # 8 each). MIXER=0: a tentative cross-slot pass runs the per-row state path. The d=0 config is the xrows baseline
+    # in the same run; the d>0 configs print arm=mtp pass_ms/tok_s_agg/accept_rate + the mtp gate (emitted tokens vs
+    # the solo reference, teacher-resynced). Served env: dynamic on, hints on, no solo2, no golden.
+    ARMS=${ARMS:-"dr:0:none:0:cur:1:1"}
     ARM_MIN_FIRST=420; ARM_MIN_LATER=270; ARM_TOFF=30
 else
     _CT=${CPU_TRELLIS:-1}
@@ -353,6 +366,7 @@ for SPEC in $ARMS; do
     BARGS=("$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM")
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
     [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
+    if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_SLICE"); fi   # I8: the MTP drafter + draft counts
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
@@ -1156,6 +1170,50 @@ if [ "$MODE" = I7g ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
+# ---- I8: parse the draft configs, write the table + TRACKER row + LOG line ------------------------------------
+if [ "$MODE" = I8 ]; then
+    L8=$LOGD/dr/xslot.log
+    f8() { awk -v pat="$1" -v key="$2" '$0 ~ pat { for (i = 1; i <= NF; i++) if (index($i, key "=") == 1) {
+                sub(key "=", "", $i); print $i; exit } }' "$L8" 2>/dev/null; }
+    P8D0=$(f8 'arm=xrows' mean);            T8D0=$(f8 'arm=xrows' tok_s_agg);  G8D0=$(f8 'S=8 gate rows' mismatches)
+    P41=$(f8 'S=4 d=1 arm=mtp' mean);       T41=$(f8 'S=4 d=1 arm=mtp' tok_s_agg); A41=$(f8 'S=4 d=1 arm=mtp' accept_rate)
+    K41=$(f8 'S=4 d=1 arm=mtp' tok/pass);   G41=$(f8 'S=4 d=1 mtp gate' mismatches)
+    P23=$(f8 'S=2 d=3 arm=mtp' mean);       T23=$(f8 'S=2 d=3 arm=mtp' tok_s_agg); A23=$(f8 'S=2 d=3 arm=mtp' accept_rate)
+    K23=$(f8 'S=2 d=3 arm=mtp' tok/pass);   G23=$(f8 'S=2 d=3 mtp gate' mismatches)
+    VERDICT=$(awk -v a="${T41:-0}" -v b="${T23:-0}" -v d0="${T8D0:-0}" 'BEGIN {
+        best = (a + 0 > b + 0 ? a + 0 : b + 0)
+        if (best <= 0) print "NO_DATA"; else if (best > 142 && best > d0 + 0) print "BEATS_142"; else print "NO_BEAT" }')
+    {
+        echo ""
+        echo "## I8: MTP drafts on the cross-slot pass (one load, served env, MIXER=0, steps=$STEPS, plen=$PLEN)"
+        echo ""
+        echo "| config | rows/pass | pass_ms mean | tok/pass | tok/s agg | accept rate | gate mismatches |"
+        echo "|---|---|---|---|---|---|---|"
+        echo "| S=8 d=0 (xrows baseline) | 8 | ${P8D0:-n/a} | 8.00 | ${T8D0:-n/a} | n/a | ${G8D0:-n/a} |"
+        echo "| S=4 d=1 | 8 | ${P41:-n/a} | ${K41:-n/a} | ${T41:-n/a} | ${A41:-n/a} | ${G41:-n/a} |"
+        echo "| S=2 d=3 | 8 | ${P23:-n/a} | ${K23:-n/a} | ${T23:-n/a} | ${A23:-n/a} | ${G23:-n/a} |"
+        echo ""
+        echo "**Verdict: $VERDICT** (this run's S=8 d=0 baseline: ${T8D0:-n/a} tok/s; the question's 142 tok/s)."
+    } >> "$RESULTS"
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I8: MTP drafts on the cross-slot pass - per slot rows = 1 + d, one verify pass, greedy prefix accept (measured) | "
+        echo -n "$ST_BENCH one load served env MIXER=0 x$STEPS; pass_ms S8d0=${P8D0:-n/a} S4d1=${P41:-n/a} S2d3=${P23:-n/a}; "
+        echo -n "tok/s S8d0=${T8D0:-n/a} S4d1=${T41:-n/a} S2d3=${T23:-n/a}; accept d1=${A41:-n/a} d3=${A23:-n/a}; "
+        echo -n "gate mismatches d0=${G8D0:-n/a} d1=${G41:-n/a} d3=${G23:-n/a}; verdict $VERDICT; "
+        echo "table docs/lanes/i8-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I8 window run (planner launched): bench=$ST_BENCH one load, S=8 d=0 / S=4 d=1 / S=2 d=3, "
+        echo -n "pass_ms ${P8D0:-n/a}/${P41:-n/a}/${P23:-n/a}, tok/s ${T8D0:-n/a}/${T41:-n/a}/${T23:-n/a}, "
+        echo -n "accept d1=${A41:-n/a} d3=${A23:-n/a}, gate ${G8D0:-n/a}/${G41:-n/a}/${G23:-n/a} mismatches; verdict $VERDICT; "
+        echo "table docs/lanes/i8-results.md; raw $LOGD."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "I8: verdict $VERDICT; TRACKER row $NROW + LOG line written"
+fi
+
 # ---- I7h: TRACKER row + LOG line - append only, measured values ----------------------------------------------
 if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
     NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
@@ -1175,7 +1233,10 @@ if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I7h ]; then
+if [ "$MODE" = I8 ]; then
+    echo "I8 DONE bench=$ST_BENCH pass_ms=[S8d0=${P8D0:-n/a} S4d1=${P41:-n/a} S2d3=${P23:-n/a}] tok_s=[S8d0=${T8D0:-n/a} S4d1=${T41:-n/a} S2d3=${T23:-n/a}] accept=[d1=${A41:-n/a} d3=${A23:-n/a}] gate=[d0=${G8D0:-n/a} d1=${G41:-n/a} d3=${G23:-n/a}] verdict=$VERDICT arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I7h ]; then
     echo "I7h DONE bench=$ST_BENCH solo2max=[ser=${S2_SER:-n/a}] verdict=$SER_LINE first_logit_step=[${LOGIT_STEP_H:-n/a}] arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I7g ]; then

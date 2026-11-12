@@ -74,8 +74,12 @@ public:
     // The last pass's row count is what head() may read (as with run_chunk).
     // I4: hook is run_chunk's LayerHook (residual after every layer, device rows, g.sync() before it) - only the
     // xslot bench uses it, to dump a row's hidden state after a layer and bisect a cross-slot pass by layer.
+    // I8: tentative = a CROSS-SLOT VERIFY pass (Pipeline::xverify): the rows are grouped by slot (ascending slots,
+    // consecutive positions within a group), each group is that slot's open verify window (accept() commits its first
+    // n rows), nothing commits here, and the stateful blocks snapshot each involved slot and keep the group's raw rows
+    // for accept(). The per-row (I3) mixer path only; TRUSS_XSLOT_MIXER=1 stays forbidden.
     void run_rows(const int32_t * tokens, const int * row_slot, const int * row_pos, int T,
-                  const LayerHook & hook = nullptr);
+                  const LayerHook & hook = nullptr, bool tentative = false);
     void head(int first, int n, float * logits);
     void accept(int n);
     void checkpoint(int pos);

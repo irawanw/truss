@@ -152,6 +152,68 @@ void Pipeline::xrows(const int32_t * tokens, const int * row_slot, int T, float 
     }
 }
 
+// I8: one cross-slot VERIFY pass (tk-bench-xslot --drafts). Rows grouped by slot, ascending; a group = that slot's
+// rows at seq_pos_[slot] + 0.. (1 token + its drafts). run_rows(tentative) opens a verify window per group; the
+// blocks snapshot each involved slot's state. Positions do NOT advance here - xaccept() commits and advances.
+void Pipeline::xverify(const int32_t * tokens, const int * row_slot, int T, float * logits)
+{
+    require(m_->opts().xslot, "xverify() needs Options::xslot (TRUSS_XSLOT=1)");
+    require(!m_->opts().xslot_mixer, "xverify() runs the per-row state path: TRUSS_XSLOT_MIXER=0");
+    require(T > 0 && T <= FETCH_ROWS, "xverify(): a cross-slot pass is decode-size (T <= " +
+                                          std::to_string(FETCH_ROWS) + ", got " + std::to_string(T) + ")");
+    const int sr = m_->spec_rows();
+    require(sr > 0, "xverify() needs Options::spec_rows > 0 (the verify-window row buffers)");
+    xv_.clear();
+    std::vector<int> pos(T);
+    for (int t = 0; t < T; ) {
+        const int r = row_slot[t];
+        require(r >= 0 && r < (int) seq_pos_.size(), "xverify(): no such slot");
+        require(xv_.empty() || xv_.back().slot < r, "xverify(): rows must be grouped by slot, slots ascending");
+        int c = 0;
+        while (t + c < T && row_slot[t + c] == r) ++c;
+        require(c <= sr, "xverify(): slot " + std::to_string(r) + " carries " + std::to_string(c) +
+                             " rows (spec_rows " + std::to_string(sr) + ")");
+        for (int u = 0; u < c; ++u) pos[t + u] = seq_pos_[r] + u;
+        xv_.push_back({ r, t, c });
+        t += c;
+    }
+    long ticket = 0;
+    each_stage([&](Stage & m) {
+        Held<Stage> h(m, ticket);
+        for (const Xv & x : xv_) {   // apply the previous pass's deferred accepts on every involved slot first
+            m.select(x.slot);
+            m.settle();
+        }
+        m.select(xv_[0].slot);   // the pass belongs to no single slot; the selection only carries head()/state
+        m.run_rows(tokens, row_slot, pos.data(), T, nullptr, true);
+        ticket = m.handed.load();
+    });
+    if (logits) {
+        Held<Stage> h(*m_, 0);
+        m_->select(xv_[0].slot);
+        m_->head(0, T, logits);
+    }
+}
+
+// commit each involved slot's first n rows of the open cross-slot pass (n_of_slot indexed by slot). The last stage
+// accepts now, in slot order (its select() refuses to leave an open window); the front stages accept on each slot's
+// next visit (settle), like accept()'s defer.
+void Pipeline::xaccept(const int * n_of_slot)
+{
+    require(!xv_.empty(), "xaccept() without xverify()");
+    {
+        Held<Stage> h(*m_, 0);
+        for (const Xv & x : xv_) {
+            m_->select(x.slot);
+            m_->accept(n_of_slot[x.slot]);
+        }
+    }
+    for (auto & p : front_)
+        for (const Xv & x : xv_) p->set_defer(x.slot, n_of_slot[x.slot]);
+    for (const Xv & x : xv_) seq_pos_[x.slot] += n_of_slot[x.slot];
+    xv_.clear();
+}
+
 void Pipeline::verify(const int32_t * tokens, int T)
 {
     require(m_->spec_rows() && T <= m_->spec_rows(),

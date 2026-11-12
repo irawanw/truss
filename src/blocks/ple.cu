@@ -156,17 +156,35 @@ void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int 
     half * e16 = sc.alloc<half>((size_t) T * E);
     float * key = sc.alloc((size_t) T * d.hc_dim()), * value = sc.alloc((size_t) T * d.d_model);
     float * gate = sc.alloc((size_t) T * d.hc), * normed = sc.alloc((size_t) T * d.hc_dim());
-    engine::require(!rows || !tentative, "Ple: a cross-slot pass is never tentative");
+    engine::require(!rows || !tentative || !rows->batched,
+                    "Ple: a tentative cross-slot pass needs the per-row path (TRUSS_XSLOT_MIXER=0)");
     if (rows) {   // I3: row t's n-gram window is its OWN slot's tail (the window is host-side, one per slot), so the
         engine::require(rows->T == T, "Ple: RowMap T does not match the chunk");   // gather runs one row at a time
-        for (int t = 0; t < T; ++t)
-            t_.gather(g, rows->slot_h[t], tokens + t, 1, rows->pos_h[t], e16 + (size_t) t * E);
+        if (tentative) {   // I8 verify: the group's later rows must see the SAME slot's earlier window tokens - one
+            for (int t0 = 0; t0 < T; ) {   // gather per group (its rows are contiguous, so the e16 slice is too)
+                int t1 = t0 + 1;
+                while (t1 < T && rows->slot_h[t1] == rows->slot_h[t0]) ++t1;
+                t_.gather(g, rows->slot_h[t0], tokens + t0, t1 - t0, rows->pos_h[t0], e16 + (size_t) t0 * E);
+                t0 = t1;
+            }
+        } else
+            for (int t = 0; t < T; ++t)
+                t_.gather(g, rows->slot_h[t], tokens + t, 1, rows->pos_h[t], e16 + (size_t) t * E);
     } else {        t_.gather(g, slot, tokens, T, pos0, e16);
     }
     const Linear::Act ea = lin_.quant(e16, T, E);
     lin_.lin_multi({ { w_.key, key }, { w_.value, value } }, ea, T);
     ple::gate(key, res, lin_.f32(w_.norm_key), lin_.f32(w_.norm_query), T, d.hc, d.d_model, d.eps, gate, g.s);
-    if (tentative) g.copy(L.hist_snap, L.hist, hist_floats());
+    if (tentative) {   // accept() rebuilds each involved slot's history from its snapshot + accepted normed rows
+        if (rows) {
+            for (int t0 = 0; t0 < T; ) {
+                int t1 = t0 + 1;
+                while (t1 < T && rows->slot_h[t1] == rows->slot_h[t0]) ++t1;
+                g.copy(s_[rows->slot_h[t0]].hist_snap, s_[rows->slot_h[t0]].hist, hist_floats());
+                t0 = t1;
+            }
+        } else g.copy(L.hist_snap, L.hist, hist_floats());
+    }
     if (rows && rows->batched) {   // I5: the conv and every slot's history advance in one launch for the whole chunk
         std::vector<float *> hv;
         hv.reserve(s_.size());
@@ -183,7 +201,17 @@ void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int 
         ple::apply(value, gate, lin_.f32(w_.norm_conv), lin_.d(w_.conv1d).as<half>(), L.hist, T, d.hc, d.d_model, d.conv,
                    d.ngram, d.eps, normed, res, g.s);
     }
-    if (tentative) g.copy(L.normed_rows, normed, (size_t) T * d.hc_dim());
+    if (tentative) {   // each slot's own normed_rows buffer starts at its group's first row (accept() reads [0, n))
+        if (rows) {
+            for (int t0 = 0; t0 < T; ) {
+                int t1 = t0 + 1;
+                while (t1 < T && rows->slot_h[t1] == rows->slot_h[t0]) ++t1;
+                g.copy(s_[rows->slot_h[t0]].normed_rows, normed + (size_t) t0 * d.hc_dim(),
+                       (size_t) (t1 - t0) * d.hc_dim());
+                t0 = t1;
+            }
+        } else g.copy(L.normed_rows, normed, (size_t) T * d.hc_dim());
+    }
     sc.release(m);
 }
 
