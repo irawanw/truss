@@ -89,3 +89,16 @@
   slot gaps; analyzer smoke-tested on synthetic nsys-shaped csvs (caught busy%% 1000x bug). Safety frame
   untouched: 24G canary, G caps, trap restores pm2+275W+served --par 1 proxy, self timeout 1800, GPUs 1,2.
   bash -n ok. Not executed - planner launches. Note: window_w2.sh had lost its owner read bit (0711) - fixed 755.
+- 20:58 W2-fix (script edit + part 1 only; window NOT run; pm2 truss-x31-2gpu untouched - online, :8113 health ok).
+  prof8 loss cause (planner): capture ended t=200 (20:30:08), nsys began writing, stop_ours' pkill -TERM -f lane8w2
+  at 20:30:14 also matches the nsys process -> died mid-write. window_w2.sh fixes: (1) W2_ONLY=prof8 skips server 2
+  /prof1; (2) wait_nsys_report before stop_ours (<=400 s for `Generated:` in server8.log - prof1 proved the signal -
+  or non-empty rep with no nsys writer); (3) prof8 capture --delay 60 --duration 90 (ends ~60 s before load end);
+  (4) LOGD=/tmp/lanes/w2b. Also: nsys appends report names to -o (..._cuda_gpu_kern_sum.csv) but the analyzer looked
+  for ..._kern_sum.csv -> the 20:35 doorbell's busy/gap/cats csvs never existed even for prof1; cpath() fixed.
+  docs/lanes/W2-results.md part 1 (measured only, tools/lanes/w2_part1_analysis.py read-only): C=8 per-slot server
+  lines 23.3/24.8/26.8 tok/s, aggregate 21017/149.6 = 140.5; C=1 108.0 server / 106.0 wall -> 1.30x; C=8 phase
+  87.8/85.1% util 242.7/231.4 W (250 W cap), C=1 40.0/45.4% 212.7/192.2 W; prof1 busy 41.7/45.7% (= smi), cats
+  dense_gemv 29.9 / wait_spin 27.9 / expert_window 23.0%, wait_plan_kernel 5269 ms over 37051 launches = GPU waits
+  on-GPU. bash -n ok. Doorbell: correction of the 20:35 W2 DONE + W2 READY. Launch: W2_ONLY=prof8 timeout 1800
+  bash tools/lanes/window_w2.sh.

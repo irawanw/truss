@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# W2-prof GPU window (docs/LANES-EXECUTOR.md Stage W2-prof, 127-140): measure where the 8-lane time goes
-# (user: no more assumptions). THE EXECUTOR ONLY WRITES THIS; the planner launches it:
-#     timeout 1800 bash tools/lanes/window_w2.sh
+# W2-prof GPU window (docs/LANES-EXECUTOR.md Stage W2-prof 127-140 + Stage W2-fix 142-155): measure
+# where the 8-lane time goes (user: no more assumptions). prof8 was lost in the 20:26 run - W2-fix
+# reruns ONLY prof8. THE EXECUTOR ONLY WRITES THIS; the planner launches it:
+#     W2_ONLY=prof8 timeout 1800 bash tools/lanes/window_w2.sh   (W2_ONLY=prof8: skip server 2/prof1)
 # Never touches GPUs 0,3. The only pm2 action is the stop/start pair for truss-x31-2gpu; finish()
 # re-runs the restore on every exit path so the live server never stays down.
 #
@@ -14,16 +15,26 @@
 # start + health + 275 W + served --par 1 proxy back -> OFFLINE (after restore, CPU only): nsys stats
 # per GPU (kern_sum, gpu_trace -> busy ms per wall second + host-side gaps, nvtx_sum, api_sum) +
 # kernel categories + per-slot round gaps from the timestamped server log -> doorbell W2 DONE.
-# Logs/outputs: /tmp/lanes/w2/.
+# Logs/outputs: /tmp/lanes/w2b/ (W2-fix(4): the 20:26 run stays untouched under /tmp/lanes/w2).
+#
+# W2-fix (20:40, prof8 lost): cause per planner - capture ended t=200 (20:30:08), nsys began writing,
+# stop_ours' `pkill -TERM -f lane8w2` at 20:30:14 ALSO matches the nsys process (the target cmdline is
+# inside its profile args) and killed it mid-write. Changes: (1) W2_ONLY=prof8 skips server 2/prof1;
+# (2) wait_nsys_report before stop_ours after the B load (<=400 s for "Generated:" in server8.log, or
+# non-empty rep with no `nsys profile.*lane8w2` writer); (3) prof8 capture --delay 60 --duration 90 so
+# it ends ~60 s before the load does; (4) LOGD=/tmp/lanes/w2b. Also fixed: the offline analyzer looked
+# for $LOGD/<rep>_kern_sum.csv but nsys writes <stem>_cuda_gpu_kern_sum.csv - the 20:26 run therefore
+# never produced the cats/busy/gap csvs; cpath() now resolves the real names.
 #
 # DEVIATIONS from the brief (flagged in the doorbell line):
 #  * nsys is not on PATH; the script uses /usr/local/cuda/bin/nsys (2024.4.2) and rings BLOCKED only
 #    if neither `which nsys` nor that path exists.
-#  * Added `--delay=50` to both captures (+ `-f true` for re-run safety). Verified 20:18 on this box:
+#  * `--delay` on both captures (+ `-f true` for re-run safety). Verified 20:18 on this box:
 #    --duration ends collection at t=duration from PROCESS start and nsys then DETACHES (target keeps
-#    running) - a warm load takes ~50-60 s, so without delay most of the 150 s window is model load.
-#    prof8 captures ~t50..200 (B starts ~t62; a slow B tail may fall outside - stats normalize over
-#    what was captured); prof1 captures ~t50..110 (health ~t55, A 3000 tok ~t57..85, fully inside).
+#    running) - a warm load takes ~50-60 s, so without delay most of the window is model load.
+#    prof8 captures t60..150 (B starts ~t62, ends ~t210: the load outlives the capture on purpose,
+#    W2-fix(3) - decode is in full swing inside; stats normalize over what was captured);
+#    prof1 captures t50..110 (health ~t55, A 3000 tok ~t57..85, fully inside).
 #  * C=1 reference = the second 60 s capture prof1 (the brief's offered alternative): A after B does
 #    not fit prof8's window.
 #  * Lock-wait measurement: the engine has NO NVTX kRound/kPick ranges - the same pipeline_slots.cu
@@ -44,7 +55,7 @@
 
 set -euo pipefail
 REPO=/home/green-gpu/trellis-kernel
-LOGD=/tmp/lanes/w2
+LOGD=/tmp/lanes/w2b          # W2-fix(4): new dir - do not overwrite the 20:26 run (/tmp/lanes/w2 keeps prof1 + logs)
 DB=/tmp/lanes/doorbell
 D=$HOME/ML_projects/flashnext
 MODEL=$D/20261003_x31/data/flashnext-x31-00001-of-00002.gguf
@@ -53,6 +64,9 @@ TOK=/mnt/hdd/ml/flashnext/20261003_x31/data/x31_work/stage/tokenizer.json
 MMPROJ=$D/20261022_vision/data/flashnext-mmproj-f16.gguf
 UTR=$D/20261014_multistream/scripts/u_trace_report.py
 SRV_NAME=lane8w2          # unique --name: pkill -f "$SRV_NAME" can NEVER match the pm2 server (flashnext-x31)
+W2_ONLY="${W2_ONLY:-}"     # W2-fix(1): W2_ONLY=prof8 -> server 1 + prof8 capture only (prof1 exists from the 20:26 run in /tmp/lanes/w2)
+ONLY_PROF8=0
+if [ "$W2_ONLY" = "prof8" ]; then ONLY_PROF8=1; fi
 CAP_GB_MAX=84
 cap_gib() {   # ceiling from the RAM free right now (job-capped refuses above MemAvailable - 12 GiB)
     local av=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1048576 ))
@@ -203,9 +217,25 @@ wait_rep() {      # nsys finalizes the .nsys-rep on target exit (or at --duratio
     done
     [ -s "$1" ]
 }
+wait_nsys_report() {   # W2-fix(2): $1=server log, $2=expected .nsys-rep. nsys writes the rep AFTER the
+    # capture ends and DETACHES; pkill -f "$SRV_NAME" also matches the nsys process (the server cmdline
+    # is inside its profile args), so stopping before the write finishes kills it mid-write (20:26 run:
+    # capture ended 20:30:08, stop_ours 20:30:14 -> prof8 rep lost, only a 2.2 MB .qdstrm). Wait up to
+    # 400 s for nsys to print "Generated:" into the server log (stdout flows through the timestamp pipe)
+    # or for the rep to be non-empty with no nsys writer left; only then may stop_ours run.
+    local deadline=$(( $(date +%s) + 400 ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if grep -q 'Generated:' "$1" 2>/dev/null; then say "nsys report finished (Generated: in $1)"; return 0; fi
+        if [ -s "$2" ] && ! pgrep -f "nsys profile.*$SRV_NAME" >/dev/null 2>&1; then
+            say "nsys writer gone and $2 non-empty"; return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
 
-start_server "$LOGD/round8.rt" "$LOGD/server8.log" "$LOGD/prof8" 50 150
-say "server 1 (prof8 capture t50..200s) starting (job-capped ${CAP_GB}G, pid $SRV_PID pipeline; warm load ~50 s)"
+start_server "$LOGD/round8.rt" "$LOGD/server8.log" "$LOGD/prof8" 60 90   # W2-fix(3): capture t60..150s ends BEFORE the B load ends (~t210), so nsys is done writing long before any stop
+say "server 1 (prof8 capture t60..150s) starting (job-capped ${CAP_GB}G, pid $SRV_PID pipeline; warm load ~50 s)"
 wait_health "$LOGD/server8.log" || { ring "W2 BLOCKED server 1 not healthy in 300 s (see $LOGD/server8.log); server restored"; exit 1; }
 grep -m1 "sequence slots" "$LOGD/server8.log" || say "no 'sequence slots' line in server8.log"
 say "server 1 healthy on :8113 (8 slots)"
@@ -232,11 +262,18 @@ say "B receipts: $NB/1"
 
 # ---- teardown ours, then server 2 for the C=1 reference ---------------------------------------------------
 pkill -TERM -f "lane_proxy.py --port 8115" 2>/dev/null || true; sleep 2; PROXY8=0
+P8REP=incomplete
+if wait_nsys_report "$LOGD/server8.log" "$LOGD/prof8.nsys-rep"; then
+    P8REP=written
+else
+    say "WARNING: no 'Generated:' in server8.log within 400 s - stopping anyway; prof8.nsys-rep may be lost/incomplete (W2-fix(2) wait timed out)"
+fi
 stop_ours
-wait_rep "$LOGD/prof8.nsys-rep" && say "prof8.nsys-rep written" || say "WARNING: prof8.nsys-rep missing/empty"
+wait_rep "$LOGD/prof8.nsys-rep" && say "prof8.nsys-rep on disk" || say "WARNING: prof8.nsys-rep missing/empty"
 grep -E "slot [0-9]+ (decode|prefill)" "$LOGD/server8.log" >"$LOGD/server8_slots.log" 2>/dev/null || true
 say "C=8 per-slot decode lines: $(wc -l <"$LOGD/server8_slots.log") in server8_slots.log"
 
+if [ "$ONLY_PROF8" = 0 ]; then
 start_server "$LOGD/round1.rt" "$LOGD/server1.log" "$LOGD/prof1" 50 60
 say "server 2 (prof1 capture t50..110s) starting"
 wait_health "$LOGD/server1.log" || { ring "W2 BLOCKED server 2 not healthy in 300 s (see $LOGD/server1.log); server restored"; exit 1; }
@@ -247,12 +284,15 @@ timeout 240 python3 tools/lanes/quality.py --prompts P1 --lanes 8 --max-tokens 3
     --a-only --out-root "$LOGD/quality-a" --proxy-dir "$LOGD/proxy-out" \
     --no-chrome --no-publish >"$LOGD/quality_a.log" 2>&1 \
     || say "A run rc=$? (partial results kept; see quality_a.log)"
+fi
 
 # ---- restore: ours down, pm2 start, health, 275 W, served proxy back ------------------------------------
 RANG=1   # normal path rings below; keep finish() from double-ringing
 stop_ours
-wait_rep "$LOGD/prof1.nsys-rep" && say "prof1.nsys-rep written" || say "WARNING: prof1.nsys-rep missing/empty"
-grep -E "slot [0-9]+ (decode|prefill)" "$LOGD/server1.log" >"$LOGD/server1_slots.log" 2>/dev/null || true
+if [ "$ONLY_PROF8" = 0 ]; then
+    wait_rep "$LOGD/prof1.nsys-rep" && say "prof1.nsys-rep written" || say "WARNING: prof1.nsys-rep missing/empty"
+    grep -E "slot [0-9]+ (decode|prefill)" "$LOGD/server1.log" >"$LOGD/server1_slots.log" 2>/dev/null || true
+fi
 kill "$GPUPID" 2>/dev/null || true; GPUPID=""
 pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1; STOPPED=0
 for i in $(seq 1 90); do
@@ -292,8 +332,15 @@ def col(fields, *keys):
         fl = f.lower().replace(" ", "").strip("()")
         if all(k in fl for k in keys):
             return f
+def cpath(rep, stem):
+    # nsys appends the report name to -o: prof1_kern_sum -> prof1_kern_sum_cuda_gpu_kern_sum.csv
+    for suffix in ("", "_cuda_gpu_trace", "_cuda_gpu_kern_sum"):
+        p = f"{LOGD}/{rep}_{stem}{suffix}.csv"
+        if os.path.exists(p):
+            return p
+    return f"{LOGD}/{rep}_{stem}.csv"
 for rep in ("prof8", "prof1"):
-    p = f"{LOGD}/{rep}_gpu_trace.csv"
+    p = cpath(rep, "gpu_trace")
     if os.path.exists(p):
         per = {}
         with open(p, newline="") as f:
@@ -329,7 +376,7 @@ for rep in ("prof8", "prof1"):
             with open(f"{LOGD}/{rep}_gaps_dev{dev}.csv", "w", newline="") as o:
                 w = csv.writer(o); w.writerow(["gap_end_ns_rel", "gap_ms"])
                 for e, g in sorted(gaps): w.writerow([e - t0, round(g / 1e6, 3)])
-    pk = f"{LOGD}/{rep}_kern_sum.csv"
+    pk = cpath(rep, "kern_sum")
     if os.path.exists(pk):
         cats = [("expert_window", r"moe|window|expert|gather|scatter|dispatch|routing"),
                 ("dense_gemv", r"gemv|gemm|nvjet|cutlass|matmul|sgemm|w8a16|w4a16"),
@@ -375,5 +422,7 @@ for tag, log in (("C8", f"{LOGD}/server8.log"), ("C1", f"{LOGD}/server1.log")):
 PY
 
 say "receipts:"; cat "$LOGD/proxy-out/receipts.txt" 2>/dev/null || true
-ring "W2 DONE prof8(8x3072 par8)+prof1(A 3000) reps, per-GPU busy/gap/cats csvs, round traces+reports, slot decode lines+gaps, gpu.csv in $LOGD (nsys tok/s = lower bound; W2-results.md = planner relaunch)"
+RUN="prof8(8x3072 par8, rep $P8REP)"
+if [ "$ONLY_PROF8" = 0 ]; then RUN="$RUN + prof1(A 3000)"; else RUN="$RUN; prof1 reused from /tmp/lanes/w2"; fi
+ring "W2 DONE $RUN, per-GPU busy/gap/cats csvs, round traces+reports, slot decode lines+gaps, gpu.csv in $LOGD (nsys tok/s = lower bound; W2-results.md = planner relaunch)"
 trap - EXIT
