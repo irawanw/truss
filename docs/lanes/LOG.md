@@ -41,3 +41,16 @@
   P3 future/cleanup), one P2 lane emitted a whole HTML doc inside its script, P1 core truncated at 4096.
   Review pairs republished /var/www/strand/review/lanes/{P1,P2,P3}/; docs/lanes/E1-quality.md + out/ overwritten
   with the fixed run; report() node-failure side label bug fixed too (B script 0 was printed as A).
+- 19:10 W1-debug (window_w1.sh cannot start M1; live server untouched, window not run). Cause = a unit bug, not RAM:
+  job-capped passes its first arg straight to `systemd-run --user --scope -p MemoryMax=$MAX`, and systemd reads a
+  bare number as BYTES -> `job-capped 84` set MemoryMax=84 bytes -> the scope is memcg-OOM-killed on its first page
+  fault (<1 s, before any output). Kernel log names the victim as the 14 MB systemd-run (total-vm 14716 kB), and the
+  planner's m1_lanes.log shows the preflight passing ("MemAvailable 100.4 GiB ... cap 84 GiB") then "Killed".
+  Reproduced without GPU: `job-capped 40 /bin/true` rc 137 instant, `job-capped 40G /bin/true` rc 0.
+  Load path checked as asked: bench = server path (expert_store.cu anonymous cold copy, pread-filled, cudaHostRegister
+  per layer => pinned); live server 33.4 GiB RSS / 29.7 anon (14.2 + 12.8 GiB stage copies) with 102.9 GB pack vs
+  37.8 GB of VRAM on GPUs 1+2, so no bench flag and no second :8114 server is needed. No-CUDA measurement
+  (job-capped + /usr/bin/time -v, /tmp/lanes/w1-debug-dd.txt): pack via read() = 1.3 GB/s, max RSS 10 MiB (file pages
+  are reclaimable cache, not RSS) => hard need ~35 GiB (the pinned copy), #72's 47 GB load peak is reclaimable.
+  Fix: `${CAP_GB}G` everywhere, a 24G canary BEFORE pm2 stop (137=unit, 75=no room), and cap = min(84, MemAvailable-16)
+  recomputed after the stop, refused below 56G. bash -n ok. Doorbell W1-debug DONE + W1 READY.
