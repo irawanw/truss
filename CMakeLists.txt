@@ -263,6 +263,10 @@ add_executable(tk-bench-moe-trace tools/tk-bench/moe_trace.cu)
 add_executable(tk-bench-trellis-dense tools/tk-bench/trellis_dense_bench.cu)
 target_link_libraries(tk-bench-trellis-dense PRIVATE truss_engine)
 target_link_libraries(tk-bench-moe-trace PRIVATE truss_kernels)
+# I7f: the CPU tier's expert vs an fp32 reference decoded from the same trellis bytes (host only, no GPU)
+add_executable(tk-bench-cpu-vs-ref tools/tk-bench/cpu_vs_ref.cc)
+target_link_libraries(tk-bench-cpu-vs-ref PRIVATE truss_cpu truss_formats Threads::Threads)
+target_compile_options(tk-bench-cpu-vs-ref PRIVATE -O3 -mavx2 -mfma -mf16c)
 
 # Lead Order-2 microbench: trellis K2.5/K3.5 (truss_cpu) vs ggml Q3_K/Q4_K/Q8_0 vec_dot (llama-paw's AVX2 build).
 if(TRUSS_LLAMA_REF)
