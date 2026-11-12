@@ -5,6 +5,20 @@ You are the executor: you code and measure; you do not change the plan's goals o
 
 ## Rules (every stage)
 
+- **HOST SAFETY (HARD RULE, user 11-13). This box is a Vast host with paying renters. A stall hurts its reputation.**
+  On 11-13 at 05:18 an inline `python3 - <<EOF` GGUF header scan with no cap ran `f.read(u64())` on the 48 GB model.
+  It read about 50 GB into RAM, MemAvailable fell from 72 to 20 GB, load reached 58, and the host stalled for 16 min
+  until the user killed it.
+  - You run inside `executor.slice` (28 GB RAM, 12 cores) via `~/bin/dshline-capped`. If you hit the cap, your
+    command is killed. That is the guard working: make the command smaller, never work around it.
+  - Never read a model file (.gguf, .safetensors, .bin) whole. Header scans use the engine's parser
+    (`src/formats/gguf.cc`) or cap every length read: `n = u64(); assert n < 1<<20`. Never `f.read()` with no size,
+    and never `f.read(n)` with an unchecked n.
+  - Builds run with `-j8` at most.
+  - Before any command that touches more than 1 GB of data, check `free -g` and `uptime`. If MemAvailable is under
+    40 GB or load is over 24, wait and ring the planner.
+  - Never start anything that uses a GPU. GPU windows are launched by the planner only.
+
 - **Bench budget (HARD RULE, user 11-13): see `docs/CODE.md` "Bench budget".** One question per window, one
   model load, only the arms that answer it, ≤6 min (cap 10). No golden unless you commit shared code, no reload
   per arm, no full 512-step teacher/solo/xslot suite except for the final gate number. The old 30-60 min
