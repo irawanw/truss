@@ -26,4 +26,12 @@ void prepare(const Dims & d, const float * qkv, const float * conv_w, float * co
 void output_norm(const Dims & d, const float * core, const float * z, const float * gamma, int T, float eps,
                  half * out16, cudaStream_t stream);
 
+// I5 (Options::xslot + xslot_mixer): the cross-slot prepare. T rows, row t is ONE step of sequence slot row_slot[t],
+// so the conv history it reads and rewrites is conv_state_by_slot[row_slot[t]] ([K-1][channels], oldest first). The
+// l2-norm of q, k and the gates are row-independent and run batched over the chunk, exactly as in prepare().
+void prepare_rows(const Dims & d, const float * qkv, const float * conv_w, float * const * conv_state_by_slot,
+                  const int * row_slot, const float * alpha, const float * beta_raw, const float * dt_bias,
+                  const float * a, int T, float eps, float * q, float * k, float * v, float * g, float * beta,
+                  cudaStream_t stream);
+
 }  // namespace truss::gdn

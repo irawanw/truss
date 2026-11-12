@@ -426,6 +426,16 @@ bool sel_multi_ok(int n_q)
 }
 
 
+// I5: the identity selection of a cross-slot chunk - every row keeps all its blocks (see select_rows)
+template <class Shape> __global__ void select_rows_kernel(const int * pos, int T, int * blocks, int * n_blocks)
+{
+    constexpr int R = Shape::RATIO, TOP = Shape::TOP_BLOCKS;
+    const int t = blockIdx.x, seen = (pos[t] + 1) / R;
+    int * out = blocks + (size_t) t * TOP;
+    for (int b = threadIdx.x; b < seen; b += blockDim.x) out[b] = b;
+    if (threadIdx.x == 0) n_blocks[t] = seen;
+}
+
 }  // namespace
 
 template <class Shape> size_t select_workspace_bytes(int max_queries, int n_ctx)
@@ -467,5 +477,30 @@ void select(const half * idx_q, const half * idx_k, int pos0, int T, int * block
 
 template size_t select_workspace_bytes<FlashNext>(int, int);
 template void select<FlashNext>(const half *, const half *, int, int, int *, int *, void *, size_t, cudaStream_t, bool);
+
+// I5 (Options::xslot + xslot_mixer): a cross-slot decode chunk selects each row from ITS slot's block cache at ITS
+// own length. A row of at most TOP_BLOCKS blocks keeps every block, so it needs no scores at all - the same identity
+// select_kernel writes for such a row - and all rows of that kind finish in one launch. A longer row falls back to
+// the ordinary one-row select, which scores against its own slot's cache.
+template <class Shape>
+void select_rows(const half * idx_q, const half * const * idxk_h, const int * slot_h, const int * pos,
+                 const int * pos_h, int T, int * blocks, int * n_blocks, void * ws, size_t ws_bytes,
+                 cudaStream_t stream)
+{
+    constexpr int R = Shape::RATIO, TOP = Shape::TOP_BLOCKS;
+    bool all_short = true;
+    for (int t = 0; t < T; ++t) all_short = all_short && (pos_h[t] + 1) / R <= TOP;
+    if (all_short) {
+        select_rows_kernel<Shape><<<T, SELECT_THREADS, 0, stream>>>(pos, T, blocks, n_blocks);
+        TRUSS_CUDA(cudaGetLastError());
+        return;
+    }
+    for (int t = 0; t < T; ++t)   // one row per call: its own cache, its own scores row, its own row of block ids
+        select<Shape>(idx_q + (size_t) t * Shape::IH * Shape::ID, idxk_h[slot_h[t]], pos_h[t], 1,
+                      blocks + (size_t) t * TOP, n_blocks + t, ws, ws_bytes, stream);
+}
+
+template void select_rows<FlashNext>(const half *, const half * const *, const int *, const int *, const int *, int,
+                                     int *, int *, void *, size_t, cudaStream_t);
 
 }  // namespace truss::dsa

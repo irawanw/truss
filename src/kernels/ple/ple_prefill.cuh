@@ -18,4 +18,10 @@ void gate(const float * key, const float * res, const float * norm_key, const fl
 void apply(const float * value, const float * gate, const float * norm_conv, const half * conv_w, float * hist, int T,
            int hc, int d, int K, int dil, float eps, float * normed, float * res, cudaStream_t stream);
 
+// I5 (Options::xslot + xslot_mixer): the cross-slot apply. T rows, row t is ONE step of sequence slot row_slot[t], so
+// the conv history it reads and rewrites is hist_by_slot[row_slot[t]]. The gate and the norm are row-independent.
+void apply_rows(const float * value, const float * gate, const float * norm_conv, const half * conv_w,
+                float * const * hist_by_slot, const int * row_slot, int T, int hc, int d, int K, int dil, float eps,
+                float * normed, float * res, cudaStream_t stream);
+
 }  // namespace truss::ple

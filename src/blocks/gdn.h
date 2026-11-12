@@ -7,6 +7,7 @@
 #pragma once
 #include "blocks/weights.h"
 #include "blocks/linear.h"
+#include "blocks/slot_ptrs.h"
 #include "engine/block.h"
 
 #include <vector>
@@ -35,6 +36,8 @@ public:
     // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t]. The
     // projections and the gated output norm stay batched over the chunk; the conv rows and the delta-rule state run
     // per row against that row's own slot. nullptr: the ordinary path (every row is `slot`).
+    // rows->batched (I5, Options::xslot_mixer): the same, but the conv rows, the state update and the delta rule are
+    // ONE launch for the chunk, each row indexing its own slot's buffers on the device.
     void forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative,
                  const engine::RowMap * rows = nullptr);
 
@@ -55,6 +58,7 @@ private:
     const GdnWeights w_;
     const GdnDims d_;
     std::vector<Slot> s_;
+    SlotPtrs<float> state_ptrs_, conv_ptrs_;   // device tables for the batched cross-slot mixer (I5)
 };
 
 }  // namespace truss::blocks

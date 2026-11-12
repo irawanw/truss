@@ -53,6 +53,15 @@ template <class Shape>
 void select(const half * idx_q, const half * idx_k, int pos0, int T, int * blocks, int * n_blocks, void * ws,
             size_t ws_bytes, cudaStream_t stream, bool rowwise = false);
 
+// I5 (Options::xslot + TRUSS_XSLOT_MIXER): a cross-slot decode chunk - row t selects from slot slot_h[t]'s block
+// cache (idxk_h[slot_h[t]], a HOST array of device pointers) at its own position pos[t] (device) / pos_h[t] (host).
+// A row of <= TOP_BLOCKS blocks keeps every block, so it needs no scores and all such rows finish in one launch;
+// longer rows fall back to the one-row select above, each against its own slot's cache.
+template <class Shape>
+void select_rows(const half * idx_q, const half * const * idxk_h, const int * slot_h, const int * pos,
+                 const int * pos_h, int T, int * blocks, int * n_blocks, void * ws, size_t ws_bytes,
+                 cudaStream_t stream);
+
 // Chunks of up to SPLIT_ROWS queries split each query's cells over up to 32 CTAs (flash-decoding) and need a
 // workspace of attention_workspace_bytes(T) (0 for longer chunks). Split and unsplit results differ by fp32
 // reassociation only.
@@ -68,5 +77,14 @@ void attention(const half * q, const float * gate, const half * k, const half * 
 template <class Shape>
 void attention(const half * q, const float * gate, const KvCache & kv, const int * blocks, const int * n_blocks,
                int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream);
+
+// I5 (Options::xslot + TRUSS_XSLOT_MIXER): T cross-slot decode rows in one launch each - row t reads its own slot's
+// cache (kvs, device [T] of KvCache, in row order) at its own position (pos, device [T]; pos_h its host mirror, used
+// to size the split grid). T <= SPLIT_ROWS, ws as in attention(). Each row keeps the merge order a one-row call
+// would give it, so the result is bit-identical to running the rows alone.
+template <class Shape>
+void attention_rows(const half * q, const float * gate, const KvCache * kvs, const int * pos, const int * pos_h,
+                    const int * blocks, const int * n_blocks, int T, half * out, void * ws, size_t ws_bytes,
+                    cudaStream_t stream);
 
 }  // namespace truss::dsa

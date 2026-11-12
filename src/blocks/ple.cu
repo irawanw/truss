@@ -161,14 +161,20 @@ void Ple::forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int 
         engine::require(rows->T == T, "Ple: RowMap T does not match the chunk");   // gather runs one row at a time
         for (int t = 0; t < T; ++t)
             t_.gather(g, rows->slot_h[t], tokens + t, 1, rows->pos_h[t], e16 + (size_t) t * E);
-    } else {
-        t_.gather(g, slot, tokens, T, pos0, e16);
+    } else {        t_.gather(g, slot, tokens, T, pos0, e16);
     }
     const Linear::Act ea = lin_.quant(e16, T, E);
     lin_.lin_multi({ { w_.key, key }, { w_.value, value } }, ea, T);
     ple::gate(key, res, lin_.f32(w_.norm_key), lin_.f32(w_.norm_query), T, d.hc, d.d_model, d.eps, gate, g.s);
     if (tentative) g.copy(L.hist_snap, L.hist, hist_floats());
-    if (rows) {   // and the conv history is per slot: each row advances its own slot's hist by one row
+    if (rows && rows->batched) {   // I5: the conv and every slot's history advance in one launch for the whole chunk
+        std::vector<float *> hv;
+        hv.reserve(s_.size());
+        for (const Slot & R : s_) hv.push_back(R.hist);
+        hist_ptrs_.ensure(g, hv);
+        ple::apply_rows(value, gate, lin_.f32(w_.norm_conv), lin_.d(w_.conv1d).as<half>(), hist_ptrs_.dev(),
+                        rows->slot, T, d.hc, d.d_model, d.conv, d.ngram, d.eps, normed, res, g.s);
+    } else if (rows) {   // and the conv history is per slot: each row advances its own slot's hist by one row
         for (int t = 0; t < T; ++t)
             ple::apply(value + (size_t) t * d.d_model, gate + (size_t) t * d.hc, lin_.f32(w_.norm_conv),
                        lin_.d(w_.conv1d).as<half>(), s_[rows->slot_h[t]].hist, 1, d.hc, d.d_model, d.conv, d.ngram,

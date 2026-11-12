@@ -85,6 +85,39 @@ __global__ void output_norm_kernel(const float * core, const float * z, const fl
         out16[(size_t) r * S + i] = __float2half(x[i] * inv * gamma[i] * sigmoid(z[(size_t) r * S + i]));
 }
 
+// I5 (Options::xslot + xslot_mixer): the same conv for a cross-slot decode pass. Row t is the ONLY new row of slot
+// row_slot[t], so its history is states[row_slot[t]][0 .. K-2] (oldest first) and its new row is qkv row t - the same
+// K taps, in the same order, as conv_kernel gives a single-row chunk of that slot.
+__global__ void conv_rows_kernel(Dims d, const float * qkv, const float * w, float * const * states,
+                                 const int * row_slot, int T, float * q, float * k, float * v)
+{
+    const int C = d.channels(), kd = d.Hk * d.S;
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t) T * C) return;
+    const int t = (int) (i / C), c = (int) (i % C);
+    const float * st = states[row_slot[t]];
+    float acc = 0.f;
+    for (int j = 0; j < d.K; ++j)
+        acc += w[(size_t) c * d.K + j] * (j == d.K - 1 ? qkv[(size_t) t * C + c] : st[(size_t) j * C + c]);
+    const float y = acc * sigmoid(acc);
+    if (c < kd) q[(size_t) t * kd + c] = y;
+    else if (c < 2 * kd) k[(size_t) t * kd + c - kd] = y;
+    else v[(size_t) t * (C - 2 * kd) + c - 2 * kd] = y;
+}
+
+// every row's own state <- [its old state without the oldest row; its qkv row] (state_kernel with T = 1)
+__global__ void state_rows_kernel(Dims d, const float * qkv, float * const * states, const int * row_slot, int T)
+{
+    const int C = d.channels(), R = d.K - 1;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * C) return;
+    const int t = i / C, c = i % C;
+    float * st = states[row_slot[t]];
+    float row[8];
+    for (int r = 0; r < R; ++r) row[r] = r < R - 1 ? st[(size_t) (r + 1) * C + c] : qkv[(size_t) t * C + c];
+    for (int r = 0; r < R; ++r) st[(size_t) r * C + c] = row[r];
+}
+
 }  // namespace
 
 void prepare(const Dims & d, const float * qkv, const float * conv_w, float * conv_state, const float * alpha,
@@ -94,6 +127,22 @@ void prepare(const Dims & d, const float * qkv, const float * conv_w, float * co
     if (d.K < 2 || d.K > 9) throw std::invalid_argument("gdn::prepare: conv kernel size out of range");
     conv_kernel<<<grid((int64_t) T * d.channels()), THREADS, 0, stream>>>(d, qkv, conv_w, conv_state, T, q, k, v);
     state_kernel<<<grid(d.channels()), THREADS, 0, stream>>>(d, qkv, conv_state, T);
+    l2_kernel<<<grid((int64_t) 2 * T * d.Hk * 32), THREADS, 0, stream>>>(q, k, T * d.Hk, d.S, eps);
+    gates_kernel<<<grid((int64_t) T * d.Hv), THREADS, 0, stream>>>(alpha, beta_raw, dt_bias, a, T * d.Hv, d.Hv, g, beta);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+// I5: the cross-slot prepare, one launch per kernel for the whole chunk. l2-norm and the gates are row-independent,
+// so they run batched over all T rows exactly as in prepare().
+void prepare_rows(const Dims & d, const float * qkv, const float * conv_w, float * const * conv_state_by_slot,
+                  const int * row_slot, const float * alpha, const float * beta_raw, const float * dt_bias,
+                  const float * a, int T, float eps, float * q, float * k, float * v, float * g, float * beta,
+                  cudaStream_t stream)
+{
+    if (d.K < 2 || d.K > 9) throw std::invalid_argument("gdn::prepare_rows: conv kernel size out of range");
+    conv_rows_kernel<<<grid((int64_t) T * d.channels()), THREADS, 0, stream>>>(d, qkv, conv_w, conv_state_by_slot,
+                                                                              row_slot, T, q, k, v);
+    state_rows_kernel<<<grid((int64_t) T * d.channels()), THREADS, 0, stream>>>(d, qkv, conv_state_by_slot, row_slot, T);
     l2_kernel<<<grid((int64_t) 2 * T * d.Hk * 32), THREADS, 0, stream>>>(q, k, T * d.Hk, d.S, eps);
     gates_kernel<<<grid((int64_t) T * d.Hv), THREADS, 0, stream>>>(alpha, beta_raw, dt_bias, a, T * d.Hv, d.Hv, g, beta);
     TRUSS_CUDA(cudaGetLastError());

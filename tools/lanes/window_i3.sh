@@ -53,11 +53,16 @@
 
 set -euo pipefail
 REPO=/home/green-gpu/trellis-kernel
-TEACHER=${TEACHER:-1}                    # I4: the non-cascading teacher gate + the layer dump (0 reruns the I3 gate)
-DUMP=${DUMP:-all}                        # TRUSS_XSLOT_DUMP: all | none | a comma list of GLOBAL layer indices
-if [ "$TEACHER" = 1 ]; then TAG=I4; LOWER=i4; else TAG=I3; LOWER=i3; fi
-LOGD=${LOGD:-/tmp/lanes/$LOWER}          # the I3 run lives in /tmp/lanes/i3; the I4 run gets its own directory
+TEACHER=${TEACHER:-1}                    # I4/I5: the non-cascading teacher gate (0 reruns the I3 free gate)
+DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) | all | a comma list of GLOBAL layers
+if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
+LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each mixer arm gets $LOGD/m<MIXER>
 RESULTS=${RESULTS:-$REPO/docs/lanes/$LOWER-results.md}
+# I5: the mixer A/B. TRUSS_XSLOT_MIXER=1 is the batched mixer (one launch per kernel for the whole chunk, each row
+# indexing its own slot's state on the device); 0 is the I3 path (one kernel call per row). Both arms run the SAME
+# bench, sizes and env, so the only difference between the two logs is the mixer. MIXERS="1" runs one arm only.
+MIXERS=${MIXERS:-"1 0"}
+SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time = the noise floor (needs --teacher)
 export TEACHER DUMP LOGD RESULTS
 DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
 D=$HOME/ML_projects/flashnext
@@ -160,7 +165,6 @@ curl -s -m 3 http://127.0.0.1:8113/health | grep -q '"status": *"ok"' && say "li
 sudo -n nvidia-smi -i 1 -pl 250 | tail -1
 sudo -n nvidia-smi -pl 250 -i 2 | tail -1
 cd "$REPO"
-rm -f "$SECT0" "$SECT1"           # fresh per-stage CSVs: the bench's marks count from 0
 
 # ---- pm2 stop (the only window allowed to) + the RAM ceiling --------------------------------------------
 pm2 stop truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1; STOPPED=1
@@ -169,38 +173,60 @@ CAP_GB=$(cap_gib)
 say "ceiling right now ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
 
 ST_BENCH=NOT_RUN
-if [ "$(remain)" -lt 600 ]; then
-    ST_BENCH=SKIPPED
-    say "bench SKIPPED (only $(remain)s left of the window budget)"
-elif [ "$CAP_GB" -lt 56 ]; then
-    ST_BENCH=SKIP_RAM
-    say "bench SKIP_RAM (cap ${CAP_GB}G < 56G)"
-else
-    # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
+NARM=$(echo $MIXERS | wc -w)           # the per-arm timeout: the remaining budget split over the arms
+: > "$LOGD/arms.txt"           # "<mixer> <status> <logdir>" per arm, read by the report step
+for MIXER in $MIXERS; do
+    ARM_MIN=600                       # the first arm needs a full budget; a later arm may run on a smaller one
+    [ -s "$LOGD/arms.txt" ] && ARM_MIN=420
+    if [ "$(remain)" -lt "$ARM_MIN" ]; then
+        ST_BENCH="$ST_BENCH SKIPPED_m$MIXER"
+        echo "$MIXER SKIPPED $LOGD/m$MIXER" >> "$LOGD/arms.txt"
+        say "arm mixer=$MIXER SKIPPED (only $(remain)s left of the window budget, needs ${ARM_MIN}s)"
+        continue
+    fi
+    AD="$LOGD/m$MIXER"                       # one log + sect directory per arm: the bench's marks count from 0
+    mkdir -p "$AD"
+    rm -f "$AD/sect.csv.d0" "$AD/sect.csv.d1" "$AD/sect.csv"
+    CAP_GB=$(cap_gib)
+    say "arm mixer=$MIXER: ceiling ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB)"
+    if [ "$CAP_GB" -lt 56 ]; then
+        ST_BENCH="$ST_BENCH SKIP_RAM_m$MIXER"
+        echo "$MIXER SKIP_RAM $AD" >> "$LOGD/arms.txt"
+        say "arm mixer=$MIXER SKIP_RAM (cap ${CAP_GB}G < 56G)"
+        continue
+    fi
     # the served env (selfopt_brain_2gpu.sh) + the stage's own switches. GPUs 1,2 ONLY.
     BARGS=("$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM")
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
+    [ "$SOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # I5 step 2: the noise floor, same CSV columns
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
+        TRUSS_XSLOT_MIXER=$MIXER \
         TRUSS_CPU_TRELLIS="${CPU_TRELLIS:-1}" TRUSS_CPU_DYNAMIC="${CPU_DYNAMIC:-1}" TRUSS_PCIE_FRAC=0.2 \
         TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
         TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
-        TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$LOGD/sect.csv" \
-        "TRUSS_XSLOT_DUMP=$DUMP" "TRUSS_XSLOT_DUMP_DIR=$LOGD/dump" \
-        ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) - 90 ))" "$BENCH" \
+        TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$AD/sect.csv" \
+        "TRUSS_XSLOT_DUMP=$DUMP" "TRUSS_XSLOT_DUMP_DIR=$AD/dump" \
+        ~/bin/job-capped ${CAP_GB}G timeout "$(( $(remain) / NARM - 60 ))" "$BENCH" \
         "${BARGS[@]}" \
-        > "$LOGD/xslot.log" 2> "$LOGD/xslot.err" &
+        > "$AD/xslot.log" 2> "$AD/xslot.err" &
     BENCH_PID=$!
-    say "bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN sizes=$SIZES \
-teacher=$TEACHER dump=$DUMP)"
+    say "arm mixer=$MIXER: bench running as pid $BENCH_PID (cap ${CAP_GB}G, steps=$STEPS n_ctx=$NCTX plen=$PLEN \
+sizes=$SIZES teacher=$TEACHER solo2=$SOLO2 dump=$DUMP)"
     BENCH_RC=0
     wait "$BENCH_PID" || BENCH_RC=$?
     BENCH_PID=""
-    say "bench rc=$BENCH_RC (log $LOGD/xslot.log)"
-    [ "$BENCH_RC" = 0 ] && ST_BENCH=OK || ST_BENCH="FAIL_RC$BENCH_RC"
-    grep -c "^xslot: " "$LOGD/xslot.log" > "$LOGD/xslot_lines.txt" 2>/dev/null || true
-fi
+    say "arm mixer=$MIXER: bench rc=$BENCH_RC (log $AD/xslot.log)"
+    grep -c "^xslot: " "$AD/xslot.log" > "$AD/xslot_lines.txt" 2>/dev/null || true
+    if [ "$BENCH_RC" = 0 ]; then
+        ST_BENCH=OK
+        echo "$MIXER OK $AD" >> "$LOGD/arms.txt"
+    else
+        ST_BENCH="$ST_BENCH FAIL_RC${BENCH_RC}_m$MIXER"
+        echo "$MIXER FAIL_RC$BENCH_RC $AD" >> "$LOGD/arms.txt"
+    fi
+done
 
 # ---- restore NOW (finish() also does it on any exit path) -----------------------------------------------
 pm2 start truss-x31-2gpu >>"$LOGD/pm2.log" 2>&1 || true
@@ -215,7 +241,14 @@ sudo -n nvidia-smi -i 1 -pl 275 >/dev/null 2>&1 || true
 sudo -n nvidia-smi -i 2 -pl 275 >/dev/null 2>&1 || true
 
 # ---- OFFLINE (CPU only): parse the bench output + the per-stage CSV ranges ------------------------------
-python3 - "$REPO" "$LOGD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" "$TAG" "$RESULTS" "$TEACHER" <<'PY'
+# ---- OFFLINE (CPU only): one report per mixer ARM into $LOGD/part-m<MIXER>.md, then the merged table --------
+PARTS=""
+for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
+    AD=$(awk -v a="$ARM" '$1 == a { print $3 }' "$LOGD/arms.txt")
+    PART="$LOGD/part-m$ARM.md"
+    TRACK=0 python3 - "$REPO" "$AD" "$ST_BENCH" "$STEPS" "$NCTX" "$CHUNK" "$PLEN" \
+        "I5 arm mixer=$ARM (TRUSS_XSLOT_MIXER=$ARM: $([ "$ARM" = 1 ] && echo batched || echo per-row))" \
+        "$PART" "$TEACHER" <<'PY'
 import datetime, re, sys
 REPO, LOGD, ST, STEPS, NCTX, CHUNK, PLEN, TAG, RESULTS, TEACHER = sys.argv[1:11]
 DOOR = ["route_publish", "wait_plan", "wait_copies", "window", "cpu_join", "helper_join", "tail"]
@@ -224,7 +257,7 @@ DEV = [("d0", "GPU 1 (stage 0, x16, layers 0-23)"), ("d1", "GPU 2 (stage 1, x8, 
 fmt = lambda v, n=3: "-" if v is None else f"{v:.{n}f}"
 
 # ---- the bench's own lines
-arms, gate, sect, marks, hdr = {}, {}, {}, [], []
+arms, gate, sect, marks, hdr, noise = {}, {}, {}, [], [], {}
 try:
     txt = open(f"{LOGD}/xslot.log", errors="replace").read()
 except OSError:
@@ -258,6 +291,11 @@ for ln in txt.splitlines():
     m = re.match(r"xslot: phase (\S+) S=(\d+) csv_lines d0=(-?\d+) d1=(-?\d+)", ln)
     if m:
         marks.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    # I5 step 2: the noise floor - the solo arm a second time, compared with itself
+    m = re.match(r"xslot: S=(\d+) arm=solo2 \(noise floor\) rows=(\d+) mismatches=(\d+) max_logit_diff=([\d.eE+-]+) "
+                 r"max_logit_diff_of_mismatch=([\d.eE+-]+)", ln)
+    if m:
+        noise[int(m.group(1))] = (int(m.group(2)), int(m.group(3)), float(m.group(4)), float(m.group(5)))
 
 # ---- I4: the teacher gate + the layer dump
 teacher, tfm, dump, dump_hdr = {}, {}, {}, []
@@ -401,6 +439,15 @@ if dump:
         for r in [x for x in rows if x[0] != "OVER"]:
             md.append(f"| {r[0]} | {r[1]:.3g} | {r[2]} |")
         md.append("")
+if noise:
+    md += ["", "## I5 noise floor - the SOLO arm twice (run 1 vs run 2, no batched pass anywhere)", "",
+           "Same columns as the teacher gate (`xslot-solo2.csv` next to `xslot-gate.csv`): this is the bench's own",
+           "run-to-run difference, so it is the floor every max |logit diff| in the gate tables above is read against.",
+           "", "| S | rows | token mismatches | max logit diff | max logit diff of a mismatch |", "|---|---|---|---|---|"]
+    for S in sorted(noise):
+        z = noise[S]
+        md.append(f"| {S} | {z[0]} | {z[1]} | {z[2]:.3g} | {z[3]:.3g} |")
+    md.append("")
 md += ["", "## Section split the bench printed (ms per pass, summed over both stages)", "",
        "| S | arm | " + " | ".join(["ple_attn_mix", "mixer", "hc_mix", "moe_total", "shared", "combine",
                                     "router", "wait_plan", "wait_copies", "expert"]) + " |",
@@ -432,6 +479,10 @@ md += ["", "## How to read the mixer section", "",
        "with a per-row state offset, plus coalesced per-slot state allocs) is the follow-up this measurement prices.",
        ""]
 open(RESULTS, "w").write("\n".join(md) + "\n")
+# I5: with TRACK=0 this run is one mixer ARM's part of the report - the TRACKER row, the LOG line and the ring line
+# belong to the merged table, which the shell writes after the parts, so stop here.
+if __import__("os").environ.get("TRACK", "1") == "0":
+    sys.exit(0)
 
 # ---- TRACKER row (next free number) + docs/lanes/LOG.md line - append only
 txt = open(f"{REPO}/TRACKER.md", errors="replace").read()
@@ -467,7 +518,29 @@ with open(f"{LOGD}/done_line.txt", "w") as f:
             f"table {RESULTS.replace(REPO + '/', '')}\n")
 print(f"{RESULTS} + TRACKER row {n} written")
 PY
+    PARTS="$PARTS $PART"
+    say "arm mixer=$ARM: report part $PART"
+done
 
-DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "I3 DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")
+# ---- the merged I5 table: one section per mixer arm, both measured in this one window ----------------------
+{
+    echo "# I5 - the batched cross-slot mixer (TRUSS_XSLOT_MIXER): one window, both arms"
+    echo ""
+    echo "Run $(date +'%Y-%m-%d %H:%M'); bench status \`$ST_BENCH\`. One bench process per arm - same model, prompts,"
+    echo "steps, sizes and served env; the ONLY difference between the arms is \`TRUSS_XSLOT_MIXER\`:"
+    for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
+        echo "- mixer=$ARM = $([ "$ARM" = 1 ] && echo 'the BATCHED mixer: rope/prepare/select/attention, the GDN conv + delta-rule and the PLE conv + hist run ONCE per chunk, each row indexing its own slot state on the device' || echo 'the I3 PER-ROW mixer: the same kernels called once per row at T=1') - raw \`$LOGD/m$ARM/xslot.log\`"
+    done
+    echo ""
+    echo "Each arm's own report follows, unchanged (\`arm=xrows\` is the cross-slot pass under that arm's mixer,"
+    echo "\`arm=solo\` the S-separate-passes baseline, \`arm=solo2\` the noise floor: the solo arm run twice)."
+    for p in $PARTS; do echo; cat "$p"; done
+    if [ -z "$PARTS" ]; then echo ""; echo "_No arm produced a report (status $ST_BENCH); raw data in $LOGD._"; fi
+} > "$RESULTS"
+say "merged report $RESULTS (arms: $PARTS)"
+
+echo "I5 DONE bench=$ST_BENCH arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+    > "$LOGD/done_line.txt"
+DONE_LINE=$(cat "$LOGD/done_line.txt" 2>/dev/null || echo "I5 DONE bench=$ST_BENCH; parse failed, raw data in $LOGD")
 ring "$DONE_LINE"
 trap - EXIT

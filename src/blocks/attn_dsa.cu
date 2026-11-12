@@ -75,6 +75,35 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
         g.copy(L.partial_snap, L.idx_partial, partial_floats());
         g.copy(L.raw_ik, ik, (size_t) T * ID);
     }
+    if (rows && rows->batched) {   // I5: one launch per kernel for the chunk, each row on ITS OWN slot's caches
+        engine::require(rows->T == T, "Dsa: RowMap T does not match the chunk");
+        std::vector<dsa::KvCache> kvv;
+        std::vector<half *> ikh;
+        std::vector<float *> pth;
+        for (const Slot & R : s_) kvv.push_back(R.kv), ikh.push_back(R.idx_k), pth.push_back(R.idx_partial);
+        kv_tab_.ensure(g, kvv), idxk_ptrs_.ensure(g, ikh), part_ptrs_.ensure(g, pth);
+        idxk_h_ = ikh;   // host mirror: a row over TOP_BLOCKS blocks is selected one at a time, against its own cache
+        dsa::RopePos rr = rp;
+        rr.pos_arr = rows->pos, rr.delta = 0;   // 1-D, row t at its own position (the require above rules out mrope)
+        dsa::rope_table<S>(0, T, d_.rope_base, cs, rr, g.s);
+        dsa::prepare_qkv_rows<S>(qfull, k, v, lin_.f32(w_.q_norm), lin_.f32(w_.k_norm), cs, rows->pos, kv_tab_.dev(), T,
+                                 d_.eps, q16, gate, g.s);
+        dsa::prepare_index_rows<S>(iq, ik, lin_.f32(w_.idx_q_norm), lin_.f32(w_.idx_k_norm), cs, d_.rope_base,
+                                   rows->pos, rows->slot, part_ptrs_.dev(), idxk_ptrs_.dev(), T, d_.eps, iq16, g.s);
+        int pmax = 0;
+        for (int t = 0; t < T; ++t) pmax = std::max(pmax, rows->pos_h[t]);
+        const size_t ws_bytes = dsa::select_workspace_bytes<S>(T, pmax + 1);
+        void * ws = sc.alloc<unsigned char>(ws_bytes);
+        const size_t aws_bytes = dsa::attention_workspace_bytes<S>(T);
+        void * aws = aws_bytes ? sc.alloc<unsigned char>(aws_bytes) : nullptr;
+        dsa::select_rows<S>(iq16, idxk_h_.data(), rows->slot_h, rows->pos, rows->pos_h, T, blocks, n_blocks, ws,
+                            ws_bytes, g.s);
+        dsa::attention_rows<S>(q16, gate, kv_tab_.dev(), rows->pos, rows->pos_h, blocks, n_blocks, T, att16, aws,
+                               aws_bytes, g.s);
+        lin_.lin(w_.out, att16, T, out);
+        sc.release(m);
+        return;
+    }
     if (rows) {
         // I3 cross-slot pass: rows->T rows, row t = one step of slot rows->slot_h[t] at position rows->pos_h[t].
         // Everything above (the quant and the five projections) ran once for the whole chunk; every kernel below

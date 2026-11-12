@@ -29,6 +29,9 @@ struct RowMap {
     const int * slot = nullptr, * pos = nullptr;   // device [T]
     const int * slot_h = nullptr, * pos_h = nullptr;   // host [T]
     int T = 0;
+    // I5 (Options::xslot_mixer, TRUSS_XSLOT_MIXER): the stateful kernels run ONCE for the whole chunk and index each
+    // row's own slot state on the device (state_by_slot[row_slot[t]]). False: the I3 path, one kernel call per row.
+    bool batched = false;
 };
 
 class Stateful {

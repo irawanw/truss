@@ -188,8 +188,9 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
     const size_t base = sc.mark();
     // I3 (Options::xslot): a cross-slot chunk - row t belongs to slot c.row_slot_h[t] at position c.row_pos_h[t].
     // The RowMap is what the three stateful blocks below read; every other block here (embed, the HC mixes, the MoE,
-    // the head) is row-independent and needs nothing.
-    const engine::RowMap rmap{ c.row_slot, c.row_pos, c.row_slot_h, c.row_pos_h, T };
+    // the head) is row-independent and needs nothing. I5: batched (Options::xslot_mixer) asks them for one launch per
+    // kernel with the per-row state indexed on the device; TRUSS_XSLOT_MIXER=0 keeps the I3 per-row path for the A/B.
+    const engine::RowMap rmap{ c.row_slot, c.row_pos, c.row_slot_h, c.row_pos_h, T, st.opts().xslot_mixer };
     const engine::RowMap * rows = c.row_slot ? &rmap : nullptr;
     if (rows) engine::require(!pos3, "qwen4exp: a cross-slot pass has no 3-D positions");
     // a layer's closing combine is folded into the next layer's first norm: out and inject sit at the same scratch

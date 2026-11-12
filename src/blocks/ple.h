@@ -9,6 +9,7 @@
 #include "blocks/linear.h"
 #include "blocks/ple_hash.h"
 #include "blocks/ple_reader.h"
+#include "blocks/slot_ptrs.h"
 #include "engine/block.h"
 
 #include <memory>
@@ -61,6 +62,8 @@ public:
     // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t] at position
     // rows->pos_h[t]: its n-gram window comes from that slot's tail and its conv history from that slot's hist, while
     // the projections and the gate run once for the chunk. nullptr: the ordinary path.
+    // rows->batched (I5, Options::xslot_mixer): the conv and its history advance in ONE launch for the chunk; the
+    // gather stays per row (a host-side O_DIRECT table read, one row at a time).
     void forward(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, float * res, bool tentative,
                  const engine::RowMap * rows = nullptr);
 
@@ -78,6 +81,7 @@ private:
     const PleWeights w_;
     PleTable & t_;
     std::vector<Slot> s_;
+    SlotPtrs<float> hist_ptrs_;   // device table for the batched cross-slot conv (I5)
 };
 
 }  // namespace truss::blocks

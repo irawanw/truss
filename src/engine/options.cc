@@ -56,6 +56,8 @@ void apply_env(Options & o)
     // I3: one decode pass carrying rows of SEVERAL slots (Pipeline::xrows). Default off: every existing path is the
     // ordinary one-slot-per-pass engine, so the golden run is unchanged until someone sets this.
     if (const char * e = std::getenv("TRUSS_XSLOT"); e && std::atoi(e)) o.xslot = true;
+    // I5: one batched launch per stateful mixer kernel inside a cross-slot pass; =0 reruns the I3 per-row calls (A/B)
+    if (const char * e = std::getenv("TRUSS_XSLOT_MIXER"); e) o.xslot_mixer = std::atoi(e) != 0;
     if (const char * e = std::getenv("TRUSS_PLE_DIRECT"); e && !std::atoi(e)) o.direct_tables = false;   // A/B
     if (const char * e = std::getenv("TRUSS_RING_GB")) o.ring_bytes_override = (size_t) (std::atof(e) * (1ull << 30));
     // a fixed VRAM budget for the routed experts instead of "all free memory": a test beside another GPU job (#118)

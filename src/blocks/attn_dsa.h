@@ -8,6 +8,7 @@
 #pragma once
 #include "blocks/weights.h"
 #include "blocks/linear.h"
+#include "blocks/slot_ptrs.h"
 #include "engine/block.h"
 #include "kernels/dsa/dsa_prepare.cuh"
 #include "kernels/dsa/dsa_prefill.cuh"
@@ -34,6 +35,8 @@ public:
     // rows (I3, Options::xslot): a cross-slot batched pass - row t is one step of slot rows->slot_h[t] at position
     // rows->pos_h[t]. The projections stay batched over the chunk; every kernel that touches a slot's K/V cache,
     // indexer block cache or open block runs per row, on that row's slot and position. nullptr: the ordinary path.
+    // rows->batched (I5, Options::xslot_mixer): the same, but rope, the q/k/v and indexer prepares, the selection and
+    // the attention each run ONCE for the chunk, each row indexing its own slot's caches on the device.
     void forward(engine::Gpu & g, int slot, const half * in16, int pos0, int T, float * out, bool tentative,
                  const dsa::RopePos & rp = {}, const engine::RowMap * rows = nullptr);
 
@@ -58,6 +61,10 @@ private:
     const bool int8_;
     int n_ctx_ = 0;
     std::vector<Slot> s_;
+    SlotTable<dsa::KvCache> kv_tab_;   // device tables for the batched cross-slot mixer (I5)
+    SlotPtrs<half> idxk_ptrs_;
+    SlotPtrs<float> part_ptrs_;
+    std::vector<half *> idxk_h_;       // its host mirror, for a long row's per-row selection
 };
 
 }  // namespace truss::blocks

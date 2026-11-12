@@ -17,4 +17,11 @@ void delta_rule(const float * q, const float * k, const float * v, const float *
 void delta_rule(const float * q, const float * k, const float * v, const float * g, const float * beta,
                 const float * state_in, float * state_out, float * out, int T, int Hk, int Hv, cudaStream_t stream);
 
+// I5 (Options::xslot + xslot_mixer): T rows, row t is ONE decode step of sequence slot row_slot[t] - the state it
+// reads and writes is state_by_slot[row_slot[t]] (in place), its q, k, v, g, beta and out rows are the chunk's row t.
+// One launch for all rows; the per-token math is delta_rule's, so a row's result is what the same row gives run alone.
+void delta_rule_rows(const float * q, const float * k, const float * v, const float * g, const float * beta,
+                     float * const * state_by_slot, const int * row_slot, float * out, int T, int Hk, int Hv,
+                     cudaStream_t stream);
+
 }  // namespace truss::gdn

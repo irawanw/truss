@@ -87,6 +87,37 @@ __global__ void hist_kernel(const float * normed, float * hist, int T, int C, in
     for (int r = 0; r < HL; ++r) hist[(size_t) r * C + c] = row[r];
 }
 
+// I5 (Options::xslot + xslot_mixer): cross-slot decode. Row t is the only new row of slot row_slot[t], so its conv
+// history is hist_by_slot[row_slot[t]] and its own row is normed row t - the same K taps, same order, as conv_kernel
+// gives that slot run alone (conv_kernel at T = 1 reads hist[k * dil] for k < K - 1 and normed row 0 for k = K - 1).
+__global__ void conv_rows_kernel(const float * value, const float * gate, const float * normed, const half * w,
+                                 float * const * hist_by_slot, const int * row_slot, int T, int hc, int d, int K,
+                                 int dil, float * res)
+{
+    const int C = hc * d;
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t) T * C) return;
+    const int t = (int) (i / C), c = (int) (i % C);
+    const float * hist = hist_by_slot[row_slot[t]];
+    float acc = 0.f;
+    for (int k = 0; k < K; ++k)
+        acc += __half2float(w[(size_t) c * K + k]) * (k == K - 1 ? normed[(size_t) t * C + c] : hist[(size_t) k * dil * C + c]);
+    res[i] += value[(size_t) t * d + c % d] * gate[(size_t) t * hc + c / d] + acc * sigmoid(acc);
+}
+
+// every slot's history <- [its old history without the oldest row; its own normed row] (hist_kernel at T = 1)
+__global__ void hist_rows_kernel(const float * normed, float * const * hist_by_slot, const int * row_slot, int T, int C,
+                                 int HL)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * C) return;
+    const int t = i / C, c = i % C;
+    float * hist = hist_by_slot[row_slot[t]];
+    float row[MAX_HIST];
+    for (int r = 0; r < HL; ++r) row[r] = r < HL - 1 ? hist[(size_t) (r + 1) * C + c] : normed[(size_t) t * C + c];
+    for (int r = 0; r < HL; ++r) hist[(size_t) r * C + c] = row[r];
+}
+
 }  // namespace
 
 void gate(const float * key, const float * res, const float * norm_key, const float * norm_query, int T, int hc,
@@ -105,6 +136,21 @@ void apply(const float * value, const float * gate, const float * norm_conv, con
     conv_kernel<<<grid((int64_t) T * hc * d), THREADS, 0, stream>>>(value, gate, normed, conv_w, hist, T, hc, d, K, dil,
                                                                     res);
     hist_kernel<<<grid(hc * d), THREADS, 0, stream>>>(normed, hist, T, hc * d, HL);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+// I5: the cross-slot apply - the gate and the norm are row-independent (batched), the conv and the history are per
+// row against that row's own slot (see conv_rows_kernel / hist_rows_kernel).
+void apply_rows(const float * value, const float * gate, const float * norm_conv, const half * conv_w,
+                float * const * hist_by_slot, const int * row_slot, int T, int hc, int d, int K, int dil, float eps,
+                float * normed, float * res, cudaStream_t stream)
+{
+    const int HL = (K - 1) * dil;
+    if (HL > MAX_HIST) throw std::invalid_argument("ple::apply_rows: conv history longer than supported");
+    norm_kernel<<<T * hc, THREADS, 0, stream>>>(value, gate, norm_conv, hc, d, eps, normed);
+    conv_rows_kernel<<<grid((int64_t) T * hc * d), THREADS, 0, stream>>>(value, gate, normed, conv_w, hist_by_slot,
+                                                                        row_slot, T, hc, d, K, dil, res);
+    hist_rows_kernel<<<grid((int64_t) T * hc * d), THREADS, 0, stream>>>(normed, hist_by_slot, row_slot, T, hc * d, HL);
     TRUSS_CUDA(cudaGetLastError());
 }
 

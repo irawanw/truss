@@ -17,10 +17,13 @@ namespace truss::dsa {
 // Multimodal (mrope) positions, dormant for text: pos3 [3][stride] are absolute per-row positions (row0 = this
 // chunk's first row in that array); sec [ROPE_DIMS / 2] device maps rotary pair p to its axis (all 0 = text).
 // pos3 == nullptr: 1-D, position = pos0 + t + delta. sec == nullptr: text-only, 1-D without a table.
+// pos_arr (I5, Options::xslot_mixer): 1-D per-row positions, device [T] - a cross-slot pass, where row t sits at its
+// own slot's position. Set on that path only; delta is added, pos3 and sec are unused.
 struct RopePos {
     const int * pos3 = nullptr;
     const int * sec = nullptr;
     int stride = 0, row0 = 0, delta = 0;
+    const int * pos_arr = nullptr;   // I5, last so the aggregate inits above keep their meaning
 };
 
 // cs [T][ROPE_DIMS / 2] for positions pos0 .. pos0 + T - 1
@@ -51,5 +54,21 @@ void prepare_index(const float * idx_q, const float * idx_k, const float * q_nor
 // [T][ID]); rows of cells before pos0 keep what partial held. prepare_index does this at the end of a chunk; a
 // rolled-back verify window redoes it for its accepted rows over the restored snapshot (Forward::accept).
 template <class Shape> void carry_partial(const float * idx_k, int pos0, int T, float * partial, cudaStream_t stream);
+
+// ---- I5 (Options::xslot + xslot_mixer): the same three prepares with ONE launch each for a cross-slot chunk.
+// Row t is one step of sequence slot slot_arr[t] at position pos_arr[t] (both device [T]); its K/V cache, indexer
+// block cache and open block are the per-slot tables, indexed by the same slot. cs [T][ROPE_DIMS/2] is already
+// per-row, so the rope table needs only the positions.
+template <class Shape>
+void prepare_qkv_rows(const float * qfull, const float * k, const float * v, const float * q_norm,
+                      const float * k_norm, const float2 * cs, const int * pos_arr, const KvCache * kv_by_row, int T,
+                      float eps, half * q16, float * gate, cudaStream_t stream);
+// the block that completes on a row goes to that row's slot's block cache at its own block id; the row's raw key
+// lands in that slot's open block. A row that completes no block and opens none writes nothing.
+template <class Shape>
+void prepare_index_rows(const float * idx_q, const float * idx_k, const float * q_norm, const float * k_norm,
+                        const float2 * cs, float rope_base, const int * pos_arr, const int * slot_arr,
+                        float * const * partial_by_slot, half * const * idxk_by_slot, int T, float eps,
+                        half * idx_q16, cudaStream_t stream);
 
 }  // namespace truss::dsa

@@ -177,11 +177,12 @@ int main(int argc, char ** argv)
         return 2;
     }
     // ---- flags (anywhere in the line); everything else is positional, in the order above
-    bool teacher = false;
+    bool teacher = false, solo2 = false;   // solo2 (I5): the noise floor - the solo arm twice, compared with itself
     std::string gate_log_opt;
     std::vector<const char *> pos;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--teacher")) teacher = true;
+        else if (!strcmp(argv[i], "--solo2")) solo2 = teacher = true;   // needs run 1's logits, so it implies teacher
         else if (!strncmp(argv[i], "--gate-log=", 11)) gate_log_opt = argv[i] + 11;
         else if (!strcmp(argv[i], "--gate-log")) { /* the path is the next arg */ }
         else pos.push_back(argv[i]);
@@ -272,6 +273,20 @@ int main(int argc, char ** argv)
         if (glog)
             std::fprintf(glog, "S,row,step,solo_tok,x_tok,solo_host_top1,solo_margin,x_host_top1,x_margin,max_logit_"
                                "diff,match\n");
+        // I5: the noise-floor log, same columns, next to the gate log
+        FILE * s2log = nullptr;
+        if (solo2 && !gate_log.empty()) {
+            std::string p2 = gate_log;
+            const size_t at = p2.find("xslot-gate.csv");
+            if (at != std::string::npos) p2.replace(at, 14, "xslot-solo2.csv");   // <dir>/xslot-solo2.csv
+            else p2 += ".solo2.csv";
+            s2log = std::fopen(p2.c_str(), "w");
+            std::printf("xslot: solo2 (noise floor) ON, per-row per-step log %s (%s)\n", p2.c_str(),
+                        s2log ? "open" : "CANNOT OPEN");
+            if (s2log)
+                std::fprintf(s2log, "S,row,step,solo_tok,x_tok,solo_host_top1,solo_margin,x_host_top1,x_margin,"
+                                    "max_logit_diff,match\n");
+        }
 
         for (int S : sizes) {
             for (int r = 0; r < S; ++r) row_slot[r] = r;
@@ -529,6 +544,54 @@ int main(int argc, char ** argv)
 
             // --- the baseline: the same S slots as S solo passes of one row each. The teacher gate and the dump ran
             // real passes between the two arms, so their section time is dropped here, before the baseline starts.
+            // --- I5 step 2: the NOISE FLOOR. The solo arm runs a SECOND time, same slots, same prompt, self-fed, and
+            //     its logits are compared with the first run's - solo vs solo, no batched pass anywhere. Whatever this
+            //     prints is what the bench's own nondeterminism is worth, so it is the floor the teacher gate has to
+            //     beat. Same CSV columns as the gate (run 1 in the solo_* columns, run 2 in the x_* ones).
+            if (solo2) {
+                phase("reference-solo2", S);
+                long n_bad = 0;
+                double n_max = 0, n_max_bad = 0;
+                std::vector<float> one((size_t) n_vocab);
+                for (int r = 0; r < S; ++r) {
+                    f.reset(r);
+                    f.prompt(r, p[r]->data(), (int) p[r]->size(), chunk, nullptr, nullptr);
+                    f.select(r);
+                    f.head(((int) p[r]->size() - 1) % chunk, 1, logits);
+                    sampling::argmax(logits, n_vocab, next_d, f.stream());
+                    TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+                    TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                    int32_t t = *next_h;
+                    for (int i = 0; i < steps; ++i) {   // run 2 feeds ITSELF, exactly as the reference arm does
+                        f.select(r);
+                        f.run(&t, 1);
+                        f.head(0, 1, logits);
+                        TRUSS_CUDA(cudaMemcpyAsync(one.data(), logits, sizeof(float) * n_vocab, cudaMemcpyDeviceToHost,
+                                                   f.stream()));
+                        sampling::argmax(logits, n_vocab, next_d, f.stream());
+                        TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+                        TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                        const float * sl = &solo_h[(size_t) i * step_vocab + (size_t) r * n_vocab];
+                        const Top2 st = top2(sl, n_vocab), xt = top2(one.data(), n_vocab);
+                        double md = 0;
+                        for (int v = 0; v < n_vocab; ++v) md = std::max<double>(md, std::fabs(sl[v] - one[v]));
+                        const int want = ref[r][i], got = *next_h;   // run 1's token vs run 2's own
+                        const bool mismatch = got != want;
+                        n_bad += mismatch;
+                        n_max = std::max(n_max, md);
+                        if (mismatch) n_max_bad = std::max(n_max_bad, md);
+                        if (s2log)
+                            std::fprintf(s2log, "%d,%d,%d,%d,%d,%d,%.6g,%d,%.6g,%.6g,%d\n", S, r, i, want, got, st.i1,
+                                         st.margin(), xt.i1, xt.margin(), md, mismatch ? 0 : 1);
+                        t = got;
+                    }
+                }
+                if (s2log) std::fflush(s2log);
+                std::printf("xslot: S=%d arm=solo2 (noise floor) rows=%d mismatches=%ld max_logit_diff=%.6g "
+                            "max_logit_diff_of_mismatch=%.6g\n",
+                            S, S * steps, n_bad, n_max, n_max_bad);
+            }
+
             double d6[6], d4[4];
             f.section_ms(d6, true), f.section_moe_ms(d4, true);
             restart();

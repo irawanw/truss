@@ -37,6 +37,11 @@ struct Options {
     // exactly as before, and no Chunk.row_slot path is reachable. On: Pipeline::xrows() may run a pass whose rows each
     // belong to a different slot; nothing else changes.
     bool xslot = false;
+    // I5 (Stage I5): inside a cross-slot pass, batch the mixer's stateful kernels (GDN conv + delta rule, the DSA
+    // rope/qkv/index/select/attention chain, PLE conv) into ONE launch per kernel that indexes each row's own slot
+    // state on the device, instead of one call per row. Only read when xslot is on; TRUSS_XSLOT_MIXER=0 keeps the I3
+    // per-row path for the A/B.
+    bool xslot_mixer = true;
     // called once the weights are on the device: the owner drops the model file's pages (TRACKER #72)
     std::function<void()> after_upload;
 };

@@ -27,6 +27,7 @@ namespace {
 // ---- sparse attention
 
 constexpr int ATTN_WARPS = 2, TILE = 16 * ATTN_WARPS;   // cells per gathered tile, 16 per warp
+constexpr int MAX_SPLITS = 32;                          // splits per query: ranges of >= 2 tiles, at most this
 
 template <class Shape, bool STAGED> struct AttnSmem {
     static constexpr int STRIDE = Shape::D + 8;         // halfs per row: 528 B, ldmatrix rows hit distinct banks
@@ -82,12 +83,12 @@ __device__ __forceinline__ uint4 dequant8(const int8_t * code, half sc)
 }
 
 template <class Shape, bool SPLIT>
-__global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, const float * gate, KvCache kc,
+__global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, const float * gate, KvCache kc_all,
                                                                const int * blocks,
                                                                const int * n_blocks, int pos0, half * out,
-                                                               int cells_per_split, float * part)
+                                                               int cells_per_split, float * part, const int * pos_arr,
+                                                               const KvCache * kvs)
 {
-    const half * k = kc.k16, * v = kc.v16;
     constexpr int H = Shape::H, HKV = Shape::HKV, D = Shape::D, R = Shape::RATIO, G = H / HKV;
     constexpr int NT = D / 8;   // output n8 tiles
     static_assert(G <= 16, "the query heads of one KV head fill one m16 tile");
@@ -95,11 +96,22 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
     extern __shared__ __align__(16) unsigned char smem_raw[];
     auto & sm = *reinterpret_cast<AttnSmem<Shape, SPLIT> *>(smem_raw);
     const int t = blockIdx.x, kv = blockIdx.y, tid = threadIdx.x, warp = tid / 32, lane = tid % 32;
+    const KvCache kc = kvs ? kvs[t] : kc_all;   // I5: a cross-slot row reads its own slot's cache
+    const half * k = kc.k16, * v = kc.v16;
     const int g = lane / 4, qd = lane % 4;
-    const int pos = pos0 + t, seen = (pos + 1) / R, nsel = n_blocks[t];
+    // I5 (pos_arr): row t is one step of its own slot at its own position, and splits ITS cells the way a one-row
+    // call for it would (same per, so the merge order - and the result - is identical); splits past its own count
+    // store the neutral state, which combine_kernel skips.
+    const int pos = pos_arr ? pos_arr[t] : pos0 + t, seen = (pos + 1) / R, nsel = n_blocks[t];
+    int cps = cells_per_split;
+    if (SPLIT && pos_arr) {
+        const int mc = min(pos + 1, R * Shape::TOP_BLOCKS + R - 1);
+        const int s = max(1, min(MAX_SPLITS, (mc + 2 * TILE - 1) / (2 * TILE)));
+        cps = ((mc + s - 1) / s + TILE - 1) / TILE * TILE;
+    }
     const int all_cells = R * nsel + (pos + 1 - R * seen);
-    const int begin = SPLIT ? blockIdx.z * cells_per_split : 0;
-    const int n_cells = SPLIT ? min(all_cells, begin + cells_per_split) : all_cells;   // end of this CTA's range
+    const int begin = SPLIT ? blockIdx.z * cps : 0;
+    const int n_cells = SPLIT ? min(all_cells, begin + cps) : all_cells;   // end of this CTA's range
     const int * sel = blocks + (size_t) t * Shape::TOP_BLOCKS;
     const float scale_log2 = 1.44269504f / sqrtf((float) D);
 
@@ -571,8 +583,7 @@ __global__ void __launch_bounds__(256) combine_kernel(const float * part, int sp
     }
 }
 
-// splits per query: ranges of >= 2 tiles, at most MAX_SPLITS
-constexpr int MAX_SPLITS = 32;
+// splits per query: ranges of >= 2 tiles, at most MAX_SPLITS (declared with TILE above)
 
 bool mq_on()   // the multi-query prefill kernel; TRUSS_DSA_MQ=0 restores attn_kernel (A/B switch, read once)
 {
@@ -628,7 +639,7 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
         const int per = ((max_cells + S - 1) / S + TILE - 1) / TILE * TILE;   // whole tiles per split
         auto * part = static_cast<float *>(ws);
         attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
-            q, gate, kc, blocks, n_blocks, pos0, out, per, part);
+            q, gate, kc, blocks, n_blocks, pos0, out, per, part, nullptr, nullptr);
         combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
     } else if (mq_on()) {
         if (!(mq_done.load() & bit)) {
@@ -641,8 +652,42 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
             q, gate, kc, blocks, n_blocks, pos0, T, out);
     } else {
         attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
-            q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr);
+            q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr);
     }
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+// I5 (Options::xslot + xslot_mixer): T cross-slot decode rows, one launch per kernel. Row t reads its own slot's
+// cache (kvs[t]) at its own position (pos[t]); the split count is the largest over the rows and a row's splits past
+// its own count store the neutral state (see attn_kernel), so each row's merge order is what a one-row call gives.
+// attn_mq_kernel is deliberately not used: it shares one cache base and one tail range across its MQ rows, which is
+// wrong when rows sit in different slots at different lengths (its union bitmap is also fixed-size).
+template <class Shape>
+void attention_rows(const half * q, const float * gate, const KvCache * kvs, const int * pos, const int * pos_h,
+                    const int * blocks, const int * n_blocks, int T, half * out, void * ws, size_t ws_bytes,
+                    cudaStream_t stream)
+{
+    if (T <= 0 || T > SPLIT_ROWS) throw std::invalid_argument("dsa::attention_rows: T must be 1 .. SPLIT_ROWS");
+    for (int t = 0; t < T; ++t)
+        if (pos_h[t] < 0) throw std::invalid_argument("dsa::attention_rows: negative row position");
+    const size_t smem_split = sizeof(AttnSmem<Shape, true>);
+    int dev = 0;
+    TRUSS_CUDA(cudaGetDevice(&dev));
+    static std::atomic<uint64_t> attr_done{ 0 };
+    const uint64_t bit = 1ull << (dev & 63);
+    if (!(attr_done.load() & bit)) {
+        TRUSS_CUDA(cudaFuncSetAttribute(attn_kernel<Shape, true>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                        (int) smem_split));
+        attr_done.fetch_or(bit);
+    }
+    if (ws_bytes < attention_workspace_bytes<Shape>(T))
+        throw std::invalid_argument("dsa::attention_rows: split workspace too small");
+    int S = 1;
+    for (int t = 0; t < T; ++t) S = std::max(S, split_count(max_query_cells<Shape>(pos_h[t], 1)));
+    auto * part = static_cast<float *>(ws);
+    attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
+        q, gate, KvCache{}, blocks, n_blocks, 0, out, 0, part, pos, kvs);
+    combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
     TRUSS_CUDA(cudaGetLastError());
 }
 
@@ -652,5 +697,7 @@ template void attention<FlashNext>(const half *, const float *, const half *, co
                                    int, int, half *, void *, size_t, cudaStream_t);
 template void attention<FlashNext>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
                                    half *, void *, size_t, cudaStream_t);
+template void attention_rows<FlashNext>(const half *, const float *, const KvCache *, const int *, const int *,
+                                        const int *, const int *, int, half *, void *, size_t, cudaStream_t);
 
 }  // namespace truss::dsa

@@ -46,7 +46,16 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     lin_.lin_multi({ { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } }, ia, T);
     engine::require(!rows || !tentative, "Gdn: a cross-slot pass is never tentative");
-    if (rows) {   // I3: one row per slot - each row advances ITS OWN slot's conv rows and recurrent state by one step
+    if (rows && rows->batched) {   // I5: one launch per kernel for the whole chunk, each row on its own slot's buffers
+        engine::require(rows->T == T, "Gdn: RowMap T does not match the chunk");
+        std::vector<float *> st, cv;
+        st.reserve(s_.size()), cv.reserve(s_.size());
+        for (const Slot & R : s_) st.push_back(R.state()), cv.push_back(R.conv);
+        state_ptrs_.ensure(g, st), conv_ptrs_.ensure(g, cv);
+        gdn::prepare_rows(dm, qkv, lin_.f32(w_.conv1d), conv_ptrs_.dev(), rows->slot, alpha, beta_raw,
+                          lin_.f32(w_.dt_bias), lin_.f32(w_.a), T, d_.eps, q, k, v, gt, beta, g.s);
+        gdn::delta_rule_rows(q, k, v, gt, beta, state_ptrs_.dev(), rows->slot, core, T, d_.groups, Hv, g.s);
+    } else if (rows) {   // I3: one row per slot - each row advances ITS OWN slot's conv rows and recurrent state by one step
         engine::require(rows->T == T, "Gdn: RowMap T does not match the chunk");
         for (int t = 0; t < T; ++t) {
             Slot & R = s_[rows->slot_h[t]];
