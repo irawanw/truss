@@ -74,3 +74,18 @@
   shared budget, A must not split 8x750) -> per-slot decode lines + nvidia-smi --loop=2 util/power -> restore
   (ours down, pm2 start, health, 275 W, served --par 1 proxy back) -> W2 DONE. bash -n ok; a-only path dry-ran
   live with max_tokens 8 (A.html/meta.json written, proxy untouched). Not executed - planner launches.
+- 20:28 W2-prof started (script edit only, not run). window_w2.sh now: both 8-slot servers run under nsys
+  (/usr/local/cuda/bin/nsys 2024.4.2 - not on PATH; BLOCKED only if neither which-nsys nor that path exists):
+  prof8 = --trace=cuda,nvtx,osrt --cuda-graph-trace=node --capture-range=none --duration=150 (+--delay=50,
+  verified 20:18: duration counts from process start and nsys DETACHES at end, target lives - delay keeps the
+  ~50s warm load out of the window), load during capture = proxy --par 8 + P1 B only 8x3072; prof1 = second
+  60 s capture (+delay 50) with P1 A alone 3000 tok as C=1 reference (brief's offered alternative; A-after-B
+  does not fit prof8's window). Lock-wait: engine has NO NVTX kRound/kPick - same pipeline_slots.cu sites write
+  TRUSS_ROUND_TRACE binary (round_trace.h v6); both servers get TRUSS_ROUND_TRACE=$LOGD/round{8,1}.rt, offline
+  pass runs u_trace_report.py --sites --visible 1,2; fallback = line-timestamped server log (%H:%M:%S.%3N) +
+  slot_gaps_{C8,C1}.csv (rounds, longest gap per slot). nvidia-smi --loop=1. Offline AFTER restore (CPU only):
+  nsys stats kern_sum/gpu_trace/nvtx_sum/api_sum per rep + inline analyzer -> per-GPU busy-ms-per-wall-second
+  (union over streams), gap lists, kernel cats csv (expert_window/dense_gemv/attn_gdn/draft_mtp/head_sample),
+  slot gaps; analyzer smoke-tested on synthetic nsys-shaped csvs (caught busy%% 1000x bug). Safety frame
+  untouched: 24G canary, G caps, trap restores pm2+275W+served --par 1 proxy, self timeout 1800, GPUs 1,2.
+  bash -n ok. Not executed - planner launches. Note: window_w2.sh had lost its owner read bit (0711) - fixed 755.
