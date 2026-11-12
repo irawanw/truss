@@ -100,10 +100,13 @@ if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c 
 DRAFTS=${DRAFTS:-0,1,3}                    # I8: drafts per size (parallel to SIZES): S=8 d=0, S=4 d=1, S=2 d=3
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
-# I7b: the mtp slice for the 3 mtp configs. The original at 20261014_engine_refactor/data/ is gone (TRACKER #180);
-# regenerated from 20260930_truss_tg/data/mtp_x3/flashnext-mtp-x3k3.gguf: all 38 tensors blk.48.* -> blk.8.*, KV
-# truss.mtp.layer 48 -> 8 (run.sh takes MTP=).
-MTP_SLICE=${MTP:-$REPO/.i7b-data/mtp_slice8.gguf}
+# I8 paths (BRIEF-I8-mtp-paths, 11-13 05:55). GOLDEN (run.sh MTP=): the restored Oct 14 original at
+# 20261014_engine_refactor/data/mtp_slice8.gguf (cp'd back from /mnt/hdd, cmp identical; the run.sh default).
+# The regenerated .i7b-data/mtp_slice8.gguf was BROKEN (header first string length = garbage) and is deleted.
+# I8/xslot runs the FULL 48-layer model, so its --mtp drafter is the live server's x3k3 file: the slice is
+# renumbered blk.8 (truss.mtp.layer 8) for the 8-layer golden test model and is wrong for the full model.
+MTP_SLICE=${MTP:-$HOME/ML_projects/flashnext/20261014_engine_refactor/data/mtp_slice8.gguf}
+MTP_FULL=${MTP_FULL:-$HOME/ML_projects/flashnext/20260930_truss_tg/data/mtp_x3/flashnext-mtp-x3k3.gguf}
 export TEACHER DUMP LOGD RESULTS
 DB=$REPO/docs/lanes/doorbell.txt      # the NEW doorbell path (the executor's /tmp is private)
 D=$HOME/ML_projects/flashnext
@@ -198,7 +201,7 @@ say "job-capped canary ok"
 test -f "$MODEL" || { ring "$TAG BLOCKED model $MODEL missing"; exit 1; }
 test -f "$USAGE" || { ring "$TAG BLOCKED usage file $USAGE missing"; exit 1; }
 test -x "$BENCH" || { ring "$TAG NEED tk-bench-xslot is not built (run: cmake --build build-dsv41 --target tk-bench-xslot -j 8) - this window builds nothing"; exit 1; }
-if [ "$MODE" = I8 ]; then test -f "$MTP_SLICE" || { ring "$TAG BLOCKED mtp slice $MTP_SLICE missing"; exit 1; }; fi
+if [ "$MODE" = I8 ]; then test -f "$MTP_FULL" || { ring "$TAG BLOCKED mtp drafter $MTP_FULL missing"; exit 1; }; fi
 PROMPTS=""
 for i in 1 2 3 4 5 6 7 8; do
     f=$PIND/P1_lane_$i.i32
@@ -366,7 +369,7 @@ for SPEC in $ARMS; do
     BARGS=("$MODEL" "$PROMPTS" "$STEPS" "$NCTX" "$CHUNK" "$USAGE" "$SIZES" "$PLEN" "$WARM")
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
     [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
-    if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_SLICE"); fi   # I8: the MTP drafter + draft counts
+    if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_FULL"); fi   # I8: the MTP drafter (full-model x3k3) + draft counts
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
