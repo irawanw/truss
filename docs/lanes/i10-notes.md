@@ -176,3 +176,40 @@ is in flight** - skip `prefetch_hint`, `claim`/`admit_step` and the `pin_step` r
 src/runtime/moe_driver.cu:100-101 and :117-118) and let the gated demand `fetch` do all the movement. Cost: the
 speculative overlap is gone on the pp2 path only; the single-group path keeps everything. If x0 comes back EXACT and
 x1 does not change it, that is the change to make.
+
+## (g) I10c MEASURED (planner's window, /tmp/lanes/i10c2) - the A/B did not exclude the copies, because hst is not copy-free
+
+Window result (both arms, one load each, pp2 = 2 threads x 4 rows, NCTX=65536, EXPERT_GB=18, STEPS=32):
+
+| arm | env | single-pass teacher (the in-run xrows control) | pp2 teacher | pp2 pass_ms |
+|---|---|---|---|---|
+| x0 | hst (`HINT_K=0 PCIE_FRAC=0 ADMIT_IDLE=0 TRUSS_SPLIT_T=0`) | **EXACT 0/256** | **BUG 35/256**, `margin_gt_0.5=30`, `max_logit_diff=26.10`, `max_solo_margin_of_mismatch=14.91`, `host_argmax_agree=0` | mean 97.910 (min 78.9, max 135.3) |
+| x1 | x0 + `TRUSS_DOORBELL_SERIAL=1` | **EXACT 0/256** | **BUG 24/256** | - |
+
+So the same process, the same config, the same buffers: ONE pass on a stage is bit-exact, TWO queued passes on that stage are not, and the corruption is large (26 logits), not 5e-5 placement noise. The planner's reading stands: **not** the hints, **not** the dynamic split, **not** the demand-fetch ordering, **not** the doorbell/`serial_gate_` ordering (x1 changes the count 35 -> 24, i.e. it moves the timing, it does not fix it).
+
+### The trap in the A/B: hst does NOT stop all ring writers
+
+`HINT_K=0` kills `prefetch_hint`, `PCIE_FRAC=0` kills `fetch`'s demand `ring_put`, `ADMIT_IDLE=0` is supposed to stop the idle admissions - but the E7 refill ignores all three. From the driver's SPIN LOOPS, `src/runtime/moe_driver.cu:100-101` (spinning for the next job) and `src/runtime/moe_driver.cu:117-118` (spinning on a layer's doorbell word):
+
+```
+if ((admit_idle_ > 0 || store_->pin_pending()) && i % 64 == 0)   // the link is ours (and E7's refill)
+    dbg_phase_ = 8, store_->pin_step(), store_->admit_step(), dbg_phase_ = 1;
+```
+
+`ADMIT_IDLE=0` only removes the `admit_idle_ > 0` term; `store_->pin_pending()` keeps both calls alive for as long as the E7 refill has bytes left, and `pin_fill` is set in doorbell mode from `TRUSS_PIN_FILL` (src/engine/options.cc:74 -> src/runtime/moe_exec.cu:59 `z.pin_fill = o_.doorbell ? o_.pin_fill : 0`). The refill runs right after a prompt, which is exactly where the pp2 warm/timed phases sit - consistent with pp2's 97.9 ms mean and the 78.9-135.3 ms spread in a config that has no hints and no demand copies.
+
+**TOP SUSPECT: the E7 refill's `claim_issue` writes the ring slot AND re-uploads the per-layer device meta table on the ungated `copy_` stream, while both passes' kernels are already queued and unexecuted.** Chain: `moe_driver.cu:100-101,117-118` -> `ExpertStore::pin_step` (src/runtime/expert_store_ring.cu:274+, reserves the top of the ring and claims from `fill`) -> `claim` (`:391-401`, `ring_put(l, e, true, false)` - `protect_layer_`/`protect_` are NOT consulted on this path, ring.cu:149-161) -> `claim_issue` (`:403-419`): the expert's data copy at `:407` and the meta upload at `:417`. Two independent corruptions follow, and both fit a 26-logit error rather than a routing flip: (i) the data copy lands in a slot that a queued gemm of pass A (or of the earlier layers of B) is about to read, and (ii) the meta upload rewrites `ring_meta` for an expert whose slot number changes underneath an already-queued kernel, so the kernel indexes a slot holding a different expert. `I10b`'s gate cannot help: `store_->gate(ev)` is called on ONE path only, `src/runtime/moe_serve.cu:161` (the demand `fetch`), and `x1`'s `serial_gate_` likewise only orders `fetch` - nothing puts `pin_step`/`claim_issue` behind `b.serial_ev`. The eviction protection is also per-group-blind: `protect_layer_`/`protect_` are set by the last `fetch()` for ONE layer of ONE group (ring.cu:346-348) while pp2 has 48 layers of two passes in flight.
+
+The one-pass arm being EXACT in the same process is the tell: with one pass the driver is at most one layer ahead of the GPU and the refill's puts are ~always into slots nobody has queued a reader for yet; with two queued passes the ring's free-slot choice is made from the host while 48 layers x 2 passes of readers sit unexecuted on the same stream, so a put can land in a slot whose reader is already queued.
+
+### Runner-ups, in order, if the refill is cleared and pp2 is still wrong
+
+1. `Stage::run_rows` -> `kv_reserve(pmax + 1, false)` (src/engine/stage_seq.cu:134) -> `MoeExec::kv_reserve` (src/runtime/moe_exec.cu:350-359): `kv_reserved_` and `kv_seg_` are ONE per stage, but each pp2 group passes its OWN `pmax`, so the stage's KV/ring boundary is decided by whichever group enqueued last and the `(R < kv_reserved_ && !shrink)` early-return keeps the larger reservation for the other group; `store_->reclaim()` un-resides entries on the host with no ordering against queued readers (only the grow path fences, `:357`).
+2. `store_->signal(l, b.go, j.seq)` reuses a single pinned source word per store for every `seq`, so a second signal can overwrite the value before the first H2D has executed - only live in x1 (`serial_go_`), so it cannot explain x0, but it may be why x1 differs from x0.
+3. The CPU tier's `b.x`/`b.y`/`b.mids` (mapped, one set per store layer) - I still believe these are safe under pp2 because B_l's driver work starts at B_l's doorbell, i.e. after all of A executed on that stage; if a dump shows the CPU tier's row count disagreeing with `cpu_rows_` (src/runtime/moe_paths.cu:75, read by the join at src/runtime/moe_exec.cu:199-205) then that assumption is wrong and this becomes suspect #1.
+
+### Cheap next A/B for the planner (still pp2 + teacher gate only)
+
+- `x2` = x0 + `TRUSS_PIN_FILL=0` (options.cc:74). If pp2 goes EXACT, the refill is the whole bug and the fix is to keep the ring immutable while a pass is in flight on a `copy_gate` stage (skip `pin_step`/`admit_step`/`prefetch_hint`/`claim` in `moe_serve.cu:226-246` and `moe_driver.cu:100-101,117-118`), not to double-buffer the ring.
+- CPU-only check on the logs already on disk, before spending another window: the refill's own line in `x0/xslot.err` (search `pin fill` / `E7`) and its position relative to `phase pp2-warm` in `x0/xslot.log`; if the refill is still running when pp2 starts, the arm was never copy-free. In the log I read, `x0/xslot.err` has no `pin fill` line at all, so check whether the refill is silent-but-live (`dbg_phase_ = 8` in the driver's phase counter is the other tell).
