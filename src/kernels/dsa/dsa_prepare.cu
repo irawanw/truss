@@ -324,6 +324,11 @@ template void prepare_qkv<FlashNext>(const float *, const float *, const float *
                                      const float2 *, int, int, float, half *, float *, half *, half *, cudaStream_t);
 template void prepare_qkv<FlashNext>(const float *, const float *, const float *, const float *, const float *,
                                      const float2 *, int, int, float, half *, float *, const KvCache &, cudaStream_t);
+// dense_hybrid's attention shape (src/model/dense_hybrid/attn.cu): q / k / v and the rope table only - a family with
+// no indexer never runs the indexer kernels, so they stay uninstantiated here.
+template void rope_table<PawDense>(int, int, float, float2 *, const RopePos &, cudaStream_t);
+template void prepare_qkv<PawDense>(const float *, const float *, const float *, const float *, const float *,
+                                    const float2 *, int, int, float, half *, float *, const KvCache &, cudaStream_t);
 template void prepare_index<FlashNext>(const float *, const float *, const float *, const float *, const float2 *,
                                        float, int, int, float, float *, half *, half *, const RopePos &, cudaStream_t);
 template void prepare_qkv_rows<FlashNext>(const float *, const float *, const float *, const float *, const float *,

@@ -42,6 +42,14 @@ struct FlashNext {                    // Qwen3.8 Flash-Next DSA layers
     static constexpr int ROPE_DIMS = 64;                             // NEOX rope on the first 64 dims of each head
 };
 
+struct PawDense {                     // dense_hybrid's attention layers (docs/reference/model-dense-hybrid.md):
+                                      // the same kernels with every causal cell selected, so no indexer tensors
+    static constexpr int H = 24, HKV = 4, D = 256;                   // attention heads, head dim
+    static constexpr int IH = 1, ID = 64;                            // unused: the indexer kernels never run here
+    static constexpr int RATIO = 16, TOP_BLOCKS = 512;               // a slot's context <= RATIO * TOP_BLOCKS + RATIO - 1
+    static constexpr int ROPE_DIMS = 64;                             // NEOX rope on the first 64 dims of each head
+};
+
 // workspace for select() at context length n_ctx (queries are processed in groups that fit it)
 template <class Shape> size_t select_workspace_bytes(int max_queries, int n_ctx);
 

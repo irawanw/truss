@@ -59,7 +59,9 @@ add_library(truss_models STATIC
   src/model/lfm2moe/weights.cc
   src/model/deepseek41/config.cc
   src/model/deepseek41/weights.cc
-  src/model/deepseek41/dspark_weights.cc)
+  src/model/deepseek41/dspark_weights.cc
+  src/model/dense_hybrid/config.cc
+  src/model/dense_hybrid/weights.cc)
 target_link_libraries(truss_models PUBLIC truss_formats truss_reference)
 target_compile_options(truss_models PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 
@@ -112,6 +114,9 @@ add_library(truss_engine STATIC
   src/model/deepseek41/dspark.cu
   src/model/deepseek41/dspark_attn.cu
   src/model/deepseek41/dspark_draft.cu
+  src/model/dense_hybrid/attn.cu
+  src/model/dense_hybrid/globals.cu
+  src/model/dense_hybrid/model.cu
   src/model/registry.cc)
 target_link_libraries(truss_engine PUBLIC truss_models truss_kernels truss_cpu)
 
@@ -299,6 +304,8 @@ target_link_libraries(qwen4exp_forward PRIVATE truss_engine)
 add_executable(tk-bench-prefill tools/tk-bench/prefill.cu)
 target_link_libraries(tk-bench-prefill PRIVATE truss_engine)
 add_executable(tk-bench-decode tools/tk-bench/decode.cu)
+add_executable(tk-bench-dense tools/tk-bench/dense_greedy.cu)   # I13: greedy ids of a dense_hybrid model (the M1 gate)
+target_link_libraries(tk-bench-dense PRIVATE truss_engine)
 add_executable(tk-bench-xslot tools/tk-bench/xslot.cu)   # Stage I3: one pass carrying rows of several slots
 target_link_libraries(tk-bench-xslot PRIVATE truss_engine)
 add_executable(tk-bench-ds41-slice tools/tk-bench/ds41_slice.cu)

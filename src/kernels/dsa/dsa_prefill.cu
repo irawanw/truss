@@ -305,6 +305,14 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
 constexpr int MQ = 4, MQ_WARPS = 6, MQ_THREADS = 32 * MQ_WARPS;
 constexpr int MQ_BM_WORDS = 2048;                       // bitmap words per query: n_ctx / RATIO <= 65536 blocks
 
+// attn_mq_kernel lays MQ queries' heads out as (MQ * H / HKV) / 16 m16 row tiles, two warps per tile: only shapes with
+// MQ * H / HKV == 16 * (MQ_WARPS / 2) fit it (the static_assert below). Others - dense_hybrid's dsa::PawDense, four
+// KV heads - take the per-query kernel; `if constexpr` there keeps this one uninstantiated for them.
+template <class Shape> constexpr bool mq_eligible()
+{
+    return MQ * (Shape::H / Shape::HKV) % 16 == 0 && MQ * (Shape::H / Shape::HKV) / 16 == MQ_WARPS / 2;
+}
+
 template <class Shape> struct MqSmem {
     static constexpr int STRIDE = Shape::D + 8, G = Shape::H / Shape::HKV, ROWS = MQ * G;
     static constexpr int MAXU = MQ * Shape::TOP_BLOCKS + 4;
@@ -641,16 +649,21 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
         attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
             q, gate, kc, blocks, n_blocks, pos0, out, per, part, nullptr, nullptr);
         combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
-    } else if (mq_on()) {
-        if (!(mq_done.load() & bit)) {
-            TRUSS_CUDA(cudaFuncSetAttribute(attn_mq_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                            (int) sizeof(MqSmem<Shape>)));
-            mq_done.fetch_or(bit);
+    } else if constexpr (mq_eligible<Shape>()) {
+        if (!mq_on()) {
+            attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
+                q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr);
+        } else {
+            if (!(mq_done.load() & bit)) {
+                TRUSS_CUDA(cudaFuncSetAttribute(attn_mq_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                                (int) sizeof(MqSmem<Shape>)));
+                mq_done.fetch_or(bit);
+            }
+            if ((pos0 + T) / Shape::RATIO > 32 * MQ_BM_WORDS) throw std::invalid_argument("dsa::attention: context over the MQ bitmap");
+            attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS, sizeof(MqSmem<Shape>), stream>>>(
+                q, gate, kc, blocks, n_blocks, pos0, T, out);
         }
-        if ((pos0 + T) / Shape::RATIO > 32 * MQ_BM_WORDS) throw std::invalid_argument("dsa::attention: context over the MQ bitmap");
-        attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS, sizeof(MqSmem<Shape>), stream>>>(
-            q, gate, kc, blocks, n_blocks, pos0, T, out);
-    } else {
+    } else {   // the shape does not fit the MQ kernel's row tiles: one CTA per query (the path TRUSS_DSA_MQ=0 takes)
         attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
             q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr);
     }
@@ -697,6 +710,11 @@ template void attention<FlashNext>(const half *, const float *, const half *, co
                                    int, int, half *, void *, size_t, cudaStream_t);
 template void attention<FlashNext>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
                                    half *, void *, size_t, cudaStream_t);
+// dense_hybrid's attention shape (src/model/dense_hybrid/attn.cu): every causal cell selected through the block list,
+// so the sparse path is the dense one and attention_rows (the batched cross-slot kernel) is never called for it.
+template size_t attention_workspace_bytes<PawDense>(int);
+template void attention<PawDense>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
+                                  half *, void *, size_t, cudaStream_t);
 template void attention_rows<FlashNext>(const half *, const float *, const KvCache *, const int *, const int *,
                                         const int *, const int *, int, half *, void *, size_t, cudaStream_t);
 
