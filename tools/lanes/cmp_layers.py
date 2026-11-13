@@ -16,15 +16,16 @@ import math
 import sys
 
 
-def passes(path, nlines):
-    """Group a dump into passes of nlines lines each (a pass = every layer of one forward)."""
+def passes(path, nlines, cols):
+    """Group a dump into passes of nlines lines each (a pass = every layer of one forward). `cols` is how many
+    leading fields to skip: TRUSS writes "layer T row v...", tqLLM writes "layer row v..."."""
     out, cur = [], []
     with open(path) as f:
         for line in f:
             p = line.split()
-            if len(p) < 3:
+            if len(p) < cols + 1:
                 continue
-            cur.append((int(p[0]), [float(x) for x in p[2:]]))
+            cur.append((int(p[0]), [float(x) for x in p[cols:]]))
             if len(cur) == nlines:
                 out.append(cur)
                 cur = []
@@ -48,12 +49,13 @@ def main():
     ap.add_argument("--truss", required=True)
     ap.add_argument("--tqllm", required=True)
     ap.add_argument("--layers", type=int, default=64)
+    ap.add_argument("--truss-lines", type=int, default=64, help="lines per pass in the TRUSS dump (one per layer)")
+    ap.add_argument("--tqllm-lines", type=int, default=65, help="lines per pass in the tqLLM dump (layer inputs + 1)")
     ap.add_argument("--pass", dest="pass_", type=int, default=1)
     ap.add_argument("--cos", type=float, default=0.999)
     args = ap.parse_args()
 
-    n = args.layers + 1   # both dumps carry one extra line: tqLLM at the head input, TRUSS after its last layer
-    tp, xp = passes(args.truss, n), passes(args.tqllm, n)
+    tp, xp = passes(args.truss, args.truss_lines, 3), passes(args.tqllm, args.tqllm_lines, 2)
     if len(tp) <= args.pass_ or len(xp) <= args.pass_:
         sys.exit(f"pass {args.pass_} not in both dumps (truss {len(tp)}, tqllm {len(xp)})")
     t, x = tp[args.pass_], xp[args.pass_]
