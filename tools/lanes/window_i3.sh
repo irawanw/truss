@@ -88,7 +88,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # measures arm=xrows (one 8-row pass) and arm=pp2 (groups of 4 rows on two threads, so stage 0 of B overlaps stage 1
 # of A) in the SAME process, both teacher-gated. GPU budget: the bench is capped to ARM_TMAX (default 330 s <= 6 min).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; elif [ "$MODE" = I8 ]; then TAG=I8; LOWER=i8; elif [ "$MODE" = I10 ]; then TAG=I10; LOWER=i10; elif [ "$MODE" = I10b ]; then TAG=I10b; LOWER=i10b; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; elif [ "$MODE" = I8 ]; then TAG=I8; LOWER=i8; elif [ "$MODE" = I10 ]; then TAG=I10; LOWER=i10; elif [ "$MODE" = I10b ]; then TAG=I10b; LOWER=i10b; elif [ "$MODE" = I10c ]; then TAG=I10c; LOWER=i10c; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -101,7 +101,7 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; elif [ "$MODE" = I8 ]; then SIZES_DEFAULT=8,4,2; elif [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; elif [ "$MODE" = I8 ]; then SIZES_DEFAULT=8,4,2; elif [ "$MODE" = I10 ] || [ "$MODE" = I10b ] || [ "$MODE" = I10c ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 DRAFTS=${DRAFTS:-0,1,3}                    # I8: drafts per size (parallel to SIZES): S=8 d=0, S=4 d=1, S=2 d=3
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
@@ -119,8 +119,8 @@ MODEL=$D/20261003_x31/data/flashnext-x31-00001-of-00002.gguf
 USAGE=$REPO/data/usage_strata_rank.f32
 PIND=/home/green-gpu/lanes-e2/w1/in
 BENCH=$REPO/build-dsv41/tk-bench-xslot
-STEPS=${STEPS:-64}
-NCTX=${NCTX:-$([ "${MODE:-}" = I10b ] && echo 65536 || echo 196608)}   # I10b: the shorter context is what pays for the bigger expert budget (i10-notes.md (e))
+STEPS=${STEPS:-$([ "${MODE:-}" = I10c ] && echo 32 || echo 64)}   # I10c: 32 steps x 8 rows = 256 teacher rows per arm, and the hst config is ~2.4x slower (docs/lanes/i7ij-results.md)
+NCTX=${NCTX:-$([ "${MODE:-}" = I10b ] || [ "${MODE:-}" = I10c ] && echo 65536 || echo 196608)}   # I10b/I10c: the shorter context is what pays for the bigger expert budget (i10-notes.md (e))
 CHUNK=${CHUNK:-8192}
 PLEN=${PLEN:-1024}
 WARM=${WARM:-8}
@@ -313,6 +313,26 @@ elif [ "$MODE" = I10b ]; then
     AMODE_EXTRA=("TRUSS_XSLOT_PP2=1")
     ARM_EXPERT_GB=${ARM_EXPERT_GB:-18}
     NCTX_I10B=1   # the default came from the NCTX line above (65536 for this mode only)
+elif [ "$MODE" = I10c ]; then
+    # I10c = the A/B that LOCALIZES pp2's error (BRIEF-I10c): pp2 was 49/512 teacher mismatches (max logit diff 21.8)
+    # WITH the I10b ring copy gate, so the ring slot was not the (only) cause. TWO arms, one load each, no golden:
+    #   x0  pp2 in the hst config (docs/lanes/i7ij-results.md: HINT_K=0 PCIE_FRAC=0 ADMIT_IDLE=0 TRUSS_SPLIT_T=0) -
+    #       no PCIe copies at all, no hint prefetch, no claim/admit, and the prefill split off, so the store is
+    #       copy-free and the CPU/GPU placement is timing-independent. EXACT => the bug is in the copies, the hints
+    #       or the dynamic split (docs/lanes/i10-notes.md (f): prefetch_hint / claim / admit_step / pin_step write the
+    #       ring on the copy stream with NO gate, and fetch()'s eviction protects only ONE layer). Still ~49 => it is
+    #       in the CPU-tier staging or in something per-stage that is not the ring.
+    #   x1  x0 + TRUSS_DOORBELL_SERIAL=1 (I7h: every layer also waits for `go`, and the copies wait behind
+    #       run_doorbell's own compute event) - the fully ordered doorbell path. x0 bad, x1 exact => ordering inside
+    #       the per-layer Bell (one ids/x/y/mids buffer + one plan/go/cpu_done word per layer, shared by both groups).
+    # Both arms are the SAME bench, prompts, steps and env; the only difference is TRUSS_DOORBELL_SERIAL.
+    # STEPS=32 (256 teacher rows: 0 vs ~25 separates the answers) because hst is ~2.4x slower than the served env.
+    ARMS=${ARMS:-"x0:1:none:0:cur:1:1:::0:0:0: x1:1:none:0:cur:1:1:::0:0:0:1"}   # 13 fields: ...:AIDLE:ASERIAL
+    ARM_MIN_FIRST=230; ARM_MIN_LATER=180; ARM_TOFF=30
+    ARM_TMAX=${ARM_TMAX:-150}       # the brief: <= 150 s per arm, <= 6 min of bench for the whole window
+    GOLDEN=0
+    AMODE_EXTRA=("TRUSS_XSLOT_PP2=1" "TRUSS_SPLIT_T=0")   # the pp2 switch + the deterministic prefill split
+    ARM_EXPERT_GB=${ARM_EXPERT_GB:-18}                    # same residency as I10b, so the numbers compare
 else
     _CT=${CPU_TRELLIS:-1}
     ARMS=""
@@ -402,7 +422,7 @@ for SPEC in $ARMS; do
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
     [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
     if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_FULL"); fi   # I8: the MTP drafter (full-model x3k3) + draft counts
-    if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then BARGS+=(--pp2); fi   # I10: the extra arm - two groups of S/2 rows on two threads
+    if [ "$MODE" = I10 ] || [ "$MODE" = I10b ] || [ "$MODE" = I10c ]; then BARGS+=(--pp2); fi   # I10: the extra arm - two groups of S/2 rows on two threads
     BT=$(( $(remain) / NARM - ARM_TOFF )); [ "$BT" -gt "$ARM_TMAX" ] && BT=$ARM_TMAX   # I10: the mode may cap the bench
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
@@ -473,6 +493,8 @@ for ARM in $(awk '$2 == "OK" { print $1 }' "$LOGD/arms.txt" 2>/dev/null); do
         fix) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix (meta_up fix: fetch() reports an unordered meta-table upload as a copy, CPU_DYNAMIC=1)"; else ALABEL="I7 arm fix (fixed build: spin_add_mapped join per docs/lanes/i7-notes.md, CPU_DYNAMIC=1)"; fi ;;
         fix2) if [ "$MODE" = I7b ]; then ALABEL="I7b arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; else ALABEL="I7 arm fix2 (identical rerun of fix - the pair must agree, both solo2 max_logit_diff < 0.1)"; fi ;;
         pp) ALABEL="I10 arm pp (ONE load, S=8: arm=xrows = one 8-row pass, arm=pp2 = groups of 4 rows on two threads so stage 0 of B overlaps stage 1 of A; MIXER=1, both teacher-gated)" ;;
+        x0) ALABEL="I10c arm x0 (pp2 in the hst config - HINT_K=0, PCIE_FRAC=0, ADMIT_IDLE=0, TRUSS_SPLIT_T=0: no PCIe/hint/claim copies at all and a timing-independent split; pp2 + teacher gate)" ;;
+        x1) ALABEL="I10c arm x1 (arm x0 + TRUSS_DOORBELL_SERIAL=1: the fully ordered doorbell path - every layer waits for go and the copies wait behind run_doorbell's own compute event)" ;;
         *) ALABEL="$TAG arm $ARM" ;;
     esac
     PART="$LOGD/part-$ARM.md"
@@ -1375,6 +1397,84 @@ if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then
     say "$MODE: verdict $VP; TRACKER row $NROW + LOG line written"
 fi
 
+# ---- I10c: the pp2 A/B (hst vs hst+serial) - the table + TRACKER row + LOG line ---------------------------
+if [ "$MODE" = I10c ]; then
+    f10c() { awk -v pat="$1" -v key="$2" '$0 ~ pat { for (i = 1; i <= NF; i++) if (index($i, key "=") == 1) {
+                sub(key "=", "", $i); print $i; exit } }' "$3" 2>/dev/null || true; }
+    for A in x0 x1; do
+        LA="$LOGD/$A/xslot.log"; EA="$LOGD/$A/xslot.err"
+        P=$(f10c 'arm=pp2' mean "$LA");            T=$(f10c 'arm=pp2' tok_s_agg "$LA")
+        GT=$(f10c 'S=8 pp2 teacher rows' mismatches "$LA")
+        MG=$(f10c 'S=8 pp2 teacher rows' margin_gt_0.5 "$LA")
+        MD=$(f10c 'S=8 pp2 teacher rows' max_logit_diff_all "$LA")
+        PF=$(f10c 'pp2 feed check' bad "$LA")
+        GX=$(f10c 'S=8 teacher rows' mismatches "$LA")        # the xrows arm in the SAME run: the control
+        PX=$(f10c 'arm=xrows' mean "$LA")
+        VT=$(grep -m1 'pp2 teacher verdict' "$LA" 2>/dev/null | awk '{ print $6 }')
+        GO=$(grep -c 'the copy gate is on' "$EA" 2>/dev/null)
+        V=NO_DATA
+        if [ -f "$LA" ] && [ -n "$GT" ]; then
+            if [ "${PF:-0}" != 0 ]; then V=FEED_BROKEN
+            elif [ "$GT" = 0 ]; then V=EXACT
+            elif [ "$VT" = BUG ]; then V=BUG
+            else V=MIXED; fi
+        fi
+        printf -v "P_$A"  '%s' "$P";  printf -v "T_$A"  '%s' "$T"
+        printf -v "GT_$A" '%s' "$GT"; printf -v "MG_$A" '%s' "$MG"; printf -v "MD_$A" '%s' "$MD"
+        printf -v "PF_$A" '%s' "$PF"; printf -v "GX_$A" '%s' "$GX"; printf -v "PX_$A" '%s' "$PX"
+        printf -v "VT_$A" '%s' "$VT"; printf -v "GO_$A" '%s' "$GO"; printf -v "V_$A"  '%s' "$V"
+        say "I10c arm $A: verdict $V (pp2 teacher=${GT:-n/a} margin>0.5=${MG:-n/a} maxdiff=${MD:-n/a} pass_ms=${P:-n/a} feed_bad=${PF:-n/a} copy_gate_stages=${GO:-0})"
+    done
+    VP=$(awk -v a="${V_x0:-NO_DATA}" -v b="${V_x1:-NO_DATA}" 'BEGIN {
+        if (a == "NO_DATA" || b == "NO_DATA") { print "PARTIAL_" a "_" b; exit }
+        if (a == "EXACT" && b == "EXACT") print "LOCALIZED_TO_COPIES_OR_HINTS"
+        else if (a == "EXACT") print "SERIAL_ARM_ADDS_A_BUG"
+        else if (b == "EXACT") print "ORDERING_INSIDE_THE_BELL"
+        else print "NOT_THE_RING_NOT_THE_ORDERING" }')
+    {
+        echo ""
+        echo "## I10c: where pp2's error lives - the deterministic-config A/B (one load per arm, MIXER=1, S=8, steps=$STEPS, n_ctx=$NCTX, TRUSS_EXPERT_GB=${ARM_EXPERT_GB:-18})"
+        echo ""
+        echo "Both arms are pp2 (2 threads x 4 rows, head inside the last stage's hold) in the hst config"
+        echo "(HINT_K=0 PCIE_FRAC=0 ADMIT_IDLE=0 TRUSS_SPLIT_T=0, docs/lanes/i7ij-results.md): no PCIe, hint or"
+        echo "claim copies at all, so the ring is never written during decode. x1 adds TRUSS_DOORBELL_SERIAL=1"
+        echo "(every layer also waits for \`go\`; the copies wait behind run_doorbell's own compute event)."
+        echo "The gate is the I4 teacher gate: every row vs that slot decoding alone, both fed the solo tokens."
+        echo ""
+        echo "| arm | env | pp2 pass_ms | tok/s agg | pp2 teacher mismatches | with solo margin > 0.5 | max logit diff | arm verdict |"
+        echo "|---|---|---|---|---|---|---|---|"
+        echo "| x0 | hst | ${P_x0:-n/a} | ${T_x0:-n/a} | ${GT_x0:-n/a} | ${MG_x0:-n/a} | ${MD_x0:-n/a} | ${V_x0:-NO_DATA} |"
+        echo "| x1 | hst + DOORBELL_SERIAL=1 | ${P_x1:-n/a} | ${T_x1:-n/a} | ${GT_x1:-n/a} | ${MG_x1:-n/a} | ${MD_x1:-n/a} | ${V_x1:-NO_DATA} |"
+        echo ""
+        echo "In-run control (the same process, the same load): xrows (one 8-row pass) teacher mismatches"
+        echo "x0=${GX_x0:-n/a} x1=${GX_x1:-n/a}, pass_ms x0=${PX_x0:-n/a} x1=${PX_x1:-n/a}. pp2 feed check (each group"
+        echo "fed its own previous argmax): bad x0=${PF_x0:-n/a} x1=${PF_x1:-n/a}; ring copy gate on: x0=${GO_x0:-0},"
+        echo "x1=${GO_x1:-0} of 2 stages."
+        echo ""
+        echo "**Reading: ${VP}** - x0 EXACT => the copies/hints/split (the ungated ring writers, i10-notes.md (f));"
+        echo "x0 bad + x1 EXACT => the ordering inside the per-layer Bell; both bad => the CPU-tier staging or"
+        echo "something per-stage that is not the ring."
+    } >> "$RESULTS"
+    NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
+    while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
+    {
+        echo -n "| $NROW | 11-13 | Lanes I10c: localize pp2's error - pp2 in the deterministic hst config, and again with the serial doorbell path (2 arms, one load each) | "
+        echo -n "$ST_BENCH S=8 x$STEPS teacher gate, MIXER=1, n_ctx=$NCTX expert_gb=${ARM_EXPERT_GB:-18}; "
+        echo -n "x0(hst) pp2 teacher=${GT_x0:-n/a} margin>0.5=${MG_x0:-n/a} maxdiff=${MD_x0:-n/a} pass_ms=${P_x0:-n/a} -> ${V_x0:-NO_DATA}; "
+        echo -n "x1(hst+serial) pp2 teacher=${GT_x1:-n/a} margin>0.5=${MG_x1:-n/a} maxdiff=${MD_x1:-n/a} pass_ms=${P_x1:-n/a} -> ${V_x1:-NO_DATA}; "
+        echo -n "xrows control teacher=${GX_x0:-n/a}/${GX_x1:-n/a}; feed_bad=${PF_x0:-n/a}/${PF_x1:-n/a}; verdict $VP; "
+        echo "docs/lanes/i10-notes.md (f); table docs/lanes/i10c-results.md; raw $LOGD |"
+    } >> "$REPO/TRACKER.md"
+    {
+        echo "- $(date +%H:%M) I10c window run (planner launched): bench=$ST_BENCH two arms one load each, pp2 + teacher gate, hst config (steps=$STEPS, n_ctx=$NCTX, expert_gb=${ARM_EXPERT_GB:-18}); "
+        echo -n "x0 pp2 teacher=${GT_x0:-n/a} mismatches (margin>0.5=${MG_x0:-n/a}, maxdiff=${MD_x0:-n/a}, ${P_x0:-n/a} ms) -> ${V_x0:-NO_DATA}; "
+        echo -n "x1 (+DOORBELL_SERIAL=1) ${GT_x1:-n/a} (maxdiff=${MD_x1:-n/a}, ${P_x1:-n/a} ms) -> ${V_x1:-NO_DATA}; "
+        echo -n "xrows control ${GX_x0:-n/a}/${GX_x1:-n/a}; reading: $VP; notes docs/lanes/i10-notes.md (f); table docs/lanes/i10c-results.md; raw $LOGD."
+    } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
+    echo "" >> "$REPO/docs/lanes/LOG.md"
+    say "I10c: verdict $VP; TRACKER row $NROW + LOG line written"
+fi
+
 # ---- I7h: TRACKER row + LOG line - append only, measured values ----------------------------------------------
 if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
     NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
@@ -1394,7 +1494,10 @@ if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then
+if [ "$MODE" = I10c ]; then
+    echo "$MODE DONE bench=$ST_BENCH steps=$STEPS expert_gb=${ARM_EXPERT_GB:-18} x0(hst)=[teacher=${GT_x0:-n/a} margin_gt05=${MG_x0:-n/a} maxdiff=${MD_x0:-n/a} pass_ms=${P_x0:-n/a} tok_s=${T_x0:-n/a} -> ${V_x0:-NO_DATA}] x1(hst+serial)=[teacher=${GT_x1:-n/a} margin_gt05=${MG_x1:-n/a} maxdiff=${MD_x1:-n/a} pass_ms=${P_x1:-n/a} tok_s=${T_x1:-n/a} -> ${V_x1:-NO_DATA}] xrows_control_teacher=[${GX_x0:-n/a}/${GX_x1:-n/a}] feed_bad=[${PF_x0:-n/a}/${PF_x1:-n/a}] reading=$VP arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+        > "$LOGD/done_line.txt"
+elif [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then
     echo "$MODE DONE bench=$ST_BENCH pass_ms=[xrows=${P_X:-n/a} pp2=${P_P:-n/a} solo=${P_S:-n/a}] pp2/xrows=${SP:-n/a}x tok_s=[xrows=${T_X:-n/a} pp2=${T_P:-n/a}] gate=[pp2_free=${G_P:-n/a} pp2_teacher=${GT_P:-n/a} xrows=${G_X:-n/a}/${GT_X:-n/a}] feed_bad=${PF:-n/a} copy_gate=${GATE_ON:-0} expert_gb=${ARM_EXPERT_GB:-13} verdict=$VP arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I8 ]; then

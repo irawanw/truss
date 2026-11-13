@@ -113,3 +113,66 @@ the value to launch, and it still nearly doubles residency: hot 14.0 GiB per sta
 experts per stage (2.04 MiB each) instead of 4403/4471, ~14000 of 24576. NCTX=65536 costs nothing extra in the load:
 `n_ctx` is a bench argument, not an arm argument, and the KV it saves (1.93 -> 1.10 GiB per device) is what pays for
 the experts. The budget assumes the bench has the cards to itself, which is what the e20 numbers show it had.
+
+## (f) I10c: every per-stage buffer one pass writes and a later queued kernel of the same stage reads
+
+The shape that matters first. One stage has ONE compute stream (`Gpu::s`, src/engine/gpu.h:18-23) and the stage lock
+(src/engine/stage_lock.h:21-69) makes a whole pass enqueue atomically, so with pp2 a stage's stream is
+
+    A0 A1 ... A23 | B0 B1 ... B23 | A'0 ...            (a pass is enqueued whole, under the hold)
+
+and the stage's single driver thread (src/runtime/moe_driver.cu:88-146) serves the job FIFO in that same order. Two
+consequences decide everything below:
+
+* when the driver starts serving job **B_l**, the GPU has already executed **every kernel of A's pass** - B_l's
+  doorbell is published by B_l's own publish kernel (src/runtime/doorbell.cu, `publish_kernel`), which is
+  stream-ordered behind all of A;
+* so anything the driver writes **for the job it is serving** is safe, and anything it writes **for the future**
+  (hint prefetch, claims, admissions, the E7 refill) races with kernels that are already queued and have not run.
+
+| per-stage object | single-buffered per stage? | can pass B's work overwrite it before A's queued kernel reads it? | file:line |
+|---|---|---|---|
+| stage scratch (`Gpu::sc`), `Stage::cur_.res/extra/moe_ws`, `MoeExec::window_ws_`, the `b.d_mids` copy inside `wait_plan_kernel` | yes | **no** - all written at enqueue time on `g_.s`, so stream-ordered with the readers | src/engine/gpu.h:22-31, src/engine/stage.h, src/runtime/moe_paths.cu:69-70 |
+| the Bell: mapped `ids/pred/mids/w/x/y` + the `doorbell/plan/need_copy/go/cpu_done` words + `seq` | yes, one set per store layer | **no** - the writer of B_l starts only at B_l's doorbell, i.e. after all of A ran on that stage | src/runtime/moe_exec_state.h:32-45, src/runtime/moe_paths.cu:26, src/runtime/moe_driver.cu:113-119 |
+| `b.seq` / `cpu_rows_` / the join's `bells_[l].seq` | yes | **no** - plain (not atomic) members, but the stage hold serializes the two groups' enqueueing, so the counters cannot interleave | src/runtime/moe_exec.cu:199-205 |
+| cross-stage hand-off `out_host_` + `handed/taken/in_taken_/out_ready_` | yes | **no** - producer waits `next->taken >= handed` and then on `next->in_taken_` before reusing the buffer; checked for the A/B interleave | src/engine/stage_seq.cu:147-164 |
+| route ids / counts / gathered rows, the mixer's RowMap/SlotPtrs, per-slot engine state | per stage scratch / per row | **no** - scratch is stream-ordered, the row state is disjoint by slot ((d) already) | src/runtime/moe_paths.cu:21-77 |
+| **the ExpertStore ring slots and their device meta tables** | one ring per stage | **YES - this is where pass B's driver work overwrites what pass A's queued kernels read** | see the table below |
+
+### the copy stream (`ExpertStore::copy_`) is the only writer that is not ordered behind the queued kernels
+
+| writer | reaches `copy_` | ordered behind the queued compute? |
+|---|---|---|
+| `fetch` demand copies (ring.cu:353-375 `ring_put` -> ring.cu:201 `cudaMemcpyAsync(..., copy_)`) | yes | **only when the gate is on**: `wait_compute` at ring.cu:319 runs only if `compute != nullptr`, and the doorbell path passes `nullptr` (src/runtime/moe_serve.cu:162); what orders it is `store_->gate(b.serial_ev[j.seq & 3])` (src/runtime/moe_serve.cu:161) with the event recorded by the compute thread at this call's own enqueue point (src/runtime/moe_paths.cu:34-36). That is the I10b fix, and it is correct: behind B_l's point sits every kernel of A. |
+| `prefetch_hint` (ring.cu:488-511), called at src/runtime/moe_serve.cu:226-231 when `HINT_K>0` | yes - `ring_put(next, e, true)` -> copy at ring.cu:201, meta upload at ring.cu:505-507 | **NO gate.** It writes the NEXT layer's slot *and* re-uploads the next layer's device meta table (`ring_meta[p]`) - and with pp2 that layer's kernel of pass A is already queued and reads both. |
+| `claim` (ring.cu:391-401), called at src/runtime/moe_serve.cu:245 when `ADMIT_IDLE>0` | `ring_put(l, e, true, /*copy=*/false)` -> `advance()` **evicts** (ring.cu:161-170) | **NO gate, and no eviction protection at all** (`hint=true` only checks `protect_layer_`/`protect_`; a demand/claim put skips the check). |
+| `claim_issue` (ring.cu:403-419) | data copy at ring.cu:407, meta upload at ring.cu:417 | **NO gate.** |
+| `admit_step` (ring.cu:445+) -> `claim_issue` | yes | **NO gate**, and it runs from the driver's SPIN loops - src/runtime/moe_driver.cu:100-101 (waiting for the next job) and :117-118 (waiting for this layer's doorbell) - i.e. at an arbitrary point inside the queued two-pass window. |
+| `pin_step` (ring.cu:274+, the E7 refill), same spin loops | moves `ring_hi_`, `drop()`s FIFO entries, queues claims whose copies go through `claim_issue` | **NO gate.** |
+| `admit` (ring.cu:218-228) | yes | gated: `wait_compute` at ring.cu:223. Reached from `MoeExec::adapt_tick` (src/runtime/moe_exec.cu:273-297) on the *enqueueing* thread, so its event is that thread's own stream point. |
+| `begin_stream` (src/runtime/expert_store.cu:349-353) | drops entries | gated: `wait_compute` at :353, also on the enqueueing thread. |
+| `acquire` meta upload (src/runtime/expert_store.cu:442-461) | yes | safe: it uploads layer `l`'s table and the only reader is layer `l`'s kernel, enqueued after the call, which then waits on `copied_[l%2]` (:459). |
+| `reclaim` (ring.cu:110-124, via `MoeExec::kv_reserve` -> src/engine/stage_seq.cu:135) | **no device write** - host bookkeeping only (`drop`, `head_`) | safe by itself; it only makes an expert non-resident so a later (gated) `fetch` re-copies it. |
+
+And the eviction protection that the hint path does have is scoped to **one layer of one group**: `ring_put(hint=true)`
+refuses a slot only if it would evict an expert in `protect_` for `protect_layer_` (ring.cu:149-161), and those are set
+by the LAST `fetch()` call to that call's layer and ids (ring.cu:346-348). Under pp2 the queued readers span two whole
+passes whose routed ids differ, so a hint put for A's layer l+1 may evict a slot that A's layer l+9 or any layer of
+pass B (both already queued) reads.
+
+### verdict
+
+The only per-stage objects that pass B's driver work can overwrite before pass A's queued kernel reads them are the
+**ring slots and the device meta tables**, written on `copy_` by `prefetch_hint`, `claim`/`claim_issue`, `admit_step`
+and `pin_step` - all four ungated, and all four live in the served config (`HINT_K=3`, `ADMIT_IDLE=64`,
+`PCIE_FRAC=0.2`). The demand-fetch gate I10b added covers exactly one of the five writers, which is why pp2 stayed at
+49/512. The hst config of I10c switches all four of the others off, so arm x0 is a clean test of this list.
+
+### what the fix would be (for the lane after the A/B)
+
+Double-buffering the ring per pp2 group parity is the general answer but expensive (the ring is the whole budget).
+The cheap correct version: while the pp2 gate is on (`MoeOptions::copy_gate`), make the ring **immutable while a pass
+is in flight** - skip `prefetch_hint`, `claim`/`admit_step` and the `pin_step` refill (src/runtime/moe_serve.cu:226-246,
+src/runtime/moe_driver.cu:100-101 and :117-118) and let the gated demand `fetch` do all the movement. Cost: the
+speculative overlap is gone on the pp2 path only; the single-group path keeps everything. If x0 comes back EXACT and
+x1 does not change it, that is the change to make.
