@@ -5,6 +5,7 @@ You are the executor: you code and measure; you do not change the plan's goals o
 
 ## Rules (every stage)
 
+- **NO SUBAGENTS (HARD RULE, user 11-13).** The brain server has one sequence slot. Each subagent evicts the main session's prompt cache: reuse drops to 0, every turn re-reads ~90K tokens and waits 40-100 s for the slot. Work alone in one session.
 - **HOST SAFETY (HARD RULE, user 11-13). This box is a Vast host with paying renters. A stall hurts its reputation.**
   On 11-13 at 05:18 an inline `python3 - <<EOF` GGUF header scan with no cap ran `f.read(u64())` on the 48 GB model.
   It read about 50 GB into RAM, MemAvailable fell from 72 to 20 GB, load reached 58, and the host stalled for 16 min
