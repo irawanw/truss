@@ -42,6 +42,11 @@ struct truss_model {
     int n_vocab = 0;
     float * logits = nullptr;                // device [n_vocab]
     int * next = nullptr;                    // device, argmax
+    // truss_xrows_ready: one decode pass carrying one row per sequence. One thread (the server's batch owner) uses
+    // these; sized on first use and grown when a larger batch comes.
+    float * x_logits = nullptr;              // device [x_rows][n_vocab]
+    int * x_next = nullptr;                  // device [x_rows], the rows' argmax
+    int x_rows = 0;                          // rows those two buffers hold
     int n_ctx = 0, max_chunk = 0;
     // Per slot (TRUSS_SLOTS): the random stream of the next sampled row, and the running eval's progress (tokens run /
     // tokens asked, truss_progress). The device buffers above and below are shared: they are only used while the
@@ -62,6 +67,8 @@ struct truss_model {
         fwd.reset();
         cudaFree(logits);
         cudaFree(next);
+        cudaFree(x_logits);
+        cudaFree(x_next);
         cudaFree(spec_next);
         for (float * q : q_full) cudaFree(q);
         cudaFree(spec_drafts);

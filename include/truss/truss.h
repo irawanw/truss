@@ -123,6 +123,23 @@ int truss_spec_step_s(truss_model * m, int slot, int32_t next, int32_t * emitted
 int truss_checkpoint_s(truss_model * m, int slot);
 int truss_restore_s(truss_model * m, int slot);
 
+/* ONE decode pass for several sequences: row i feeds tokens[i] to sequence slots[i] at that sequence's own position
+   and advances it by one, so n rows cost about one round instead of n. The slots must be distinct, n must be at most
+   truss_decode_rows(), and the engine must have been told to take the cross-slot pass (truss_prefer_xslot, or
+   TRUSS_XSLOT=1, both before the model opens). next_out[i] is row i's greedy token; logits_host, when given, receives
+   the rows' logits [n][n_vocab]. One thread should drive this call: it owns the pass's buffers. A row that overflows
+   its sequence's context fails the whole pass, so a caller that mixes long and short sequences retries the rows one
+   at a time to learn which one asked for it. */
+int truss_xrows_ready(truss_model * m, const int32_t * tokens, const int * slots, int n, int32_t * next_out,
+                      float * logits_host);
+int truss_decode_rows(void);   /* the largest batched decode pass the engine takes */
+
+/* Ask every model opened after this call for the engine's cross-slot decode pass - the same thing TRUSS_XSLOT=1 does,
+   for a caller that would rather not touch the process environment. mixer: 0 runs the per-row state path, which every
+   family supports; 1 asks for the batched mixer kernels, which some families refuse. Process-wide, and the
+   environment still wins if it names either knob. */
+void truss_prefer_xslot(int on, int mixer);
+
 /* Sequence checkpoint (one slot, pinned host memory): truss_checkpoint saves the sequence's recurrent state at
    truss_position(); truss_restore returns the sequence to it and returns that position (-1: none taken). A later
    prompt that extends only the checkpointed prefix then reads only its own tail. */

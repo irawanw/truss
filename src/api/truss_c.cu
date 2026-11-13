@@ -23,6 +23,16 @@ truss_params truss_default_params(void)
     return p;
 }
 
+// truss_prefer_xslot(): what the next truss_open_params() should do with the engine's cross-slot decode pass.
+// -1: the caller never said, so the engine's own default (and TRUSS_XSLOT) stands.
+static int g_xslot = -1, g_xslot_mixer = -1;
+
+void truss_prefer_xslot(int on, int mixer)
+{
+    g_xslot = on != 0;
+    g_xslot_mixer = mixer != 0;
+}
+
 truss_model * truss_open_params(const char * gguf_path, const truss_params * p)
 {
     return guarded(
@@ -63,6 +73,8 @@ truss_model * truss_open_params(const char * gguf_path, const truss_params * p)
                 o.moe.cpu_threads = p->cpu_threads;
             }
             o.act = blocks::Activations::FP16;   // served default: 16-bit dense activations (KL 0.040 vs 0.065); TRUSS_ACT=q8 for the old 8-bit path
+            if (g_xslot >= 0) o.xslot = g_xslot != 0;   // truss_prefer_xslot(), asked before the model opened
+            if (g_xslot_mixer >= 0) o.xslot_mixer = g_xslot_mixer != 0;
             engine::apply_env(o);   // the bench's decode-tier knobs (TRUSS_CPU_TRELLIS, TRUSS_PCIE_FRAC, TRUSS_HINT_K, ...)
             // drop the shards' file pages once the weights are on the device (a ~47 GB resident peak otherwise, TRACKER #72)
             o.after_upload = [&] {
@@ -260,6 +272,39 @@ int truss_eval_argmax_s(truss_model * m, int slot, const int32_t * tokens, int n
 int truss_eval_argmax(truss_model * m, const int32_t * tokens, int n, int32_t * next)
 {
     return truss_eval_argmax_s(m, m->cur, tokens, n, next);
+}
+
+int truss_decode_rows(void)
+{
+    return engine::Pipeline::fetch_rows();
+}
+
+int truss_xrows_ready(truss_model * m, const int32_t * tokens, const int * slots, int n, int32_t * next_out,
+                      float * logits_host)
+{
+    return guarded(
+        [&] {
+            if (n < 1 || n > engine::Pipeline::fetch_rows())
+                throw std::invalid_argument("truss_xrows_ready: rows must be 1.." +
+                                            std::to_string(engine::Pipeline::fetch_rows()));
+            if (n > m->x_rows) {   // a bigger batch than ever before: size the pass's buffers for it
+                cudaFree(m->x_logits), cudaFree(m->x_next);
+                TRUSS_CUDA(cudaMalloc(&m->x_logits, sizeof(float) * m->n_vocab * (size_t) n));
+                TRUSS_CUDA(cudaMalloc(&m->x_next, sizeof(int) * (size_t) n));
+                m->x_rows = n;
+            }
+            m->fwd->xrows(tokens, slots, n, m->x_logits);
+            for (int r = 0; r < n; ++r)
+                sampling::argmax(m->x_logits + (size_t) r * m->n_vocab, m->n_vocab, m->x_next + r, m->fwd->stream());
+            TRUSS_CUDA(cudaMemcpyAsync(next_out, m->x_next, sizeof(int) * n, cudaMemcpyDeviceToHost,
+                                       m->fwd->stream()));
+            if (logits_host)
+                TRUSS_CUDA(cudaMemcpyAsync(logits_host, m->x_logits, sizeof(float) * m->n_vocab * (size_t) n,
+                                           cudaMemcpyDeviceToHost, m->fwd->stream()));
+            sync(*m);
+            return 0;
+        },
+        -1);
 }
 
 int truss_drafts(const truss_model * m) { return m->drafts; }
