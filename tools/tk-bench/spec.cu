@@ -17,10 +17,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace truss;
@@ -44,6 +48,98 @@ bool oracle_on()   // TRUSS_BENCH_ORACLE=1 (see the decode loop)
     static const bool on = std::getenv("TRUSS_BENCH_ORACLE") && std::atoi(std::getenv("TRUSS_BENCH_ORACLE"));
     return on;
 }
+
+// TRUSS_BENCH_COPY=<cap>: gated copy-draft lane. The algorithm is a faithful port of Cinference's
+// PromptLookup (src/models/qwen3_5/program/speculative/prompt_lookup.{h,cpp} @383e5db): three windows
+// {8,4,2} map every window of the stream (prompt ++ emitted) to its LATEST ending position (end+1, so 0
+// marks empty); a round hashes its last-`size` suffix INCLUDING the anchor (windows are indexed only up
+// to the token before the anchor, so a match is an earlier occurrence of the suffix), longest window
+// first; the match extends backwards past the window (kMatchFloor 8, kMatchLimit 128) and continues
+// periodically past the anchor (out[j] = out[j-period]). Per-window EMA estimate (decay .9, priors
+// hits 1 / misses 3, clamp [.01,.97], long-match boost 1.0 per token past the floor) feeds confident()
+// (>= .96). The MERGE GATE is our offline-validated rule (tools/poc_prompt_lookup_replay.py on real
+// x31 traffic): the copy chain replaces the MTP chain only when the 8-gram window matched, the
+// long-match passed the floor, or the estimate is confident - AND the proposal is longer than the MTP
+// chain. w4/w2-only matches never fire: they accepted 0.63-0.86 rows per proposal on every corpus we
+// replayed, below MTP's ~1.75; w8 accepted 3.0-7.9. MTP draft cost is still paid (f.draft ran), so the
+// speed shown is a lower bound for a trained-drafter-free engine integration.
+struct GatedLookup {
+    static constexpr int KW[3] = {8, 4, 2}, KFLOOR = 8, KLIM = 128;
+    static constexpr double KDECAY = 0.9, KPRIOR_H = 1.0, KPRIOR_M = 3.0, KMIN = 0.01, KMAX = 0.97,
+                             KWEIGHT = 1.0, KCONF = 0.96;
+    std::vector<int32_t> s;                       // the stream; the anchor is s.back()
+    std::unordered_map<uint64_t, int> tab[3];     // window hash -> latest end+1 (0 = empty)
+    double est[3][2] = {};                        // per-window EMA: hits, misses
+    size_t indexed = 0; int32_t indexed_last = 0;
+    std::vector<int32_t> prop; int pwin = -1, pmatch = 0;
+    long rounds = 0, props = 0, fires = 0, conf = 0, acc = 0, acc_full = 0;
+    GatedLookup(size_t reserve_n) { s.reserve(reserve_n + 16); for (auto & t : tab) t.reserve(reserve_n * 2); }
+    static uint64_t whash(const int32_t * t, int len)   // mirrors window_hash: value irrelevant, equality matters
+    {
+        uint64_t h = 0x9e3779b97f4a7c15ull ^ (uint64_t) len;
+        for (int i = 0; i < len; ++i) { h = (h ^ (uint64_t) (uint32_t) t[i]) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
+        return h;
+    }
+    void index_until(size_t end)
+    {
+        for (size_t pos = indexed; pos < end; ++pos)
+            for (int w = 0; w < 3; ++w)
+                if (pos + 1 >= (size_t) KW[w]) tab[w][whash(&s[pos + 1 - KW[w]], KW[w])] = (int) pos + 1;
+        if (end > indexed) { indexed = end; indexed_last = s[end - 1]; }
+    }
+    void push(const int32_t * t, size_t k) { s.insert(s.end(), t, t + k); }   // emitted tokens enter the stream
+    const std::vector<int32_t> & propose(int cap)   // stream = the context; s.back() is the round's anchor
+    {
+        prop.clear(); pwin = -1; pmatch = 0; ++rounds;
+        const size_t n = s.size();
+        if (indexed > n || (indexed && s[indexed - 1] != indexed_last)) {   // context forked/rewound: rebuild
+            for (auto & t : tab) t.clear();
+            for (auto & e : est) e[0] = e[1] = 0.0;
+            indexed = 0;
+        }
+        if (n < 2 || cap == 0) return prop;
+        index_until(n - 1);                                                 // windows end before the anchor
+        for (int w = 0; w < 3; ++w) {
+            const int size = KW[w];
+            if ((int) n < size + 1) continue;
+            const auto it = tab[w].find(whash(&s[n - size], size));
+            if (it == tab[w].end() || it->second == 0) continue;
+            const int end = it->second - 1;
+            if (std::memcmp(&s[(size_t) end + 1 - size], &s[n - size], sizeof(int32_t) * (size_t) size) != 0)
+                continue;                                                    // hash collision guard
+            int match = size;
+            while (match < KLIM && match <= end && s[(size_t) (end - match)] == s[n - 1 - (size_t) match]) ++match;
+            const int period = (int) n - 1 - end;
+            prop.resize((size_t) cap);
+            for (int j = 0; j < cap; ++j) {
+                const size_t src = (size_t) (end + 1 + j);
+                prop[(size_t) j] = src < n ? s[src] : prop[(size_t) (j - period)];   // periodic continuation
+            }
+            pwin = w; pmatch = match;
+            return prop;
+        }
+        return prop;
+    }
+    double logp() const
+    {
+        if (pwin < 0) return 0.0;
+        const double boost = KWEIGHT * (double) std::max(0, pmatch - KFLOOR);
+        const double p = (est[pwin][0] + KPRIOR_H + boost)
+                         / (est[pwin][0] + est[pwin][1] + KPRIOR_H + KPRIOR_M + boost);
+        return std::log(std::min(std::max(p, KMIN), KMAX));
+    }
+    bool confident() const { return pwin >= 0 && logp() >= std::log(KCONF); }
+    bool gate() const { return pwin == 0 || pmatch > KFLOOR || confident(); }   // see the header rule
+    void observe(const int32_t * committed, int k)   // the tokens committed AFTER the anchor (his decode.cpp:756)
+    {
+        if (pwin < 0) return;
+        const int lim = std::min((int) prop.size(), k); int hits = 0;
+        while (hits < lim && prop[(size_t) hits] == committed[hits]) ++hits;
+        est[pwin][0] = KDECAY * est[pwin][0] + (double) hits;
+        est[pwin][1] = KDECAY * est[pwin][1] + (hits < lim ? 1.0 : 0.0);
+        pwin = -1;
+    }
+};
 
 struct Greedy {   // argmax of logit rows on the device, copied back
     int vocab;
@@ -150,6 +246,19 @@ int main(int argc, char ** argv)
         for (const auto & p : prompts) longest = std::max(longest, p.size());
         const bool do_plain = !(std::getenv("TRUSS_BENCH_PLAIN") && std::atoi(std::getenv("TRUSS_BENCH_PLAIN")) == 0);
         const int N = argc > 4 ? std::atoi(argv[4]) : 128, nd = argc > 5 ? std::atoi(argv[5]) : 3;
+        // TRUSS_BENCH_COPY=<cap[,cap2,...]>: gated copy lane, proposal cap per prompt (a value list A/Bs gated
+        // copy vs no-copy in ONE process = ONE model load; 0 = off for that prompt). Last value repeats.
+        std::vector<int> copy_ns;
+        if (const char * e = std::getenv("TRUSS_BENCH_COPY")) {
+            const std::string_view s(e);
+            size_t a = 0;
+            while (a <= s.size()) {
+                const size_t b = s.find(',', a);
+                copy_ns.push_back(std::atoi(std::string(s.substr(a, b == s.npos ? s.npos : b - a)).c_str()));
+                if (b == s.npos) break;
+                a = b + 1;
+            }
+        }
         const int n_ctx = argc > 7 ? std::atoi(argv[7]) : 65536, chunk = argc > 8 ? std::atoi(argv[8]) : 8192;
         const std::string draft_vocab = argc > 9 && std::string(argv[9]) != "-" ? argv[9] : "";
         const float min_p = argc > 11 ? std::atof(argv[11]) : 0.f;
@@ -201,6 +310,7 @@ int main(int argc, char ** argv)
             long asked = 0, misses = 0, hinted = 0;
             double bytes = 0, hint_bytes = 0, adm_bytes = 0;
             long adm_n = 0;
+            long copy_rounds = 0, copy_props = 0, copy_acc = 0, copy_acc_full = 0, copy_fires = 0, copy_conf = 0;
             int identical = 0, compared = 0;
         } S;
         cudaEvent_t e0, e1;
@@ -255,6 +365,14 @@ int main(int argc, char ** argv)
             long long ph0[4];
             f.cpu_phase_us(ph0);
             std::vector<int32_t> got;
+            // gated copy-draft lane (TRUSS_BENCH_COPY=<cap>): per prompt, stream = prompt ++ emitted, anchor pushed
+            const int copy_cap = copy_ns.empty() ? 0 : std::min(8, copy_ns[std::min<size_t>(pi, copy_ns.size() - 1)]);
+            std::unique_ptr<GatedLookup> glk;
+            if (copy_cap > 0) {
+                glk = std::make_unique<GatedLookup>(tok.size() + (size_t) N);
+                glk->push(tok.data(), tok.size());
+                glk->push(&t, 1);   // the first generated token is the first round's anchor
+            }
             const runtime::ExpertStore::Stats st0 = f.experts()->stats();
             int passes = 0;
             long drafted = 0, accepted = 0;
@@ -279,6 +397,20 @@ int main(int argc, char ** argv)
                     const int g0 = (int) got.size();
                     nw = std::max(0, std::min(nd, N - 1 - g0));
                     for (int k = 0; k < nw; ++k) win[1 + k] = ref[g0 + 1 + k];
+                }
+                bool copy_used = false;
+                if (glk) {   // gated: the copy chain replaces the MTP chain only when the gate passes and it is longer
+                    const int nc = (int) glk->propose(copy_cap).size();
+                    if (nc > 0) {
+                        ++glk->props;
+                        if (glk->confident()) ++glk->conf;
+                        if (glk->gate() && nc > nw) {
+                            nw = nc;
+                            std::copy(glk->prop.begin(), glk->prop.begin() + nc, win + 1);
+                            copy_used = true;
+                            ++glk->fires;
+                        }
+                    }
                 }
                 TRUSS_CUDA(cudaEventRecord(e1, f.stream()));
                 TRUSS_CUDA(cudaEventSynchronize(e1));
@@ -308,6 +440,14 @@ int main(int argc, char ** argv)
                 f.accept(j + 1);
                 for (int i = 0; i <= j; ++i) got.push_back(win[i]);
                 t = best[j];
+                if (glk) {   // his licensed span = accepted drafts + the target bonus, contiguous (decode.cpp:745-759)
+                    int32_t obs[9];
+                    for (int i = 0; i < j; ++i) obs[i] = win[1 + i];
+                    obs[j] = t;
+                    glk->observe(obs, j + 1);        // reads the proposal; next propose() clears it
+                    glk->push(obs, (size_t) j + 1);  // the bonus token is next round's anchor
+                    if (copy_used) glk->acc += j, glk->acc_full += (j == nw);
+                }
                 ++passes, drafted += nw, accepted += j;
                 if (passlog) {   // TRUSS_BENCH_PASSLOG: one line per pass (A/B at equal window sizes)
                     const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
@@ -346,6 +486,9 @@ int main(int argc, char ** argv)
             }
             S.spec_s += spec, S.plain_s += plain, S.passes += passes, S.tokens += N, S.drafted += drafted;
             S.accepted += accepted, S.ms_draft += ms_draft, S.ms_verify += ms_verify, S.ms_head += ms_head;
+            if (glk)
+                S.copy_rounds += glk->rounds, S.copy_props += glk->props, S.copy_acc += glk->acc,
+                S.copy_acc_full += glk->acc_full, S.copy_fires += glk->fires, S.copy_conf += glk->conf;
             if (do_plain) S.identical += same, S.compared += N;
             double pw = 0, pp[3] = {};
             f.table_stats(pm, pc, pr, true, &pw, pp);
@@ -385,6 +528,18 @@ int main(int argc, char ** argv)
                     S.pre_phase[2]);
         std::printf("spec : %ld tokens in %.2f s = %.1f tok/s, %ld passes (%.2f tokens/pass), drafts accepted %ld of %ld\n",
                     S.tokens, S.spec_s, S.tokens / S.spec_s, S.passes, S.tokens / passes, S.accepted, S.drafted);
+        if (S.copy_props) {   // gated copy lane: proposals vs gated uses; gated rounds vs MTP-only rounds
+            const long mtp_rounds = S.passes - S.copy_fires;
+            const long mtp_tokens = S.tokens - (S.copy_acc + S.copy_fires);
+            std::printf("gated copy (cap %d): proposed %ld, gate fired %ld of %ld rounds (%.0f%%), confident %ld; "
+                        "gated rounds accepted %ld rows (%.2f/round, full-cap %ld); gated %.2f tok/round, "
+                        "MTP-only %.2f tok/round\n",
+                        *std::max_element(copy_ns.begin(), copy_ns.end()), S.copy_props, S.copy_fires, S.copy_rounds,
+                        100.0 * S.copy_fires / S.copy_rounds, S.copy_conf, S.copy_acc,
+                        S.copy_fires ? (double) S.copy_acc / S.copy_fires : 0.0, S.copy_acc_full,
+                        S.copy_fires ? (double) (S.copy_acc + S.copy_fires) / S.copy_fires : 0.0,
+                        mtp_rounds ? (double) mtp_tokens / mtp_rounds : 0.0);
+        }
         std::printf("       per pass: %.1f cold experts routed, %.1f fetched on demand (%.1f MB), %.1f prefetched (%.1f MB)\n",
                     S.asked / passes, S.misses / passes, S.bytes / 1e6 / passes, S.hinted / passes,
                     S.hint_bytes / 1e6 / passes);

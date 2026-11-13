@@ -60,6 +60,7 @@ private:
     std::unique_ptr<blocks::RmsNorm> final_norm_;
     Q8Table embd_, out_;             // the embedding and the head, decoded to Q8 at build (globals.cuh)
     half * head_w16_ = nullptr;      // the head's prompt-path dequantized tile (blocks::Head's own w16 is Linear's)
+    engine::Family::StageHook stage_hook_;   // empty unless a bench asked for the mixer intermediates
 };
 
 }  // namespace truss::dense_hybrid

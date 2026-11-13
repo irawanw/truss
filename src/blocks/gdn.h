@@ -10,6 +10,7 @@
 #include "blocks/slot_ptrs.h"
 #include "engine/block.h"
 
+#include <functional>
 #include <vector>
 
 namespace truss::blocks {
@@ -41,6 +42,13 @@ public:
     void forward(engine::Gpu & g, int slot, const half * in16, int T, float * out, bool tentative,
                  const engine::RowMap * rows = nullptr);
 
+    // Optional capture of the intermediates forward() runs through, for comparing this mixer against another
+    // engine's row for row: (stage, device rows [T][width], T, width, rows_are_fp16). Stages are 2 the qkv
+    // projection, 3 the gate (z), 41/42/43 the causal conv + SiLU output as q, k, v, 6 the delta-rule core, 7 the
+    // gated RMSNorm output, 8 the mixer output before the residual. Unset on every normal path.
+    using StageSink = std::function<void(int stage, const void * rows, int T, int width, bool fp16)>;
+    void set_stage_sink(StageSink s) { sink_ = std::move(s); }
+
     void alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows) override;
     void reset(engine::Stage & st, int slot) override;
     void accept(engine::Stage & st, int slot, int n, const engine::Window & w) override;
@@ -59,6 +67,7 @@ private:
     const GdnDims d_;
     std::vector<Slot> s_;
     SlotPtrs<float> state_ptrs_, conv_ptrs_;   // device tables for the batched cross-slot mixer (I5)
+    StageSink sink_;                           // empty unless a bench asked for the intermediates
 };
 
 }  // namespace truss::blocks

@@ -62,6 +62,9 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     float * gt = sc.alloc((size_t) T * Hv), * beta = sc.alloc((size_t) T * Hv);
     float * core = sc.alloc((size_t) T * vd);
     half * o16 = sc.alloc<half>((size_t) T * vd);
+    const auto sink = [&](int st_, const void * p, int w, bool h16) {
+        if (sink_) sink_(st_, p, T, w, h16);
+    };
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
     // I13 M1b: a family file may store a projection as plain fp32 (PAW-27B-X3.1's ssm_alpha / ssm_beta).
     // lin_multi reads trellis and Q8_0 only, so those go to lin32_multi - the same weights, no requantization,
@@ -77,6 +80,8 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
         upconvert_f32(in16, in32, (size_t) T * d_.d_model, g.s);
         lin_.lin32_multi(f32, in32, T);
     }
+    sink(2, qkv, d_.conv_dim(), false);
+    sink(3, z, vd, false);
     engine::require(!rows || !tentative || !rows->batched,
                     "Gdn: a tentative cross-slot pass needs the per-row path (TRUSS_XSLOT_MIXER=0)");
     if (tentative) {   // accept() may redo the accepted rows from these (I8: per involved slot, its group's rows)
@@ -130,8 +135,14 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
         gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T,
                         d_.groups, Hv, g.s);
     }
+    sink(41, q, kd, false);
+    sink(42, k, kd, false);
+    sink(43, v, vd, false);
+    sink(6, core, vd, false);
     gdn::output_norm(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
+    sink(7, o16, vd, true);
     lin_.lin(w_.out, o16, T, out);
+    sink(8, out, d_.d_model, false);
     sc.release(m);
 }
 

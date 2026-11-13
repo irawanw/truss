@@ -147,11 +147,11 @@ CAP_GB=$(cap_gib)
 say "M1/M2 job-capped ceiling ${CAP_GB}G (MemAvailable $(awk '/MemAvailable/{printf "%.0f", $2/1048576}' /proc/meminfo) GiB now)"
 
 # ---- M1: per-token per-layer top-10 expert ids over the 8-lane outputs + control ---------------------
-LANE_LIST=$(ls "$LOGD"/in/P*_lane_*.i32 | paste -sd, -)
+LANE_LIST=$(ls "$LOGD"/in/P*_lane_*.i32 | sed "s|^|@|" | paste -sd, -)
 TRUSS_ROUTE_TRACE=$LOGD/m1_lanes.trace \
 timeout 600 ~/bin/job-capped ${CAP_GB}G nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$LANE_LIST" \
     256 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m1_lanes.log" 2>&1 || say "M1 lanes rc=$?"
-CTRL_LIST=$(for i in 0 1 2 3 4 5 6 7; do printf '%s,' "$CTRL/p$i.i32"; done | sed 's/,$//')
+CTRL_LIST=$(for i in 0 1 2 3 4 5 6 7; do printf '@%s,' "$CTRL/p$i.i32"; done | sed 's/,$//')
 TRUSS_ROUTE_TRACE=$LOGD/m1_control.trace \
 timeout 420 ~/bin/job-capped ${CAP_GB}G nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$CTRL_LIST" \
     256 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m1_control.log" 2>&1 || say "M1 control rc=$?"
@@ -159,7 +159,7 @@ ls -la "$LOGD"/m1_*.trace 2>/dev/null || say "a route trace is missing (see m1 l
 [ -s "$LOGD/m1_lanes.trace" ] || { ring "W1 BLOCKED m1_lanes.trace empty/missing"; exit 1; }
 
 # ---- M2: real routing windows (R=8 rows/pass) + synthetic kernel sweep R=8..256 ----------------------
-FIRST_LANE=$(ls "$LOGD"/in/P1_lane_1.i32)
+FIRST_LANE=@$(ls "$LOGD"/in/P1_lane_1.i32)
 TRUSS_BENCH_PASSLOG=$LOGD/m2_r8_lane0.passlog \
 timeout 180 ~/bin/job-capped ${CAP_GB}G nice -n 10 build-dsv41/tk-bench-spec "$MODEL" "$MTP" "$FIRST_LANE" \
     512 7 "$USAGE" 65536 8192 data/draft_vocab_en.bin - 0.5 >"$LOGD/m2_r8_lane0.log" 2>&1 || say "M2 R8 rc=$?"

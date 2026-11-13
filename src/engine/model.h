@@ -129,6 +129,13 @@ struct DrafterFiles {          // a speculative drafter's inputs (truss_params.m
 
 class Family {
 public:
+    // Optional capture of a mixer's intermediates, for comparing this engine against another one row for row:
+    // (layer, stage, device rows, T, width, rows_are_fp16). A bench sets it before the stages are built; families
+    // that do not implement it ignore it, and no timed path sets one, so honouring it costs a null check per stage.
+    using StageHook = std::function<void(int layer, int stage, const void * rows, int T, int width, bool fp16)>;
+    void set_stage_hook(StageHook h) { stage_hook_ = std::move(h); }
+    const StageHook & stage_hook() const { return stage_hook_; }
+
     virtual ~Family() = default;
     virtual int n_layer() const = 0;
     virtual int n_vocab() const = 0;
@@ -137,6 +144,9 @@ public:
     virtual int chunk_align() const { return 1; }     // prompt chunks are a multiple of this
     virtual bool has_drafter() const { return false; }
     virtual std::unique_ptr<StageModel> stage(int lb, int le, int n_ctx) const = 0;
+
+private:
+    StageHook stage_hook_;
 };
 
 // general.architecture -> family (src/model/registry.cc); throws for an unknown architecture

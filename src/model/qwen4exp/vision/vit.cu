@@ -161,6 +161,12 @@ Vit::Vit(const gguf::File & f, int device) : dev_(device)
     side_ = (int) std::lround(std::sqrt((double) f.get_int(P + "num_position_embeddings")));
     if (d_ / heads_ != HD || merge_ != 2) throw std::runtime_error("Vit: unsupported vision config");
     TRUSS_CUBLAS(cublasCreate(&blas_));
+    // Own NON-BLOCKING stream: the engine's stage streams are blocking streams and its decode rounds park a doorbell
+    // spin kernel on them (runtime/doorbell.cu) that waits for the CPU expert tier. Anything on the legacy default
+    // stream, and any cudaFree / device-wide sync, waits for that kernel, and cudaFree also holds the driver lock the
+    // CPU tier needs to ring the doorbell: a request with an image deadlocked a decoding slot (11-01, 2-GPU split).
+    TRUSS_CUDA(cudaStreamCreateWithFlags(&s_, cudaStreamNonBlocking));
+    TRUSS_CUBLAS(cublasSetStream(blas_, s_));
     auto W = [&](const std::string & n) { return dev(f.at("v." + n), false); };
     auto F = [&](const std::string & n) { return (const float *) dev(f.at("v." + n), true); };
     patch_w_ = W("patch_embed.proj.weight"); patch_b_ = F("patch_embed.proj.bias"); pos_ = W("pos_embed.weight");
@@ -173,13 +179,14 @@ Vit::Vit(const gguf::File & f, int device) : dev_(device)
     m_n_w_ = F("merger.norm.weight"); m_n_b_ = F("merger.norm.bias");
     m_fc1_w_ = W("merger.linear_fc1.weight"); m_fc1_b_ = F("merger.linear_fc1.bias");
     m_fc2_w_ = W("merger.linear_fc2.weight"); m_fc2_b_ = F("merger.linear_fc2.bias");
+    grow(MAX_TOKENS);   // all per-call buffers at load (~0.45 GB): forward() never allocates or frees while serving
 }
 
 void Vit::grow(int n)
 {
     if (n <= cap_) return;
     auto fr = [](void * p) { if (p) cudaFree(p); };
-    fr(x_); fr(y32_); fr(q_); fr(k_); fr(v_); fr(out_rows_); fr(cos_); fr(sin_); fr(posw_); fr(posi_); fr(a16_); fr(px16_);
+    fr(x_); fr(y32_); fr(q_); fr(k_); fr(v_); fr(out_rows_); fr(cos_); fr(sin_); fr(posw_); fr(posi_); fr(a16_); fr(px16_); fr(pxf_);
     const long D = d_, big = std::max<long>(3 * D, std::max<long>(mlp_, 4 * D));
     TRUSS_CUDA(cudaMalloc(&x_, n * D * 4)); TRUSS_CUDA(cudaMalloc(&y32_, n * big * 4));
     TRUSS_CUDA(cudaMalloc(&q_, n * D * 4)); TRUSS_CUDA(cudaMalloc(&k_, n * D * 4)); TRUSS_CUDA(cudaMalloc(&v_, n * D * 4));
@@ -187,6 +194,7 @@ void Vit::grow(int n)
     TRUSS_CUDA(cudaMalloc(&cos_, (long) n * HD * 4)); TRUSS_CUDA(cudaMalloc(&sin_, (long) n * HD * 4));
     TRUSS_CUDA(cudaMalloc(&posw_, (long) n * 16)); TRUSS_CUDA(cudaMalloc(&posi_, (long) n * 16));
     TRUSS_CUDA(cudaMalloc(&a16_, n * big * 2)); TRUSS_CUDA(cudaMalloc(&px16_, (long) n * 3 * tpatch_ * patch_ * patch_ * 2));
+    TRUSS_CUDA(cudaMalloc(&pxf_, (long) n * 3 * tpatch_ * patch_ * patch_ * 4));
     cap_ = n;
 }
 
@@ -222,49 +230,49 @@ const float * Vit::forward(const float * pixel_values, int gh, int gw, std::map<
         }
         for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) { pi[(size_t) t * 4 + a * 2 + b] = ti[0][a] * side_ + ti[1][b]; pw[(size_t) t * 4 + a * 2 + b] = tw[0][a] * tw[1][b]; }
     }
-    TRUSS_CUDA(cudaMemcpy(cos_, cs.data(), cs.size() * 4, cudaMemcpyHostToDevice)); TRUSS_CUDA(cudaMemcpy(sin_, sn.data(), sn.size() * 4, cudaMemcpyHostToDevice));
-    TRUSS_CUDA(cudaMemcpy(posi_, pi.data(), pi.size() * 4, cudaMemcpyHostToDevice)); TRUSS_CUDA(cudaMemcpy(posw_, pw.data(), pw.size() * 4, cudaMemcpyHostToDevice));
+    // pageable host sources: cudaMemcpyAsync stages them before it returns, so the vectors may die after the calls
+    const auto h2d = [&](void * d, const void * h, size_t n) { TRUSS_CUDA(cudaMemcpyAsync(d, h, n, cudaMemcpyHostToDevice, s_)); };
+    h2d(cos_, cs.data(), cs.size() * 4); h2d(sin_, sn.data(), sn.size() * 4);
+    h2d(posi_, pi.data(), pi.size() * 4); h2d(posw_, pw.data(), pw.size() * 4);
     // pixels -> f16 -> patch GEMM
-    float * pxf = nullptr;
-    TRUSS_CUDA(cudaMalloc(&pxf, (size_t) N * K0 * 4));
-    TRUSS_CUDA(cudaMemcpy(pxf, pixel_values, (size_t) N * K0 * 4, cudaMemcpyHostToDevice));
-    k_f32_to_f16<<<nblk((long) N * K0), 256>>>(pxf, (__half *) px16_, (long) N * K0);
+    h2d(pxf_, pixel_values, (size_t) N * K0 * 4);
+    k_f32_to_f16<<<nblk((long) N * K0), 256, 0, s_>>>(pxf_, (__half *) px16_, (long) N * K0);
     gemm(blas_, patch_w_, (const __half *) px16_, y32_, (int) K0, (int) D, N);
-    k_patch_post<<<N, 256>>>(x_, y32_, patch_b_, (const __half *) pos_, posi_, posw_, (int) D);
+    k_patch_post<<<N, 256, 0, s_>>>(x_, y32_, patch_b_, (const __half *) pos_, posi_, posw_, (int) D);
     auto tap = [&](const char * name, const float * p, long n) {
         if (!taps) return;
         auto & v = (*taps)[name]; v.resize(n);
-        TRUSS_CUDA(cudaMemcpy(v.data(), p, n * 4, cudaMemcpyDeviceToHost));
+        TRUSS_CUDA(cudaMemcpyAsync(v.data(), p, n * 4, cudaMemcpyDeviceToHost, s_));
+        TRUSS_CUDA(cudaStreamSynchronize(s_));
     };
     tap("patch_embed", x_, (long) N * D);
     __half * a16 = (__half *) a16_;
     for (int b = 0; b < depth_; b++) {
         const Block & B = blocks_[b];
-        k_layernorm<<<N, 256>>>(x_, B.n1_w, B.n1_b, a16, (int) D);
+        k_layernorm<<<N, 256, 0, s_>>>(x_, B.n1_w, B.n1_b, a16, (int) D);
         gemm(blas_, B.qkv_w, a16, y32_, (int) D, (int) (3 * D), N);
-        k_qkv_rope<<<N, 256>>>(y32_, B.qkv_b, cos_, sin_, q_, k_, v_, heads_);
-        k_attn<<<dim3(N, heads_), 256, (size_t) N * 4>>>(q_, k_, v_, a16, N, heads_);
+        k_qkv_rope<<<N, 256, 0, s_>>>(y32_, B.qkv_b, cos_, sin_, q_, k_, v_, heads_);
+        k_attn<<<dim3(N, heads_), 256, (size_t) N * 4, s_>>>(q_, k_, v_, a16, N, heads_);
         gemm(blas_, B.proj_w, a16, y32_, (int) D, (int) D, N);
-        k_add_res<<<nblk((long) N * D), 256>>>(x_, y32_, B.proj_b, (long) N * D, (int) D);
-        k_layernorm<<<N, 256>>>(x_, B.n2_w, B.n2_b, a16, (int) D);
+        k_add_res<<<nblk((long) N * D), 256, 0, s_>>>(x_, y32_, B.proj_b, (long) N * D, (int) D);
+        k_layernorm<<<N, 256, 0, s_>>>(x_, B.n2_w, B.n2_b, a16, (int) D);
         gemm(blas_, B.fc1_w, a16, y32_, (int) D, mlp_, N);
-        k_bias_gelu<<<nblk((long) N * mlp_), 256>>>(y32_, B.fc1_b, a16, (long) N * mlp_, mlp_, true);
+        k_bias_gelu<<<nblk((long) N * mlp_), 256, 0, s_>>>(y32_, B.fc1_b, a16, (long) N * mlp_, mlp_, true);
         gemm(blas_, B.fc2_w, a16, y32_, mlp_, (int) D, N);
-        k_add_res<<<nblk((long) N * D), 256>>>(x_, y32_, B.fc2_b, (long) N * D, (int) D);
+        k_add_res<<<nblk((long) N * D), 256, 0, s_>>>(x_, y32_, B.fc2_b, (long) N * D, (int) D);
         if (b == 0) tap("block0_out", x_, (long) N * D);
         if (b == 13) tap("block13_out", x_, (long) N * D);
         if (b == 26) tap("block26_out", x_, (long) N * D);
     }
     // merger: LayerNorm per token, regroup 4 consecutive tokens, fc1 + GELU(erf), fc2
     const int n4 = N / 4, D4 = (int) (4 * D);
-    k_layernorm<<<N, 256>>>(x_, m_n_w_, m_n_b_, a16, (int) D);
+    k_layernorm<<<N, 256, 0, s_>>>(x_, m_n_w_, m_n_b_, a16, (int) D);
     gemm(blas_, m_fc1_w_, a16, y32_, D4, D4, n4);
-    k_bias_gelu<<<nblk((long) n4 * D4), 256>>>(y32_, m_fc1_b_, a16, (long) n4 * D4, D4, false);
+    k_bias_gelu<<<nblk((long) n4 * D4), 256, 0, s_>>>(y32_, m_fc1_b_, a16, (long) n4 * D4, D4, false);
     gemm(blas_, m_fc2_w_, a16, y32_, D4, out_, n4);
-    k_bias<<<nblk((long) n4 * out_), 256>>>(y32_, m_fc2_b_, out_rows_, (long) n4 * out_, out_);
+    k_bias<<<nblk((long) n4 * out_), 256, 0, s_>>>(y32_, m_fc2_b_, out_rows_, (long) n4 * out_, out_);
     TRUSS_CUDA(cudaGetLastError());
-    TRUSS_CUDA(cudaDeviceSynchronize());
-    cudaFree(pxf);
+    TRUSS_CUDA(cudaStreamSynchronize(s_));   // only the tower's stream (see the constructor)
     tap("vit_out", out_rows_, (long) n4 * out_);
     return out_rows_;
 }
@@ -272,8 +280,9 @@ const float * Vit::forward(const float * pixel_values, int gh, int gw, std::map<
 Vit::~Vit()
 {
     for (void * p : owned_) cudaFree(p);
-    for (void * p : { (void *) x_, (void *) y32_, (void *) q_, (void *) k_, (void *) v_, (void *) out_rows_, (void *) cos_, (void *) sin_, (void *) posw_, (void *) posi_, a16_, px16_ }) if (p) cudaFree(p);
+    for (void * p : { (void *) x_, (void *) y32_, (void *) q_, (void *) k_, (void *) v_, (void *) out_rows_, (void *) cos_, (void *) sin_, (void *) posw_, (void *) posi_, a16_, px16_, (void *) pxf_ }) if (p) cudaFree(p);
     cublasDestroy(blas_);
+    if (s_) cudaStreamDestroy(s_);
 }
 
 }  // namespace truss::qwen4exp

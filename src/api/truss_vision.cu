@@ -60,7 +60,9 @@ int truss_vision_forward(truss_vision * v, const float * pixel_values, int gh, i
             TRUSS_CUDA(cudaSetDevice(v->device));
             const float * rows = v->vit->forward(pixel_values, gh, gw);
             const int n = gh * gw / 4, w = v->vit->out_hidden();
-            TRUSS_CUDA(cudaMemcpy(out_rows, rows, sizeof(float) * (size_t) n * w, cudaMemcpyDeviceToHost));
+            // on the tower's non-blocking stream: a default-stream copy waits behind the engine's doorbell spin kernel
+            TRUSS_CUDA(cudaMemcpyAsync(out_rows, rows, sizeof(float) * (size_t) n * w, cudaMemcpyDeviceToHost, v->vit->stream()));
+            TRUSS_CUDA(cudaStreamSynchronize(v->vit->stream()));
             return n;
         },
         -1);

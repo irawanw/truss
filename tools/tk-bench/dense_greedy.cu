@@ -51,9 +51,12 @@ struct LayerDump {
     const int d;
     std::vector<float> prev[2];
 
-    LayerDump(const char * path, int d_model) : out(path), rows((std::string(path) + ".rows").c_str()), d(d_model)
+    LayerDump(const char * path, int d_model) : out(path), d(d_model)
     {
-        if (!out || !rows) throw std::runtime_error(std::string("cannot write ") + path);
+        if (!out) throw std::runtime_error(std::string("cannot write ") + path);
+        if (std::string(path) != "/dev/null")   // no side file for a disabled dump: /dev/null.rows is not writable
+            rows.open((std::string(path) + ".rows").c_str());
+        if (!rows) throw std::runtime_error(std::string("cannot write ") + std::string(path) + ".rows");
         out.precision(5);
         rows.precision(7);
     }
@@ -72,7 +75,7 @@ struct LayerDump {
             }
             out << l << ' ' << T << ' ' << k << ' ' << std::sqrt(n2) << ' '
                 << (prev[k].empty() ? 0. : std::sqrt(dn2)) << '\n';
-            if (k == 1) {   // one vector per layer per pass: the row the next token is sampled from
+            if (k == 1 && rows) {   // one vector per layer per pass: the row the next token is sampled from
                 rows << l << ' ' << T << ' ' << pick[k];
                 for (int i = 0; i < d; ++i) rows << ' ' << cur[i];
                 rows << '\n';
@@ -85,6 +88,40 @@ struct LayerDump {
 // TRUSS_TF_DUMP=FILE: teacher-forced argmax at every prompt position, the same line format tqllm's
 // TQLLM_DEBUG=tf_dump:FILE writes (qwen35.cpp:3687) - "pos argmax next_prompt_token". Comparing the two dumps
 // position by position separates quantization noise (agreement >95%) from a forward-pass bug (<70%).
+// One mixer layer's intermediates, for the stage-by-stage comparison against the reference engine: "<stage> <row>
+// v..." for the last `keep` rows of each pass, the same shape the reference's dump uses. Only the layer named at
+// construction is written; every other layer's call returns without touching the device. Stage ids are the ones
+// documented in blocks/gdn.h.
+struct StageDump {
+    std::ofstream out;
+    const int layer_want, keep;
+
+    StageDump(const char * path, int layer, int keep_rows) : out(path), layer_want(layer), keep(keep_rows)
+    {
+        if (!out) throw std::runtime_error(std::string("cannot write ") + path);
+        out.precision(7);
+    }
+
+    void operator()(int layer, int stage, const void * rows, int T, int width, bool fp16)
+    {
+        if (layer != layer_want || !out) return;
+        std::vector<float> all((size_t) T * width);
+        if (fp16) {
+            std::vector<half> h(all.size());
+            TRUSS_CUDA(cudaMemcpy(h.data(), rows, h.size() * sizeof(half), cudaMemcpyDeviceToHost));
+            for (size_t i = 0; i < h.size(); ++i) all[i] = __half2float(h[i]);
+        } else {
+            TRUSS_CUDA(cudaMemcpy(all.data(), rows, all.size() * sizeof(float), cudaMemcpyDeviceToHost));
+        }
+        for (int r = T - keep < 0 ? 0 : T - keep; r < T; ++r) {
+            out << stage << ' ' << r;
+            for (int i = 0; i < width; ++i) out << ' ' << all[(size_t) r * width + i];
+            out << '\n';
+        }
+        out.flush();   // a run that dies mid-pass still leaves what it got to
+    }
+};
+
 void tf_dump(engine::Pipeline & f, const engine::Family & fam, const std::vector<int32_t> & tok, const char * path,
              int * next_d, int * next_h)
 {
@@ -111,7 +148,7 @@ int main(int argc, char ** argv)
 {
     if (argc < 3 || argv[2][0] != '@') {
         std::fprintf(stderr,
-                     "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-] [layer_dump|-]\n",
+                     "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-] [layer_dump|-] [stage_dump|-]\n",
                      argv[0]);
         return 2;
     }
@@ -138,6 +175,13 @@ int main(int argc, char ** argv)
         TRUSS_CUDA(cudaMalloc(&logits, sizeof(float) * fam->n_vocab()));
         TRUSS_CUDA(cudaMalloc(&next_d, sizeof(int)));
         TRUSS_CUDA(cudaMallocHost(&next_h, sizeof(int)));
+        // argv[9] = FILE: layer 0's mixer intermediates, the last 4 rows of every pass (StageDump above). It has to
+        // be installed before the stages are built, because that is where the mixers pick the hook up.
+        const bool want_stages = argc > 9 && std::string(argv[9]) != "-";
+        StageDump stages(want_stages ? argv[9] : "/dev/null", 0, 4);
+        if (want_stages)
+            fam->set_stage_hook(
+                [&stages](int l, int s, const void * p, int T, int w, bool f16) { stages(l, s, p, T, w, f16); });
         engine::Pipeline f(*fam, n_ctx, chunk, o);
         std::printf("dense_hybrid: %d layers, d=%d, vocab %d, %d tokens, %d steps, n_ctx %d, chunk %d\n",
                     fam->n_layer(), fam->res_width(), fam->n_vocab(), n, steps, n_ctx, chunk);

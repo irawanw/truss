@@ -32,6 +32,8 @@ public:
     // receives host copies of "patch_embed" (after pos-embed add), "block0_out", "block13_out", "block26_out", "vit_out".
     const float * forward(const float * pixel_values, int gh, int gw, std::map<std::string, std::vector<float>> * taps = nullptr);
     int out_hidden() const { return out_; }
+    // the tower's own non-blocking stream: callers copying forward()'s rows must use it (never the default stream)
+    cudaStream_t stream() const { return s_; }
     int hidden() const { return d_; }
 
 private:
@@ -39,15 +41,17 @@ private:
     void * dev(const gguf::Tensor & t, bool f32);
     int dev_, depth_, d_, heads_, mlp_, out_, patch_, tpatch_, side_, merge_;
     cublasHandle_t blas_;
+    cudaStream_t s_ = nullptr;
     std::vector<void *> owned_;
     std::vector<Block> blocks_;
     const void * patch_w_ = nullptr, * pos_ = nullptr, * m_fc1_w_ = nullptr, * m_fc2_w_ = nullptr;
     const float * patch_b_ = nullptr, * m_fc1_b_ = nullptr, * m_fc2_b_ = nullptr, * m_n_w_ = nullptr, * m_n_b_ = nullptr;
-    // per-call buffers, grown on demand
+    // per-call buffers, sized for MAX_TOKENS at load (no allocation or free while the engine serves)
     int cap_ = 0;
     float * x_ = nullptr, * y32_ = nullptr, * q_ = nullptr, * k_ = nullptr, * v_ = nullptr, * out_rows_ = nullptr, * cos_ = nullptr, * sin_ = nullptr, * posw_ = nullptr;
     int * posi_ = nullptr;
     void * a16_ = nullptr, * px16_ = nullptr;
+    float * pxf_ = nullptr;   // f32 pixels staged on the device
     void grow(int n);
 };
 

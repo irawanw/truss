@@ -30,7 +30,7 @@ std::unique_ptr<engine::StageModel> Family::stage(int lb, int le, int n_ctx) con
 }
 
 StageModel::StageModel(const Family & fam, int lb, int le, int n_ctx)
-    : c_(fam.config()), w_(fam.weights()), lb_(lb), le_(le), n_ctx_(n_ctx)
+    : c_(fam.config()), w_(fam.weights()), lb_(lb), le_(le), n_ctx_(n_ctx), stage_hook_(fam.stage_hook())
 {
 }
 
@@ -74,6 +74,12 @@ void StageModel::build(engine::Stage & st)
         op_norm_.push_back(std::make_unique<blocks::RmsNorm>(lin, L.op_norm, c_.d_model, c_.rms_eps));
         post_norm_.push_back(std::make_unique<blocks::RmsNorm>(lin, L.post_norm, c_.d_model, c_.rms_eps));
         gdn_.push_back(c_.is_attn(l) ? nullptr : std::make_unique<blocks::Gdn>(lin, L.gdn, gd));
+        if (gdn_.back() && stage_hook_) {   // a bench is comparing this mixer against another engine's
+            const int l0 = l;
+            gdn_.back()->set_stage_sink([h = stage_hook_, l0](int st, const void * p, int T, int w, bool f16) {
+                h(l0, st, p, T, w, f16);
+            });
+        }
         attn_.push_back(c_.is_attn(l) ? std::make_unique<AttnPaw>(lin, L.attn, ad) : nullptr);
         dense_.push_back(std::make_unique<blocks::DenseFfn>(lin, L.dense, c_.d_model, c_.d_ff));
     }
