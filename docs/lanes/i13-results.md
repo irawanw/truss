@@ -207,7 +207,51 @@ right** — qwen4exp through the same hook, same kernels, same norms — which n
 is a dump hook in tqllm's GGUF path. Both are one run; neither was possible in this window (GPUs 0/2/3 busy, and the
 reference's `capture_feature` throws on this file's weight types).
 
+## M1e — the rotation question closed from source; the per-layer bisection instrumented on both sides
+
+**The activation-rotation question (planner hint): answered, they match.** In the reference tree the weight formats
+declare which basis their matrices were coded in — `enum class Basis { Plain, Tq3Rot32, Tq4Rot128 }`
+(`src/formats/weight_format.hpp:18`) — and `X3Format::basis()` returns **`Basis::Plain`**
+(`src/formats/x3.cpp:109`). `quantized` is set only by `Tq3Rot32` (`src/qwen35.cpp:856`) or a `GGML_TQ3_4S` tensor
+(`:932`), so for this file `quantized == false`: `prep()` (`:727`) is a no-op, `norm_prep()` is the plain RMSNorm,
+the residual uses `residual()` not `add_sumsq()`, and the **bf16 activation goes to the x3 codec unrotated** — the
+codec applies `suh·H128` / `svh·H128` itself. TRUSS feeds its trellis path an unrotated Q8_1 activation and applies
+both rotations inside the kernel, which M1c showed is the same function. So there is no missing rotation, and the
+`rht_block = 1024` metadata is unused by both engines.
+
+**Why the bisection needed a new reference build.** `step()` — the single-token decode — refuses this file
+(`src/qwen35.cpp:455`: unless the probe matrix is TQ3_4S or BF16 it routes to `verify(&id, 1, pos, &next)`), so the
+existing `capture` argument in `step()`'s body is unreachable for paw-dense; the per-layer residual lives in
+`verify()`'s layer loop. The main checkout has also moved on (now `c3b611f`) and **cannot be built on this box**:
+three test targets set `CUDA_STANDARD 20` and this machine's CMake/nvcc refuse it
+(`requires the language dialect "CUDA20"`). So the hook went into a worktree of the commit that produced the
+ground-truth ids:
+
+```
+git -C /home/green-gpu/tqllm worktree add /home/green-gpu/ML_projects/paw27b_lanes/tqllm-367611d 367611d
+cmake -S . -B build -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.6/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=86
+```
+
+The default `/usr/bin/nvcc` is a 59-byte stub whose toolkit has no `cuda_fp8.h`, hence the explicit compiler. The
+worktree carries an **uncommitted local diff** (mine, revert with `git -C … checkout -- .` and
+`git -C /home/green-gpu/tqllm worktree remove …`): `CUDA_STANDARD 20 → 17` on the three test targets, and a
+`TQLLM_LAYER_DUMP=FILE` hook in `verify()` — a `layer_dump(l)` lambda that copies the last row of the residual `X`
+to the host as float32 text, called at the **input of every layer** and once after the loop (the stream the head
+reads). Off unless the variable is set; it syncs per layer, so it is a debug path only.
+
+**Our side:** `LayerDump` in `tk-bench-dense` now also writes the full last row per layer to `<file>.rows` and is
+installed on the decode steps as well as the prompt pass. `tools/lanes/cmp_layers.py` aligns the two dumps (TRUSS
+reports the residual **after** layer *l*, tqLLM **before** layer *l+1*, and both carry one extra line for the head
+input), prints cosine and rel-L2 per layer for a chosen pass, and names the first layer under a cosine gate.
+
+Dump taken: 16 tokens + 4 decode steps, `/tmp/lanes/i13/ld_short.txt{,.rows}` and
+`/tmp/lanes/i13/truss_16.ids` (first id 220, margin 0.4068; the hook's per-layer syncs take decode to 96.6 ms/step,
+which is expected and does not change the result). **Remaining:** finish the `tqserve` build, run the same 16 ids and
+4 steps there with `TQLLM_LAYER_DUMP`, and run `cmp_layers.py` — the first layer under cosine 0.999 is the bug, and
+the mixer-vs-FFN split of that layer is the next line of the same script.
+
 ## M2 — not started, blocked on M1 correctness.
+
 
 
 

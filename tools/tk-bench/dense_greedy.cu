@@ -47,13 +47,15 @@ void top2(const float * v, int n, int & i1, int & i2, float & m)
 // rising. Written through the engine's LayerHook, which the engine calls after every layer with a sync before it.
 struct LayerDump {
     std::ofstream out;
+    std::ofstream rows;   // "<file>.rows": the full last row after every layer, for a vector-for-vector compare
     const int d;
     std::vector<float> prev[2];
 
-    LayerDump(const char * path, int d_model) : out(path), d(d_model)
+    LayerDump(const char * path, int d_model) : out(path), rows((std::string(path) + ".rows").c_str()), d(d_model)
     {
-        if (!out) throw std::runtime_error(std::string("cannot write ") + path);
+        if (!out || !rows) throw std::runtime_error(std::string("cannot write ") + path);
         out.precision(5);
+        rows.precision(7);
     }
 
     void operator()(int l, const float * res, int T)
@@ -68,7 +70,13 @@ struct LayerDump {
                 n2 += (double) cur[i] * cur[i];
                 if (!prev[k].empty()) dn2 += std::pow((double) cur[i] - prev[k][i], 2);
             }
-            out << l << ' ' << k << ' ' << std::sqrt(n2) << ' ' << (prev[k].empty() ? 0. : std::sqrt(dn2)) << '\n';
+            out << l << ' ' << T << ' ' << k << ' ' << std::sqrt(n2) << ' '
+                << (prev[k].empty() ? 0. : std::sqrt(dn2)) << '\n';
+            if (k == 1) {   // one vector per layer per pass: the row the next token is sampled from
+                rows << l << ' ' << T << ' ' << pick[k];
+                for (int i = 0; i < d; ++i) rows << ' ' << cur[i];
+                rows << '\n';
+            }
             prev[k] = std::move(cur);
         }
     }
@@ -170,7 +178,10 @@ int main(int argc, char ** argv)
         const auto d0 = std::chrono::steady_clock::now();
         for (int i = 1; i < steps; ++i) {
             const int32_t t = *next_h;
-            f.run(&t, 1);
+            if (want_layers)
+                f.run(&t, 1, [&](int l, const float * r, int T) { layers(l, r, T); });
+            else
+                f.run(&t, 1);
             f.head(0, 1, logits);
             sampling::argmax(logits, fam->n_vocab(), next_d, f.stream());
             TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
