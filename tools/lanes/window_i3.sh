@@ -88,7 +88,7 @@ DUMP=${DUMP:-none}                       # TRUSS_XSLOT_DUMP: none (I5 default) |
 # measures arm=xrows (one 8-row pass) and arm=pp2 (groups of 4 rows on two threads, so stage 0 of B overlaps stage 1
 # of A) in the SAME process, both teacher-gated. GPU budget: the bench is capped to ARM_TMAX (default 330 s <= 6 min).
 MODE=${MODE:-I5}
-if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; elif [ "$MODE" = I8 ]; then TAG=I8; LOWER=i8; elif [ "$MODE" = I10 ]; then TAG=I10; LOWER=i10; else
+if [ "$MODE" = I6 ]; then TAG=I6; LOWER=i6; elif [ "$MODE" = I7 ]; then TAG=I7; LOWER=i7; elif [ "$MODE" = I7b ]; then TAG=I7b; LOWER=i7b; elif [ "$MODE" = I7c ]; then TAG=I7c; LOWER=i7c; elif [ "$MODE" = I7g ]; then TAG=I7g; LOWER=i7g; elif [ "$MODE" = I7h ]; then TAG=I7h; LOWER=i7h; elif [ "$MODE" = I8 ]; then TAG=I8; LOWER=i8; elif [ "$MODE" = I10 ]; then TAG=I10; LOWER=i10; elif [ "$MODE" = I10b ]; then TAG=I10b; LOWER=i10b; else
     if [ "$TEACHER" = 1 ]; then TAG=I5; LOWER=i5; else TAG=I3; LOWER=i3; fi
 fi
 LOGD=${LOGD:-/tmp/lanes/$LOWER}          # one directory per run; each arm gets $LOGD/<arm-name>
@@ -101,7 +101,7 @@ SOLO2=${SOLO2:-1}                        # I5 step 2: the solo arm a second time
 # I6: the 6ea23c8 bench (the I4 build). The executor prebuilds it CPU-only at build-dsv41-i4; if it is missing the
 # window builds it itself, in the background, from a worktree under $LOGD (CPU only - the window still runs no GPU work).
 BENCH_I4=${BENCH_I4:-$REPO/build-dsv41-i4/tk-bench-xslot}
-if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; elif [ "$MODE" = I8 ]; then SIZES_DEFAULT=8,4,2; elif [ "$MODE" = I10 ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
+if [ "$MODE" = I6 ] || [ "$MODE" = I7 ] || [ "$MODE" = I7b ] || [ "$MODE" = I7c ] || [ "$MODE" = I7g ] || [ "$MODE" = I7h ]; then SIZES_DEFAULT=8; elif [ "$MODE" = I8 ]; then SIZES_DEFAULT=8,4,2; elif [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then SIZES_DEFAULT=8; else SIZES_DEFAULT=1,2,4,8; fi
 DRAFTS=${DRAFTS:-0,1,3}                    # I8: drafts per size (parallel to SIZES): S=8 d=0, S=4 d=1, S=2 d=3
 GOLDEN=${GOLDEN:-1}                        # I7: run tests/golden/run.sh twice with the fixed build and compare (7 configs)
 BENCH_GOLDEN=${BENCH_GOLDEN:-$REPO/build-i7g/engine_golden}   # links its OWN libtruss.so (build-i7g), never build-dsv41's
@@ -120,7 +120,7 @@ USAGE=$REPO/data/usage_strata_rank.f32
 PIND=/home/green-gpu/lanes-e2/w1/in
 BENCH=$REPO/build-dsv41/tk-bench-xslot
 STEPS=${STEPS:-64}
-NCTX=${NCTX:-196608}
+NCTX=${NCTX:-$([ "${MODE:-}" = I10b ] && echo 65536 || echo 196608)}   # I10b: the shorter context is what pays for the bigger expert budget (i10-notes.md (e))
 CHUNK=${CHUNK:-8192}
 PLEN=${PLEN:-1024}
 WARM=${WARM:-8}
@@ -299,6 +299,20 @@ elif [ "$MODE" = I10 ]; then
     ARM_TMAX=${ARM_TMAX:-330}       # the bench itself never runs longer than 5.5 min (the brief's window is <= 6)
     GOLDEN=0
     AMODE_EXTRA=("TRUSS_XSLOT_PP2=1")   # the engine switch the --pp2 arm needs (Options::xslot_pp2)
+elif [ "$MODE" = I10b ]; then
+    # I10b = the pp2 ping-pong AGAIN, one arm and one load, after the correctness fix (docs/lanes/i10-notes.md (d)):
+    # pp2 now forces the I7h ring copy gate (MoeOptions::copy_gate from Options::xslot_pp2), because with two driver
+    # threads on one stage the copies for the later pass used to overwrite a ring slot the earlier pass's queued
+    # kernels had not read. The bench also checks per group that the token it fed is that group's own previous argmax
+    # (host-side, "pp2 feed check"). One load at NCTX=65536 with TRUSS_EXPERT_GB=${ARM_EXPERT_GB:-18} - the budget
+    # that fits BOTH 24 GB cards with 600 MB spare (i10-notes.md (e)); the KV the shorter context saves pays for it.
+    ARMS=${ARMS:-"pp:1:none:0:cur:1:1"}
+    ARM_MIN_FIRST=360; ARM_MIN_LATER=300; ARM_TOFF=30
+    ARM_TMAX=${ARM_TMAX:-330}       # one arm, one load: the bench itself stays under 6 min
+    GOLDEN=0
+    AMODE_EXTRA=("TRUSS_XSLOT_PP2=1")
+    ARM_EXPERT_GB=${ARM_EXPERT_GB:-18}
+    NCTX_I10B=1   # the default came from the NCTX line above (65536 for this mode only)
 else
     _CT=${CPU_TRELLIS:-1}
     ARMS=""
@@ -388,7 +402,7 @@ for SPEC in $ARMS; do
     [ "$TEACHER" = 1 ] && BARGS+=(--teacher)
     [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
     if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_FULL"); fi   # I8: the MTP drafter (full-model x3k3) + draft counts
-    if [ "$MODE" = I10 ]; then BARGS+=(--pp2); fi   # I10: the extra arm - two groups of S/2 rows on two threads
+    if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then BARGS+=(--pp2); fi   # I10: the extra arm - two groups of S/2 rows on two threads
     BT=$(( $(remain) / NARM - ARM_TOFF )); [ "$BT" -gt "$ARM_TMAX" ] && BT=$ARM_TMAX   # I10: the mode may cap the bench
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
@@ -396,7 +410,7 @@ for SPEC in $ARMS; do
         TRUSS_CPU_TRELLIS="$ACT" TRUSS_CPU_DYNAMIC="$ADYN" TRUSS_PCIE_FRAC=0.2 \
         TRUSS_HINT_K=3 TRUSS_CPU_THREADS=22 TRUSS_CPU_PIN=1 \
         TRUSS_KV_LEND=1 TRUSS_ADMIT_IDLE=64 TRUSS_ACT=fp16 TRUSS_KV_INT8=1 TRUSS_FETCH_PROMPT=96 \
-        TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=13 \
+        TRUSS_SPLIT_ROWS=2048 TRUSS_LOAD_TIMES=1 TRUSS_EXPERT_GB=${ARM_EXPERT_GB:-13} \
         ${AEXTRA[@]+"${AEXTRA[@]}"} \
         TRUSS_PROFILE_SECTIONS=1 "TRUSS_SECT_CSV=$AD/sect.csv" \
         "TRUSS_XSLOT_DUMP=$ADUMP" "TRUSS_XSLOT_DUMP_DIR=$AD/dump" \
@@ -1300,8 +1314,8 @@ if [ "$MODE" = I8 ]; then
     say "I8: verdict $VERDICT; TRACKER row $NROW + LOG line written"
 fi
 
-# ---- I10: the pp2 ping-pong numbers, the table + TRACKER row + LOG line ---------------------------------------
-if [ "$MODE" = I10 ]; then
+# ---- I10/I10b: the pp2 ping-pong numbers, the table + TRACKER row + LOG line ---------------------------------
+if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then
     L10=$LOGD/pp/xslot.log
     f10() { awk -v pat="$1" -v key="$2" '$0 ~ pat { for (i = 1; i <= NF; i++) if (index($i, key "=") == 1) {
                 sub(key "=", "", $i); print $i; exit } }' "$L10" 2>/dev/null || true; }
@@ -1312,14 +1326,17 @@ if [ "$MODE" = I10 ]; then
     P_S=$(f10 'arm=solo group_ms' mean || true); T_S=$(f10 'arm=solo group_ms' tok_s_agg || true)
     GT_X=$(f10 'S=8 teacher rows' mismatches || true); GT_P=$(f10 'S=8 pp2 teacher rows' mismatches || true)
     SP=$(f10 'pp2 vs xrows' speedup || true)
+    GATE_ON=$(grep -c "the copy gate is on" "$LOGD/pp/xslot.err" 2>/dev/null || true)   # I10b: 2 = both stages
     VT=$(grep -m1 "pp2 teacher verdict" "$L10" 2>/dev/null | awk '{ print $6 }' || true)   # EXACT|REDUCTION|BUG|MIXED
-    VP=$(awk -v a="${P_X:-0}" -v b="${P_P:-0}" -v g="${G_P:-1}" -v t="${GT_P:-1}" -v vt="${VT:-none}" 'BEGIN {
+    PF=$(f10 'pp2 feed check' bad || true)   # I10b: tokens fed that are not that group's own previous argmax
+    VP=$(awk -v a="${P_X:-0}" -v b="${P_P:-0}" -v g="${G_P:-1}" -v t="${GT_P:-1}" -v f="${PF:-0}" -v vt="${VT:-none}" 'BEGIN {
         if (b + 0 <= 0) { print "NO_DATA"; exit }
+        if (f + 0 > 0) { print "FEED_BROKEN"; exit }
         if (g + 0 > 0 || t + 0 > 0 || vt != "EXACT") { print "GATE_NOT_EXACT_" vt; exit }
         if (b + 0 < a + 0) print "BEATS_XROWS"; else print "NO_BEAT" }')
     {
         echo ""
-        echo "## I10: the two-group ping-pong (one load, served env, MIXER=1, S=8, steps=$STEPS, plen=$PLEN)"
+        echo "## $MODE: the two-group ping-pong (one load, served env, MIXER=1, S=8, steps=$STEPS, plen=$PLEN, n_ctx=$NCTX, TRUSS_EXPERT_GB=${ARM_EXPERT_GB:-13})"
         echo ""
         echo "Group A = slots 0-3, group B = slots 4-7, one thread each: stage 0 of B runs while stage 1 of A runs"
         echo "(A0 | (B0 || A1) | (A0' || B1) ...). Engine side: Pipeline::xrows(..., pp2) keeps head() inside the last"
@@ -1332,26 +1349,30 @@ if [ "$MODE" = I10 ]; then
         echo "| pp2 (2 threads x 4 rows) | 4 + 4 | ${P_P:-n/a} | ${T_P:-n/a} | ${G_P:-n/a} | ${GT_P:-n/a} |"
         echo "| solo baseline (8 one-row passes) | 1 | ${P_S:-n/a} | ${T_S:-n/a} | n/a | n/a |"
         echo ""
+        echo ""
+        echo "pp2 feed check (each group fed its own previous argmax): bad=${PF:-n/a}; ring copy gate on in the log: ${GATE_ON:-0} of 2 stages."
+        echo ""
         echo "**pp2 vs xrows: ${SP:-n/a}x** - **Verdict: $VP** (gate = every row vs that slot decoding alone)."
     } >> "$RESULTS"
     NROW=$(( $(grep -cE "^\| [0-9]+ \|" "$REPO/TRACKER.md" 2>/dev/null || echo 0) + 1 ))
     while grep -qE "^\| $NROW \|" "$REPO/TRACKER.md" 2>/dev/null; do NROW=$(( NROW + 1 )); done
     {
-        echo -n "| $NROW | 11-13 | Lanes I10: two cross-slot groups ping-pong across the two stages (2 threads x 4 rows) - does stage 0 of B overlap stage 1 of A and pay? (measured) | "
+        echo -n "| $NROW | 11-13 | Lanes $MODE: two cross-slot groups ping-pong across the two stages (2 threads x 4 rows) - does stage 0 of B overlap stage 1 of A and pay? (measured) | "
         echo -n "$ST_BENCH one load served env MIXER=1 S=8 x$STEPS; pass_ms xrows=${P_X:-n/a} pp2=${P_P:-n/a} solo=${P_S:-n/a}; "
         echo -n "pp2/xrows=${SP:-n/a}x; tok/s xrows=${T_X:-n/a} pp2=${T_P:-n/a} solo=${T_S:-n/a}; "
         echo -n "gate mismatches pp2 free=${G_P:-n/a} pp2 teacher=${GT_P:-n/a} (xrows ${G_X:-n/a}/${GT_X:-n/a}); "
+        echo -n "feed_bad=${PF:-n/a} copy_gate_stages=${GATE_ON:-0} n_ctx=$NCTX expert_gb=${ARM_EXPERT_GB:-13}; "
         echo -n "verdict $VP; docs/lanes/i10-notes.md; "
         echo "table docs/lanes/i10-results.md; raw $LOGD |"
     } >> "$REPO/TRACKER.md"
     {
-        echo "- $(date +%H:%M) I10 window run (planner launched): bench=$ST_BENCH one load, S=8, served env, MIXER=1, "
+        echo "- $(date +%H:%M) $MODE window run (planner launched): bench=$ST_BENCH one load, S=8, served env, MIXER=1, n_ctx=$NCTX expert_gb=${ARM_EXPERT_GB:-13}, "
         echo -n "xrows AND pp2 in the same process; pass_ms xrows=${P_X:-n/a} pp2=${P_P:-n/a} (=${SP:-n/a}x) solo=${P_S:-n/a}, "
-        echo -n "tok/s pp2=${T_P:-n/a} vs xrows=${T_X:-n/a}; gate pp2 free=${G_P:-n/a} teacher=${GT_P:-n/a} mismatches; "
+        echo -n "tok/s pp2=${T_P:-n/a} vs xrows=${T_X:-n/a}; gate pp2 free=${G_P:-n/a} teacher=${GT_P:-n/a} mismatches; feed_bad=${PF:-n/a} copy_gate_stages=${GATE_ON:-0}; "
         echo -n "verdict $VP; notes docs/lanes/i10-notes.md; table docs/lanes/i10-results.md; raw $LOGD."
     } | tr -d '\n' | sed 's/  */ /g' >> "$REPO/docs/lanes/LOG.md"
     echo "" >> "$REPO/docs/lanes/LOG.md"
-    say "I10: verdict $VP; TRACKER row $NROW + LOG line written"
+    say "$MODE: verdict $VP; TRACKER row $NROW + LOG line written"
 fi
 
 # ---- I7h: TRACKER row + LOG line - append only, measured values ----------------------------------------------
@@ -1373,8 +1394,8 @@ if [ "$MODE" = I7h ] && [ -n "$PARTS" ]; then
     say "TRACKER row $NROW + LOG line written"
 fi
 
-if [ "$MODE" = I10 ]; then
-    echo "I10 DONE bench=$ST_BENCH pass_ms=[xrows=${P_X:-n/a} pp2=${P_P:-n/a} solo=${P_S:-n/a}] pp2/xrows=${SP:-n/a}x tok_s=[xrows=${T_X:-n/a} pp2=${T_P:-n/a}] gate=[pp2_free=${G_P:-n/a} pp2_teacher=${GT_P:-n/a} xrows=${G_X:-n/a}/${GT_X:-n/a}] verdict=$VP arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
+if [ "$MODE" = I10 ] || [ "$MODE" = I10b ]; then
+    echo "$MODE DONE bench=$ST_BENCH pass_ms=[xrows=${P_X:-n/a} pp2=${P_P:-n/a} solo=${P_S:-n/a}] pp2/xrows=${SP:-n/a}x tok_s=[xrows=${T_X:-n/a} pp2=${T_P:-n/a}] gate=[pp2_free=${G_P:-n/a} pp2_teacher=${GT_P:-n/a} xrows=${G_X:-n/a}/${GT_X:-n/a}] feed_bad=${PF:-n/a} copy_gate=${GATE_ON:-0} expert_gb=${ARM_EXPERT_GB:-13} verdict=$VP arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \
         > "$LOGD/done_line.txt"
 elif [ "$MODE" = I8 ]; then
     echo "I8 DONE bench=$ST_BENCH pass_ms=[S8d0=${P8D0:-n/a} S4d1=${P41:-n/a} S2d3=${P23:-n/a}] tok_s=[S8d0=${T8D0:-n/a} S4d1=${T41:-n/a} S2d3=${T23:-n/a}] accept=[d1=${A41:-n/a} d3=${A23:-n/a}] gate=[d0=${G8D0:-n/a} d1=${G41:-n/a} d3=${G23:-n/a}] verdict=$VERDICT arms=[$(tr '\n' ' ' < "$LOGD/arms.txt")] table ${RESULTS#$REPO/}; raw $LOGD" \

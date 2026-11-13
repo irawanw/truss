@@ -60,6 +60,11 @@ void apply_env(Options & o)
     if (const char * e = std::getenv("TRUSS_XSLOT_MIXER"); e) o.xslot_mixer = std::atoi(e) != 0;
     // I10: permit the two-group ping-pong (xrows(..., pp2): head inside the last stage's hold). Default off.
     if (const char * e = std::getenv("TRUSS_XSLOT_PP2"); e) o.xslot_pp2 = std::atoi(e) != 0;
+    // I10b: pp2 puts a second driver thread on the same stage, so two passes are queued on one compute stream at once.
+    // The ring copies a stage's driver issues for its next pass can overwrite a ring slot the OTHER group's queued
+    // kernels (enqueued earlier, run later) still read, so the copies must wait behind their pass's compute point -
+    // exactly the gate I7h added as a debug knob (TRUSS_DOORBELL_SERIAL=4). pp2 turns it on for its own stages.
+    if (o.xslot_pp2) m.copy_gate = true;
     if (const char * e = std::getenv("TRUSS_PLE_DIRECT"); e && !std::atoi(e)) o.direct_tables = false;   // A/B
     if (const char * e = std::getenv("TRUSS_RING_GB")) o.ring_bytes_override = (size_t) (std::atof(e) * (1ull << 30));
     // a fixed VRAM budget for the routed experts instead of "all free memory": a test beside another GPU job (#118)

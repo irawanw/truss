@@ -27,6 +27,13 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
         serial_go_ = s == 1 || s == 2;
         serial_gate_ = s == 1 || s == 4;
     }
+    // I10b: pp2 forces the gate (Options::xslot_pp2 -> MoeOptions::copy_gate). Set here, before setup_doorbells()
+    // starts the driver thread, so the driver never reads a half-written flag. serial_go_ stays as the env left it:
+    // the gate alone closes the ring window, and go would cost the wait_plan overlap.
+    if (o.copy_gate && !serial_gate_) {
+        serial_gate_ = true;
+        std::fprintf(stderr, "moe: the copy gate is on (pp2): this stage's ring copies wait behind its own pass\n");
+    }
     (void) max_rows;
     window_ws_ = g_.alloc<unsigned char>(k_.window_ws());
     route_arrive_ = g_.alloc<unsigned>(1);   // B2: the fused lone-router kernel's self-resetting CTA counter (zeroed)

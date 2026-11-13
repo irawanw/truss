@@ -36,7 +36,11 @@ struct MoeExec::Bell {
     int * plan = nullptr, * need_copy = nullptr;                // mapped words the driver writes (wait_plan)
     int * go = nullptr, * d_mids = nullptr;                     // device
     unsigned * arrive = nullptr;   // device: the fused route+publish's CTA counter (zeroed once, resets itself)
-    cudaEvent_t serial_ev[2] = {}; // I7h: TRUSS_DOORBELL_SERIAL gate, slot seq % 2 (run_doorbell records, serve gates)
+    // I7h: TRUSS_DOORBELL_SERIAL gate, slot seq % 4 (run_doorbell records, serve gates). Two slots were enough
+    // while one host thread enqueued at most one step ahead of the driver; I10b's pp2 runs TWO driver threads on
+    // one stage, so the pass two ahead has the same parity as the one serve() is about to gate on and would
+    // rewrite it. Four slots cover both groups one step ahead (xrows waits for its logits every step).
+    cudaEvent_t serial_ev[4] = {};
     int seq = 0;                   // host: the last seq enqueued
 };
 

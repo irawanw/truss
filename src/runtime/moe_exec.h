@@ -55,6 +55,11 @@ struct MoeOptions {
     int split_rows = 0, split_t = 16;
     float split_ms_row = 0.01f;
     bool doorbell = true;
+    // I10b (set from Options::xslot_pp2, no env of its own): force the I7h copy gate on for this stage. Two pp2
+    // groups queue two passes on one stage's compute stream, so the copies the driver issues for the later pass may
+    // overwrite a ring slot the earlier pass's queued kernels have not read yet; the gate holds them behind the
+    // compute point their own pass recorded. Default false: every other path is byte-identical.
+    bool copy_gate = false;
     int hint_k = 4, hint_min_rows = 0;
     int tail_skip = 0;          // Strata's route tail skip: a missed expert ranked >= this by weight in every row -> 0 (#192)
     float skip_weight = 0.f;    // PolyStrata #34 (D10): a missed expert under this share of its row's K routed weights in every row -> 0

@@ -152,7 +152,13 @@ void MoeExec::serve(const Job & j, Bell & b)
     dbg_phase_ = 5;
     // I7h (TRUSS_DOORBELL_SERIAL=1/4): the copies wait behind the compute point run_doorbell recorded for THIS pass
     // (a queued window kernel of an earlier layer may still read a slot ring_put() is about to overwrite).
-    if (serial_gate_) store_->gate(b.serial_ev[j.seq & 1]);
+    // I10b: pp2 turns this gate on (MoeOptions::copy_gate) and it is what makes the ping-pong safe. The stream is
+    // ... A_l .. A_end, B_l .. B_end, A'_l ... (a pass is enqueued whole, under the stage lock), so the copies
+    // issued for B_l wait behind B_l's point - which is behind EVERY kernel of A's queued pass. Without the gate the
+    // driver serves B_l as soon as its doorbell rings and ring_put() overwrites a slot A's queued layers still read:
+    // wrong expert weights, wrong logits, in both groups. (A gate behind the END of the newest pass would order
+    // those too, but the GPU is blocked in this layer's wait_plan by then, so it could never be reached.)
+    if (serial_gate_) store_->gate(b.serial_ev[j.seq & 3]);
     const bool copied = store_->fetch(l, gpu_ids.data(), (int) gpu_ids.size(), nullptr);
     // TRUSS_MOE_AUDIT=1 (I7b): per (layer, pass) every routed expert must be applied exactly once, with its weight -
     // by the GPU (the plan's mids) or by the CPU tier (a slot) - and the plan must not be raised over a meta table

@@ -770,6 +770,13 @@ int main(int argc, char ** argv)
                 double pg_margin = 0, pg_diff = 0, pg_max_margin = 0, pg_max_diff = 0, pg_max_diff_bad = 0;
                 FILE * plog = nullptr;   // the pp2 teacher gate's CSV, opened just below
                 std::exception_ptr perr[2];
+                // I10b (BRIEF-I10b 1): the FEED CHECK, host-side only - what a group fed at step i must be the argmax
+                // THIS group produced at step i-1. It costs no GPU work and no extra sync: a crossed or stale feed
+                // (the other group's token, a host copy left behind) shows here, before any engine question arises.
+                std::vector<int> plast[2];
+                for (int k = 0; k < 2; ++k) plast[k].assign(G, -1);
+                long pf_bad = 0;
+                int pf_row = -1, pf_step = -1, pf_got = -1, pf_want = -1;
                 // mode 0 = free-running (a group feeds its own token); mode 1 = the teacher feeds ref[row][i-1] and
                 // this group's logits come back for the comparison with the solo reference. check = count mismatches.
                 const auto worker = [&](int k, int n_steps, int mode, bool check) {
@@ -779,6 +786,15 @@ int main(int argc, char ** argv)
                         for (int i = 0; i < n_steps; ++i) {
                             for (int r = 0; r < G; ++r)
                                 ptok[k][r] = mode && i > 0 ? ref[(size_t) k * G + r][(size_t) i - 1] : pcur[k][r];
+                            if (mode == 0 && i > 0) {   // the feed check (host only): fed == our own last argmax
+                                for (int r = 0; r < G; ++r)
+                                    if (ptok[k][r] != plast[k][r]) {
+                                        std::lock_guard<std::mutex> g(pmx);
+                                        ++pf_bad;
+                                        if (pf_row < 0)
+                                            pf_row = k * G + r, pf_step = i, pf_got = ptok[k][r], pf_want = plast[k][r];
+                                    }
+                            }
                             f.xrows(ptok[k].data(), prslot[k].data(), G, plg[k], nullptr, true);
                             if (mode)
                                 TRUSS_CUDA(cudaMemcpyAsync(hg.data(), plg[k], sizeof(float) * hg.size(),
@@ -794,6 +810,9 @@ int main(int argc, char ** argv)
                                                        cudaMemcpyDeviceToHost, pst[k]));
                             TRUSS_CUDA(cudaStreamSynchronize(pst[k]));
                             for (int r = 0; r < G; ++r) pcur[k][r] = pnh[k][r];
+                            // what this group must feed next step (mode 0): its OWN rows' argmax, from its OWN logits
+                            if (mode == 0)
+                                for (int r = 0; r < G; ++r) plast[k][r] = pnh[k][r];
                             if (mode) {   // the teacher gate: row vs the solo run's row of the same step
                                 for (int r = 0; r < G; ++r) {
                                     const int row = k * G + r;
@@ -837,6 +856,7 @@ int main(int argc, char ** argv)
                     engine::require(mode == 0 || teacher, "pp2's teacher-fed pass needs --teacher (the solo logits)");
                     npass.store(0), pms.clear(), t_pair = std::chrono::steady_clock::now();
                     perr[0] = perr[1] = nullptr;
+                    pf_bad = 0, pf_row = -1, pf_step = -1, pf_got = -1, pf_want = -1;
                     std::vector<std::thread> th;
                     for (int k = 0; k < 2; ++k) th.emplace_back(worker, k, n_steps, mode, check);
                     for (auto & t : th) t.join();
@@ -857,6 +877,12 @@ int main(int argc, char ** argv)
                             S, p2.mean, p2.med, p2.lo, p2.hi, 1e3 * S / p2.mean, 1e3 / p2.mean, G);
                 restart(), pp_carry();   // the gate runs free-running again, from the prompt's end
                 both(steps, 0, true);
+                std::printf("xslot: S=%d pp2 feed check rows=%d bad=%ld %s\n", S, S * steps, pf_bad,
+                            pf_bad ? "A GROUP FED A TOKEN THAT IS NOT ITS OWN PREVIOUS ARGMAX"
+                                   : "OK (every step fed that group's own previous argmax)");
+                if (pf_row >= 0)
+                    std::printf("xslot: S=%d pp2 feed first bad row=%d step=%d fed=%d expected=%d\n", S, pf_row,
+                                pf_step, pf_got, pf_want);
                 std::printf("xslot: S=%d pp2 gate rows=%d mismatches=%ld %s\n", S, S * steps, pb_bad,
                             pb_bad ? "FIRST MISMATCH" : "OK (every row = that slot alone)");
                 if (pb_row >= 0)
