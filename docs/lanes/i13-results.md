@@ -124,5 +124,27 @@ diverging layer and the first diverging tensor inside it are measured instead of
 dump hook in `StageModel::forward`'s layer loop; the reference has `capture_feature` but it throws on this file's
 quant types (`qwen35.cpp:456`), so the reference side needs its own hook in the GGUF/bf16 path.
 
+## M1c (11:25) — the trellis matrices themselves decode correctly: **codec / rate-K hypothesis eliminated**
+
+`tk-qk-check <model> mats` (planner steer 11:14): for three matrices of this file it compares the weights
+`trellis_dense::reconstruct` writes — the prompt path's matrix in the original basis, both Hadamards folded in —
+against the transform form of the decode path (`gemv_window.cu`: `A = H128(x·suh)`, `y = svh·H128(C)`), with the
+matrix decoded by the **independent** bitstream reference `ref::trellis_dequant`
+(`src/kernels/reference/ref_trellis.cu`, the mul1 definition of `docs/reference/kernels-reference.md:22`, which
+contains no Hadamard and no suh/svh) and the two Hadamards plus both scale vectors applied on the CPU in fp64. One
+fixed random `x`, the first 128 output rows (= one output Hadamard block).
+
+| matrix | rate K | in × out | mean &#124;W_hat&#124; → mean &#124;W_orig&#124; | cosine(y_reconstruct, y_transform) | max &#124;diff&#124; |
+| --- | --- | --- | --- | --- | --- |
+| `blk.0.ssm_out` | 3 | 6144 × 5120 | 0.7408 → 0.01130 | **0.99999962** | 0.092% of max &#124;y&#124; |
+| `blk.3.attn_q` | 3 | 5120 × 12288 | 0.7414 → 0.01122 | **0.99999961** | 0.110% |
+| `blk.63.ffn_down` | **35** (= K3.5) | 17408 × 5120 | 0.7300 → 0.00923 | **0.99999958** | 0.088% |
+
+The rate code does differ per tensor (K 3 for the mixer matrices, the fractional K 3.5 for `ffn_down`) and the engine
+resolves it from the group; the codec, the tile order, the suh/svh scales and both Hadamard sides agree to the fp16
+rounding of the folded weights. So the weights of this file are decoded correctly — as are its two global tables
+(M1b) — and the remaining gap is in the ops, not the values.
+
 ## M2 — not started, blocked on M1 correctness.
+
 

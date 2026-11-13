@@ -16,12 +16,16 @@
 // usage: tk-qk-check <model.gguf> [rows=4] [name=token_embd.weight] ...
 #include "core/cuda_check.h"
 #include "formats/gguf.h"
+#include "kernels/reference/ref.cuh"
+#include "kernels/trellis/dense/trellis_dense.h"
 #include "model/dense_hybrid/globals.cuh"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -134,12 +138,118 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
     std::printf("%-18s %s  rows %d of %d (in %d)\n", name, q5 ? "Q5_K" : "Q4_K", rows, out, in);
     std::printf("  weights %zu | mean |err| %.3e (%.4f%% of rms |w|=%.4f) | max |err| %.3e at row %d col %d "
                 "(file %.5f vs decoded %.5f)\n",
-                n_ref, sum_abs / n_ref, 100.0 * (sum_abs / n_ref) / std::sqrt(sum_ref2 / n_ref), max_abs, worst_row,
-                worst_col, worst_ref, worst_eng);
+                n_ref, sum_abs / n_ref, 100.0 * (sum_abs / n_ref) / std::sqrt(sum_ref2 / n_ref),
+                std::sqrt(sum_ref2 / n_ref), max_abs, worst_row, worst_col, worst_ref, worst_eng);
     std::printf("  max rel err %.2f%% | weights >2%% off %zu (%.3f%%) | Q8 scale vs max|w|/127 mean rel %.2e\n",
                 100.0 * max_rel, over_2pct, 100.0 * over_2pct / n_ref, sum_scale_rel / (rows * (in / 32)));
     std::printf("  cosine(file, decoded) %.8f | ||w|| %.4f vs %.4f\n", dot / std::sqrt(sum_ref2 * sum_eng2),
                 std::sqrt(sum_ref2), std::sqrt(sum_eng2));
+}
+
+// ---- the trellis matrices: does the engine's decode of a real matrix of THIS file match the codec definition?
+//
+// blocks::Linear reads a trellis matrix two ways: the window GEMV (decode, <= 16 rows) transforms the activation and
+// the result (gemv_window.cu: A = H128(x * suh) in, y = svh * H128(C) out), while the prompt path folds both sides
+// into the weights (trellis_dense::reconstruct -> W in the ORIGINAL basis, then a plain GEMM). Here the folded
+// weights are checked against the transform form, with the matrix decoded by the independent bitstream reference
+// (ref::trellis_dequant, src/kernels/reference/ref_trellis.cu - the mul1 definition of
+// docs/reference/kernels-reference.md:22, no Hadamard and no suh/svh in it), the Hadamards and the scale vectors
+// applied here on the CPU in fp64:
+//     A[i] = H128(x * suh)[i]   C[o] = sum_i W_hat[o][i] A[i]   y[o] = svh[o] * H128(C)[o]
+// A rate-code (K), tile-order or codec-flavour mismatch between the 125B's trellis and this file's mul1-v1 moves
+// every weight of every matrix, which is what "every position wrong by a similar amount" looks like from the outside.
+void had128(std::vector<double> & v, size_t off)   // in place over v[off, off + 128)
+{
+    std::vector<double> o(128);
+    for (int i = 0; i < 128; ++i) {
+        double s = 0;
+        for (int j = 0; j < 128; ++j) s += (__builtin_popcount((unsigned) (i & j)) & 1) ? -v[off + j] : v[off + j];
+        o[i] = s * 0.08838834764831845;   // 1/sqrt(128)
+    }
+    for (int i = 0; i < 128; ++i) v[off + i] = o[i];
+}
+
+void check_mat(const gguf::File & f, const char * base, cudaStream_t s)
+{
+    const gguf::Tensor * wt = f.find((std::string(base) + ".m3_trellis").c_str());
+    if (!wt) {
+        const gguf::Tensor * t = f.find(base);
+        if (t && t->trellis) wt = t;
+    }
+    if (!wt || !wt->trellis) {
+        std::printf("%-24s no trellis group in the file\n", base);
+        return;
+    }
+    const gguf::TrellisGroup * g = wt->trellis;
+    const int in = (int) g->in, out = (int) g->out, K = g->k, rows = 128;   // one output Hadamard block
+    if (in % 128 || out % 128) {
+        std::printf("%-24s in %d out %d: not multiples of 128\n", base, in, out);
+        return;
+    }
+
+    uint16_t * B = nullptr;
+    half *suh = nullptr, *svh = nullptr;
+    float * what = nullptr;
+    half * worg = nullptr;
+    TRUSS_CUDA(cudaMalloc(&B, wt->bytes));
+    TRUSS_CUDA(cudaMemcpy(B, wt->data, wt->bytes, cudaMemcpyHostToDevice));
+    TRUSS_CUDA(cudaMalloc(&suh, (size_t) in * 2));
+    TRUSS_CUDA(cudaMemcpy(suh, g->suh->data, (size_t) in * 2, cudaMemcpyHostToDevice));
+    TRUSS_CUDA(cudaMalloc(&svh, (size_t) out * 2));
+    TRUSS_CUDA(cudaMemcpy(svh, g->svh->data, (size_t) out * 2, cudaMemcpyHostToDevice));
+    TRUSS_CUDA(cudaMalloc(&what, (size_t) in * out * 4));
+    ref::trellis_dequant(B, K, in, out, what, s);
+
+    trellis_dense::Matrix M;
+    M.B = B, M.suh = suh, M.svh = svh, M.k = K, M.in = in, M.out = out;
+    TRUSS_CUDA(cudaMalloc(&worg, (size_t) rows * in * 2));
+    trellis_dense::reconstruct(M, worg, 0, rows, s);
+    TRUSS_CUDA(cudaStreamSynchronize(s));
+
+    std::vector<float> wh((size_t) rows * in);   // W_hat[o][i], the raw codec values (out-major, so this slice is
+    std::vector<half> wo((size_t) rows * in);    // contiguous) - the first 128 output rows only
+    std::vector<half> sh(in), sv(out);
+    TRUSS_CUDA(cudaMemcpy(wh.data(), what, wh.size() * 4, cudaMemcpyDeviceToHost));
+    TRUSS_CUDA(cudaMemcpy(wo.data(), worg, wo.size() * 2, cudaMemcpyDeviceToHost));
+    TRUSS_CUDA(cudaMemcpy(sh.data(), suh, (size_t) in * 2, cudaMemcpyDeviceToHost));
+    TRUSS_CUDA(cudaMemcpy(sv.data(), svh, (size_t) out * 2, cudaMemcpyDeviceToHost));
+
+    double wsum = 0, hsum = 0;   // the decoded weight statistics, so a wrong scale shows up on its own line
+    for (size_t i = 0; i < wh.size(); ++i) wsum += std::fabs(wh[i]);
+    for (size_t i = 0; i < wo.size(); ++i) hsum += std::fabs(__half2float(wo[i]));
+
+    std::mt19937 rng(12345);
+    std::uniform_real_distribution<float> u(-1.f, 1.f);
+    std::vector<double> x(in), a(in), c(rows), y_ref(rows), y_test(rows);
+    for (int i = 0; i < in; ++i) x[i] = u(rng);
+    for (int i = 0; i < in; ++i) a[i] = x[i] * __half2float(sh[i]);
+    for (int b = 0; b < in / 128; ++b) had128(a, (size_t) b * 128);
+    for (int o = 0; o < rows; ++o) {
+        double acc = 0;
+        const float * wr = wh.data() + (size_t) o * in;
+        for (int i = 0; i < in; ++i) acc += (double) wr[i] * a[i];
+        c[o] = acc;
+    }
+    for (int b = 0; b < rows / 128; ++b) had128(c, (size_t) b * 128);
+    for (int o = 0; o < rows; ++o) {
+        y_ref[o] = c[o] * __half2float(sv[o]);
+        double acc = 0;
+        const half * wr = wo.data() + (size_t) o * in;
+        for (int i = 0; i < in; ++i) acc += (double) __half2float(wr[i]) * x[i];
+        y_test[o] = acc;
+    }
+    double dot = 0, n1 = 0, n2 = 0, max_abs = 0, scale = 0;
+    for (int o = 0; o < rows; ++o) {
+        dot += y_ref[o] * y_test[o];
+        n1 += y_ref[o] * y_ref[o], n2 += y_test[o] * y_test[o];
+        max_abs = std::max(max_abs, std::fabs(y_ref[o] - y_test[o]));
+        scale = std::max(scale, std::fabs(y_ref[o]));
+    }
+    std::printf("%-24s K %d  in %d  out %d  words %llu B | mean|W_hat| %.5f mean|W_orig| %.5f\n", base, K, in, out,
+                (unsigned long long) wt->bytes, wsum / wh.size(), hsum / wo.size());
+    std::printf("  y = W x over the first %d output rows | cosine %.8f | max |diff| %.3e (max |y| %.4f, so %.3f%%)\n",
+                rows, dot / std::sqrt(n1 * n2), max_abs, scale, 100.0 * max_abs / std::max(scale, 1e-9));
+    cudaFree(worg), cudaFree(what), cudaFree(svh), cudaFree(suh), cudaFree(B);
 }
 
 }  // namespace
@@ -147,19 +257,33 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
 int main(int argc, char ** argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s <model.gguf> [rows=4] [name ...]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <model.gguf> [rows=4] [name ...]\n"
+                             "       %s <model.gguf> mats [name ...]\n",
+                     argv[0], argv[0]);
         return 2;
     }
+    const bool mats = argc > 2 && std::string(argv[2]) == "mats";
     const int rows = argc > 3 && argv[2][0] >= '0' && argv[2][0] <= '9' ? std::atoi(argv[2]) : 4;
     try {
         TRUSS_CUDA(cudaSetDevice(0));
         const auto f = gguf::File::open(argv[1]);
-        std::printf("# %s: device decode (globals.cu qk_to_q8_kernel) vs the ggml CPU dequant, %d rows\n", argv[1],
-                    rows);
-        if (argc > 3)
-            for (int i = 3; i < argc; ++i) check(*f, argv[i], rows, 0);
-        else
-            for (const char * n : { "token_embd.weight", "output.weight" }) check(*f, n, rows, 0);
+        if (mats) {
+            std::printf("# %s: trellis_dense::reconstruct (both Hadamards folded in) vs the bitstream reference "
+                        "ref::trellis_dequant with the activation-side and output-side transform applied on the CPU\n",
+                        argv[1]);
+            if (argc > 3)
+                for (int i = 3; i < argc; ++i) check_mat(*f, argv[i], 0);
+            else
+                for (const char * n :
+                     { "blk.0.ssm_out", "blk.3.attn_q", "blk.63.ffn_down" }) check_mat(*f, n, 0);
+        } else {
+            std::printf("# %s: device decode (globals.cu qk_to_q8_kernel) vs the ggml CPU dequant, %d rows\n", argv[1],
+                        rows);
+            if (argc > 3)
+                for (int i = 3; i < argc; ++i) check(*f, argv[i], rows, 0);
+            else
+                for (const char * n : { "token_embd.weight", "output.weight" }) check(*f, n, rows, 0);
+        }
     } catch (const std::exception & e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
