@@ -98,8 +98,8 @@ class Engine(EngineGenerate, EngineDebug):
         # --batch-slots: one engine pass per round carrying a row of every ready sequence (server/batch.py), and the
         # model above was opened with that same flag. Default off; and an older libtruss has no cross-slot call, in
         # which case the batcher batches nothing by itself and every lane keeps its own per-slot rounds.
-        self.batch = Batcher(self.model, self.log, lambda: sum(1 for s in self.slots if s.busy)) \
-            if batch_slots else None
+        self.batch = Batcher(self.model, self.log, lambda: sum(1 for s in self.slots if s.busy),
+                             lambda: any(s.reading for s in self.slots)) if batch_slots else None
 
     @property
     def cached(self):

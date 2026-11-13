@@ -199,3 +199,6 @@
   off is byte-identical to the old code (19 texts); on it is 4.59x at decode C=8 (142.25 tok/s) and 2.25x on the I1
   mix, 0 fallbacks. One defect open: with 8 lanes on the SAME prompt one lane's first token differs from its solo run,
   and it moves between runs - a race with the prompt pass's shared logits row, not a batch-shape rounding effect.
+- 14:0x I16 DONE: the guard closed the race (three clean C=8 runs; lanes 2 s apart had already given 5/5), and the
+  gates hold - option off byte-identical on 19 texts, on it every lane's C=8 reply equals its own C=1 reply, decode
+  C=8 4.70x (144.13 tok/s), I1 mix 2.28x, TTFT unmoved. src/api and include/truss stay uncommitted for the golden run.

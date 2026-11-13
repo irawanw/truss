@@ -147,6 +147,7 @@ class EngineGenerate:
                         else self.call(slot, self.model.eval_sample, tokens, sp))
 
             t0 = time.time()
+            slot.reading = True   # the batch owner keeps its rounds outside the prompt read (server/batch.py)
             n_read = n_prompt - reuse
             watch_stop, watcher = threading.Event(), None
             # truss_progress is per model, not per slot: watch it only when this read is one eval, because then
@@ -195,6 +196,7 @@ class EngineGenerate:
                 raise
             finally:
                 watch_stop.set()
+                slot.reading = False
             t1 = time.time()
             if watcher:
                 self.progress(f"{self.log_tag}: slot {slot.idx} prefill done, {n_read} tokens in {t1 - t0:.1f} s "

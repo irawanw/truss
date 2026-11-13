@@ -25,8 +25,9 @@ GATHER_MS = 2.0   # after the first row is ready, how long the owner waits for t
 class Batcher:
     """One owner thread runs the passes. A request publishes (slot, token), waits, and gets its row's token back."""
 
-    def __init__(self, model, log, busy_count):
+    def __init__(self, model, log, busy_count, prefill=lambda: False):
         self.model, self.log, self.busy_count = model, log, busy_count
+        self.prefill = prefill        # True while some lane is reading its prompt
         self.rows = model.decode_rows()   # 0: this libtruss has no cross-slot call, so every lane stays on its own
         self._ready = []                  # [(slot idx, token, event, box)], in arrival order
         self._cond = threading.Condition()
@@ -37,6 +38,14 @@ class Batcher:
 
     def step(self, slot_idx, token):
         """This slot's next greedy token, batched with whoever else is ready. Raises TrussError for this slot alone."""
+        if self.prefill():
+            # Another lane is reading its prompt. That pass samples its first token from the model's one logits row,
+            # and a cross-slot pass writes rows of its own, so no round may slip between that pass and its sample:
+            # this lane steps alone, exactly as it did before batching existed, and the two interleave as usual.
+            tok, err = self._one(slot_idx, token)
+            if err is not None:
+                raise err
+            return tok
         ev, box = threading.Event(), [0, None]
         with self._cond:
             self._ready.append((slot_idx, token, ev, box))
@@ -45,6 +54,15 @@ class Batcher:
         if box[1] is not None:
             raise box[1]
         return box[0]
+
+    def _one(self, slot_idx, token):
+        """The per-slot step: (token, error), so one lane's failure stays that lane's own."""
+        try:
+            return self.model.eval_argmax_s(slot_idx, [token]), None
+        except TrussError as e:
+            return 0, e
+        except Exception as e:   # generate() unwinds on TrussError only, and a failed row must clear its cache
+            return 0, TrussError(f"batched step failed: {e}")
 
     def stop(self):
         self._stop.set()
@@ -57,6 +75,9 @@ class Batcher:
             while not self._ready and not self._stop.is_set():
                 self._cond.wait(0.05)
             if not self._ready:
+                return []
+            if self.prefill():   # see step(): no round beside a prompt pass, and the lanes are stepping solo anyway
+                self._cond.wait(0.005)
                 return []
             want = min(self.rows, max(1, self.busy_count()))   # lanes that could still join this round
             deadline = time.time() + GATHER_MS / 1000.0
@@ -81,15 +102,7 @@ class Batcher:
 
     def _solo(self, take):
         """The per-slot path, row by row: [(token, error)] aligned with take, one lane's failure not the others'."""
-        out = []
-        for slot_idx, token, _, _ in take:
-            try:
-                out.append((self.model.eval_argmax_s(slot_idx, [token]), None))
-            except TrussError as e:
-                out.append((0, e))
-            except Exception as e:   # generate() only unwinds on TrussError, and a failed row must clear its cache
-                out.append((0, TrussError(f"batched step failed: {e}")))
-        return out
+        return [self._one(slot_idx, token) for slot_idx, token, _, _ in take]
 
     @staticmethod
     def _deliver(take, results):

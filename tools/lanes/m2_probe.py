@@ -17,8 +17,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 
-def one(url, text, max_tokens, name, stream, chat=False):
-    """One greedy completion: its wall, token counts, text, and with --stream its time to first token."""
+def one(url, text, max_tokens, name, stream, chat=False, delay=0.0):
+    """One greedy completion: its wall, token counts, text, and with --stream its time to first token. `delay` starts
+    this lane later than the others, so a run can ask whether overlapping prompt reads are what it saw."""
+    if delay:
+        time.sleep(delay)
     body = {"model": "paw-27b", "max_tokens": max_tokens, "temperature": 0}
     body["messages" if chat else "prompt"] = [{"role": "user", "content": text}] if chat else text
     path = "/v1/chat/completions" if chat else "/v1/completions"
@@ -44,7 +47,9 @@ def one(url, text, max_tokens, name, stream, chat=False):
                     break
                 o = json.loads(payload)
                 ch = (o.get("choices") or [{}])[0]
-                piece = ch.get("text") or (ch.get("delta") or {}).get("content") or ""   # both endpoint shapes
+                d = ch.get("delta") or {}
+                # both endpoint shapes, and a thinking template streams its thinking as reasoning_content
+                piece = ch.get("text") or d.get("content") or d.get("reasoning_content") or ""
                 if piece and ttft is None:
                     ttft = time.time() - t0   # the prompt is read, and the first token is here
                 out_text += piece
@@ -66,13 +71,15 @@ def main():
     ap.add_argument("--stream", action="store_true", help="ask for the reply as it is produced, to time first token")
     ap.add_argument("--chat", action="store_true", help="post each text as one user message to /v1/chat/completions "
                     "(the endpoint that streams); the default posts the raw text to /v1/completions")
+    ap.add_argument("--stagger", type=float, default=0.0, help="start lane i i*SECONDS seconds after lane 0")
     a = ap.parse_args()
     texts = [(p, open(p).read()) for p in a.texts]
     if a.lanes:
         texts = texts[: a.lanes]
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=len(texts)) as pool:
-        res = list(pool.map(lambda t: one(a.url, t[1], a.max_tokens, t[0], a.stream, a.chat), texts))
+        res = list(pool.map(lambda it: one(a.url, it[1][1], a.max_tokens, it[1][0], a.stream, a.chat,
+                                           it[0] * a.stagger), enumerate(texts)))
     wall = time.time() - t0
     gen = sum(r["completion_tokens"] or 0 for r in res)
     pre = sum(r["prompt_tokens"] or 0 for r in res)
