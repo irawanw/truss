@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -39,10 +40,71 @@ void top2(const float * v, int n, int & i1, int & i2, float & m)
 
 }  // namespace
 
+// The residual stream after every layer of the pass, for the first and the last row: the stream's own norm, and the
+// norm of what the layer added to it (the change since the previous layer, which is that layer's mixer output - a
+// layer's FFN is added by the next layer's norm). A mixer or a norm that is mis-scaled shows up as one layer whose
+// contribution is out of proportion to the stream it writes into; a correct model's profile is flat to mildly
+// rising. Written through the engine's LayerHook, which the engine calls after every layer with a sync before it.
+struct LayerDump {
+    std::ofstream out;
+    const int d;
+    std::vector<float> prev[2];
+
+    LayerDump(const char * path, int d_model) : out(path), d(d_model)
+    {
+        if (!out) throw std::runtime_error(std::string("cannot write ") + path);
+        out.precision(5);
+    }
+
+    void operator()(int l, const float * res, int T)
+    {
+        const int pick[2] = { 0, T - 1 };
+        for (int k = 0; k < 2; ++k) {
+            std::vector<float> cur(d);
+            TRUSS_CUDA(cudaMemcpy(cur.data(), res + (size_t) pick[k] * d, (size_t) d * sizeof(float),
+                                  cudaMemcpyDeviceToHost));
+            double n2 = 0, dn2 = 0;
+            for (int i = 0; i < d; ++i) {
+                n2 += (double) cur[i] * cur[i];
+                if (!prev[k].empty()) dn2 += std::pow((double) cur[i] - prev[k][i], 2);
+            }
+            out << l << ' ' << k << ' ' << std::sqrt(n2) << ' ' << (prev[k].empty() ? 0. : std::sqrt(dn2)) << '\n';
+            prev[k] = std::move(cur);
+        }
+    }
+};
+
+// TRUSS_TF_DUMP=FILE: teacher-forced argmax at every prompt position, the same line format tqllm's
+// TQLLM_DEBUG=tf_dump:FILE writes (qwen35.cpp:3687) - "pos argmax next_prompt_token". Comparing the two dumps
+// position by position separates quantization noise (agreement >95%) from a forward-pass bug (<70%).
+void tf_dump(engine::Pipeline & f, const engine::Family & fam, const std::vector<int32_t> & tok, const char * path,
+             int * next_d, int * next_h)
+{
+    std::ofstream out(path);
+    if (!out) throw std::runtime_error(std::string("cannot write ") + path);
+    const int V = fam.n_vocab(), tile = 32, n = (int) tok.size();
+    float * lbuf;
+    TRUSS_CUDA(cudaMalloc(&lbuf, (size_t) tile * V * sizeof(float)));   // head() writes device memory
+    for (int r = 0; r < n; r += tile) {
+        const int cnt = std::min(tile, n - r);
+        f.head(r, cnt, lbuf);
+        for (int i = 0; i < cnt; ++i) {
+            sampling::argmax(lbuf + (size_t) i * V, V, next_d, f.stream());
+            TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+            TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+            out << (r + i) << ' ' << *next_h << ' ' << (r + i + 1 < n ? tok[r + i + 1] : -1) << '\n';
+        }
+    }
+    TRUSS_CUDA(cudaFree(lbuf));
+    std::printf("  tf_dump %s: %d positions\n", path, n);
+}
+
 int main(int argc, char ** argv)
 {
     if (argc < 3 || argv[2][0] != '@') {
-        std::fprintf(stderr, "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-]\n", argv[0]);
+        std::fprintf(stderr,
+                     "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-] [layer_dump|-]\n",
+                     argv[0]);
         return 2;
     }
     try {
@@ -76,30 +138,17 @@ int main(int argc, char ** argv)
         std::ofstream top2_out(want_top2 ? argv[7] : "/dev/null");
         if (!top2_out) throw std::runtime_error(std::string("cannot write ") + argv[7]);
 
+        // argv[8] = FILE: the residual stream after every layer of the prompt pass, rows 0 and T-1 (LayerDump above)
+        const bool want_layers = argc > 8 && std::string(argv[8]) != "-";
+        LayerDump layers(want_layers ? argv[8] : "/dev/null", fam->res_width());
         const auto p0 = std::chrono::steady_clock::now();
-        f.run_prompt(tok.data(), n, chunk);
-        // TRUSS_TF_DUMP=FILE: teacher-forced argmax at every prompt position, the same line format tqllm's
-        // TQLLM_DEBUG=tf_dump:FILE writes (qwen35.cpp:3687) - "pos argmax next_prompt_token". Comparing the two
-        // dumps position by position separates quantization noise (agreement >95%) from a forward-pass bug (<70%).
-        if (const char * tf = std::getenv("TRUSS_TF_DUMP")) {
-            std::ofstream tf_out(tf);
-            if (!tf_out) throw std::runtime_error(std::string("cannot write ") + tf);
-            const int V = fam->n_vocab(), tile = 32;
-            float * lbuf;
-            TRUSS_CUDA(cudaMalloc(&lbuf, (size_t) tile * V * sizeof(float)));   // head() writes device memory
-            for (int r = 0; r < n; r += tile) {
-                const int cnt = std::min(tile, n - r);
-                f.head(r, cnt, lbuf);
-                for (int i = 0; i < cnt; ++i) {
-                    sampling::argmax(lbuf + (size_t) i * V, V, next_d, f.stream());
-                    TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
-                    TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
-                    tf_out << (r + i) << ' ' << *next_h << ' ' << (r + i + 1 < n ? tok[r + i + 1] : -1) << '\n';
-                }
-            }
-            TRUSS_CUDA(cudaFree(lbuf));
-            std::printf("  tf_dump %s: %d positions\n", tf, n);
-        }
+        // n fits one chunk, so run() is the same pass run_prompt would do. The hook has to be a copyable callable,
+        // and LayerDump owns an ofstream plus the previous layer's rows, so it is captured by reference.
+        if (want_layers)
+            f.run(tok.data(), n, [&](int l, const float * r, int T) { layers(l, r, T); });
+        else
+            f.run_prompt(tok.data(), n, chunk);
+        if (const char * tf = std::getenv("TRUSS_TF_DUMP")) tf_dump(f, *fam, tok, tf, next_d, next_h);
         f.head((n - 1) % chunk, 1, logits);
         sampling::argmax(logits, fam->n_vocab(), next_d, f.stream());
         TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));

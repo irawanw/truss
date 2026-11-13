@@ -145,6 +145,51 @@ resolves it from the group; the codec, the tile order, the suh/svh scales and bo
 rounding of the folded weights. So the weights of this file are decoded correctly — as are its two global tables
 (M1b) — and the remaining gap is in the ops, not the values.
 
+## M1d (11:47) — the per-layer residual profile: the mixer output is out of proportion to the stream
+
+No per-layer dump exists in the reference (`TQLLM_DEBUG` has `tf_dump`, `memlog`, `stageprof`, `fakeq_k/v`, `x3v`,
+`full_head`, nothing that prints a hidden state), and `capture_feature` throws on this file's weight types, so the
+bisection starts on our side: `tk-bench-dense` grew an optional 8th argument, a file, and reads the residual through
+the engine's existing `LayerHook` (`engine/model.h:57`, called after every layer with `g.sync()` before it — and note
+that installing a hook makes the loop materialize the FFN add early via `if (hook || l+1 == le_)`, which is
+behaviour-preserving, so the dump is trustworthy). Per layer and per row it writes the stream norm and the norm of
+the change since the previous layer, i.e. what that layer contributed.
+
+`/tmp/lanes/i13/ld_P1.txt`, the 1696-token prompt in one pass, row 0 = the first token, row 1 = the last:
+
+| layer | row 0 stream &#124;added&#124; | row 1 stream &#124;added&#124; |
+| --- | --- | --- |
+| 0 (GDN) | **32.65** &#124;—&#124; | **7.90** &#124;—&#124; |
+| 1 | 51.18 28.44 | 24.05 19.98 |
+| 3 (ATT) | 86.37 32.56 | — |
+| 14/15 | 107.72 8.62 | 107.94 11.55 |
+| 23 | 73.21 15.44 | — |
+| 31 | 53.30 13.76 | — |
+| 39 | 40.48 9.55 | 77.82 8.64 |
+| 47 | 49.49 29.78 | 63.92 20.37 |
+| 55 | 147.78 83.34 | 116.32 33.61 |
+| 62 | 238.80 109.88 | 213.10 126.69 |
+| 63 (ATT, the hook also carries the last FFN) | 558.47 505.31 | 627.96 533.18 |
+
+Two things are wrong in shape, independent of any reference:
+
+1. **Layer 0 starts at 32.65 (row 0) / 7.90 (row 1) from a stream of about 1.** `tk-qk-check` measured the file's
+   `token_embd` rows at norm ≈ 1.0 each (rms &#124;w&#124; 0.0141 over 5120 values), so the first GDN layer contributes a
+   vector ~30× / ~8× longer than the stream it reads. A mixer reading an RMSNormed stream cannot legitimately do
+   that: `gated_rms` pins the core output's per-element rms near &#124;`ssm_norm.weight`&#124;, and through `ssm_out`
+   (6144 → 5120 at rms 0.011) the expected contribution is O(1). This is the same order as the missing/extra
+   `1/sqrt(dk)` = 1/16 family of error, and it is present at the very first layer, which is what makes every position
+   wrong. (The `1/sqrt(dk)` placement itself was checked equivalent: TRUSS scales the delta-rule output by
+   `rsqrt(S)` = 1/16 where the reference scales q.)
+2. The stream then **shrinks** through the middle (108 → 40 on row 0) and blows up again in the last 8 layers to
+   558/628, the last layer alone adding 2.4× the stream. A trained residual stream grows monotonically.
+
+Next step, in this order: dump the same hook at the *inputs and outputs of the GDN block itself* (the core tensor
+before `gated_rms`, the `ssm_out` output, and `gamma`), which is one more hook argument in the tool plus one number
+per stage, and compare layer 0's GDN against a hand-computed CPU pass of that one layer over the same
+RMSNormed input — the weights of that layer are already verified correct (M1c), so any mismatch is the block.
+
 ## M2 — not started, blocked on M1 correctness.
+
 
 
