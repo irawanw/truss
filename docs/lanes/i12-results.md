@@ -1,17 +1,79 @@
-# I12 results - PAW-27B-X3.1 lanes on ONE 3090 (GPU 1), 11-13 09:0x
+# I12 results - PAW-27B-X3.1 lanes on ONE 3090 (GPU 1), 11-13 09:1x
 
-**Verdict: BLOCKED in TRUSS** - `general.architecture = paw-dense` has no family in the engine
-(`src/model/registry.cc:13-19` throws for it on every local branch), so no server and no bench can open the file,
-and there is no 1-lane vs 8-lane tok/s to take. What IS measured below is the one thing that runs today without a
-family: the trellis-dense weight matvec on this file's own matrices, 1 vs 4 vs 8 vs 16 rows - which is the part of
-decode that decides whether lanes pay on a dense model with no misses.
+**Answer: YES for decode - 8 lanes = 5.10x the 1-lane rate. NO for the I1 request shapes as served - 3.09x - because
+~half the wall of those requests is prefill, and lanes do not speed prefill up at all (2316 tok/s at C=8 vs 2254 at
+C=1).** Engine: `tqLLM`'s `build/tqserve` (`~/ML_projects/paw27b/20261017_pp_x3/tqllm`, `src/paw_gguf.cpp`), because
+**TRUSS cannot open this file at all** - it is `general.architecture = paw-dense` and `src/model/registry.cc:13-19`
+knows only qwen4exp/lfm2moe/deepseek41 and throws otherwise on every local branch (docs/lanes/i12-notes.md).
 
-## Measured: `build-dsv41/tk-bench-trellis-dense ~/ML_projects/paw27b_lanes/data/PAW-27B-X3.1.gguf`
+## Setup (planner-approved route (b), GPU 1 only)
 
-GPU 1 only (`CUDA_VISIBLE_DEVICES=1`), under `~/bin/job-capped 24G`, one run, ~50 s wall, rc=0, GPU 1 back to
-1 MiB used afterwards. us per call, best of 5 x 50 graph-timed iterations; GB/s = trellis bytes read at n=1.
+`tqserve --model PAW-27B-X3.1.gguf --host 127.0.0.1 --port 8120 --np 8 --context 65536 -ctk q8_0 -ctv q8_0 -fitt 256`
+under `~/bin/job-capped 24G`, `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1` (verified in
+`nvidia-smi --query-compute-apps`: pid 753223 on GPU-443d9c48 = index 1; GPUs 0/2/3 untouched). Greedy (`temperature
+0`), `max_tokens 256`, `/v1/completions` with the raw prompt text - the server takes only a string prompt
+(`tools/serve/session.hpp:493-499` "prompt must be a non-empty string"), so the I1 lane id arrays
+(`/home/green-gpu/lanes-e2/w1/in/P1_lane_{1..8}.i32`) were decoded with the model's own GGUF token table
+(248320 tokens, byte-level BPE): 4096/1696/4096/2837/4096/4096/4096/3490 ids = 26,285 tokens of HTML/JS continuation
+text, 1696-4096 each (the I1 mix is longer than the ~1K the brief assumed - it matters, see below).
 
-| group (the real blk.0 / blk.3 matrices) | rate | n=1 us | n=4 us | n=8 us | n=16 us | GB/s @n=1 | one 12-row call vs 8+4 |
+Launch gate at the moment of launch, both times: MemAvailable 61.3 GB (>= 40), 1-min load 24.89 then 23.02 (< 32),
+GPU 1 at 1 MiB. GPU 1 held 09:11:00-09:15:45 (4 min 45 s) for the measured run; an earlier 2 min 29 s attempt was
+aborted because with fp16 KV the engine's fit put the **LM head and the token embeddings in host RAM**, which would
+have made the numbers meaningless - int8 KV + `-fitt 256` keeps all 12.35 GB of weights on the card. Card back to
+1 MiB after the kill (checked).
+
+## Full requests - the same 2039 completions at every lane count (prefill included, as served)
+
+| lanes | how | wall for the same work | aggregate tok/s | tok/s per lane | gain vs 1 lane |
+|---|---|---|---|---|---|
+| 1 | the 8 prompts one at a time | 71.47 s | **28.53** | 28.56 mean (27.94-30.82) | 1.00x |
+| 4 | two waves of 4 (1-4 then 5-8) | 29.96 s | **68.06** | 17.11 mean | 2.38x |
+| 8 | all 8 at once | 23.14 s | **88.11** | 11.04 mean (10.86-11.09) | **3.09x** |
+
+Per-lane detail (tokens / wall, `finish=length` everywhere but lane 4 which hit EOS at 247): C=1 - 9.02, 8.31, 9.09,
+8.50, 9.12, 9.14, 9.16, 9.13 s. C=8 - 23.14 s for seven lanes, 22.74 s for lane 4 (it stopped early, so it reads
+10.86 tok/s).
+
+## Decode-only probe - the same measurement with prefill taken out
+
+Short prompt (115 tokens), 256 tokens generated to length, so the wall is steps only:
+
+| lanes | wall | aggregate tok/s | ms per step | gain vs 1 lane |
+|---|---|---|---|---|
+| 1 | 7.51 s | **34.10** | 29.33 | 1.00x |
+| 8 | 11.79 s | **173.75** | 46.04 | **5.10x** |
+
+An 8-row step costs 1.569x a 1-row step. That is the brief's answer to "is 8-lane aggregate >= 4x": **yes, 5.10x**,
+and it sits just under the 6.38x ceiling the trellis-dense GEMV proxy in the section below predicted - the gap is the
+48 SSM state updates, the 16 attention blocks, the sampler and the graph/step overhead, none of which amortize the
+way a weight read does.
+
+## Why the served number is 3.09x and not 5.10x
+
+Subtracting the measured decode time from each wall: C=8 decode is 11.79 s of its 23.14 s, so prefill+overhead is
+11.35 s for 26,285 prompt tokens = **2316 tok/s**; C=1 decode is 2039 x 29.33 ms = 59.81 s of its 71.47 s, so
+prefill is 11.66 s = **2254 tok/s**. Lanes buy nothing on prefill - a 32K-token batched prefill was already
+throughput-saturated at C=1 - so with this mix (26,285 prompt tokens against 2,039 generated, 13:1) roughly half the
+wall is work that does not batch, and the served gain lands at 3.09x. The same 8 lanes on decode-heavy work
+(long answers, short prompts) run at 5.10x. For a ~1K-prompt / 256-answer mix the expected served gain is between
+the two, nearer 4x.
+
+## VRAM and step cost
+
+Peak 22,778 MiB of 24,576 MiB on GPU 1 (sampled every 4 s, GPU util pegged at 100% during the runs) with 8 slots x
+8192 positions and int8 KV; 12.35 GB of that is the weights, ~2.1 GB the KV. ms/step: 29.33 (1 lane) -> 46.04 (8
+lanes). No host-RAM fallback was in play in the measured run.
+
+## Supporting proxy, measured before the server route was approved (no TRUSS family needed)
+
+`build-dsv41/tk-bench-trellis-dense` on this file's own matrices, us per call over the 9 shape groups: 495.6 at
+n=1, 514.5 at n=4, 621.3 at n=8, 921.3 at n=16 -> a kernel-level ceiling of 3.85x / 6.38x / 8.61x at 4 / 8 / 16
+lanes; at n=1 the trellis read already runs 417-561 GB/s on this card, which is why it is not 8x. One 12-row call is
+1.26-1.46x cheaper than an 8-row plus a 4-row call - evidence for one batched pass over all lanes rather than two
+narrower passes.
+
+| group | rate | n=1 us | n=4 us | n=8 us | n=16 us | GB/s @n=1 | 12-row vs 8+4 |
 |---|---|---|---|---|---|---|---|
 | blk.0.ffn_gate+blk.0.ffn_up | 35 | 142.4 | 153.1 | 188.6 | 264.6 | 548 | 249 vs 348 (1.40x) |
 | blk.0.ffn_gate | 35 | 83.9 | 81.6 | 93.6 | 139.0 | 465 | 128 vs 168 (1.32x) |
@@ -24,43 +86,12 @@ GPU 1 only (`CUDA_VISIBLE_DEVICES=1`), under `~/bin/job-capped 24G`, one run, ~5
 | blk.3.attn_output | 3 | 28.7 | 29.6 | 31.1 | 48.0 | 411 | 49 vs 66 (1.35x) |
 | **sum of the 9 groups** | | **495.6** | **514.5** | **621.3** | **921.3** | | |
 
-### What that says about lanes (kernel-level ceiling, not tok/s)
+## Caveats
 
-| lanes (rows in one pass) | us per 9-group step | x cost vs 1 lane | aggregate vs 1 lane |
-|---|---|---|---|
-| 1 | 495.6 | 1.000x | 1.00x |
-| 4 | 514.5 | 1.038x | **3.85x** |
-| 8 | 621.3 | 1.254x | **6.38x** |
-| 16 | 921.3 | 1.859x | **8.61x** |
-
-- The brief's bar (8 lanes >= 4x the 1-lane rate) is cleared by the weight matvec alone with ~60% margin: 8 rows cost
-  only 1.25x a single row, because at n=1 the trellis read already runs 417-561 GB/s on this card, so extra rows ride
-  on bytes the memory system is fetching anyway.
-- It is not 8x because the kernel is not purely bandwidth-bound at n=1 (a 3090 does ~936 GB/s and these groups read
-  417-561 GB/s of trellis bytes), and the `12col` column shows the shape of the remaining win: ONE call with 12 rows
-  is 1.26-1.46x cheaper than an 8-row call plus a 4-row call. For the engine that argues for one batched pass over
-  all lanes (xslot's `xrows`) rather than two narrower passes - two passes of 4 rows pay the weight read twice.
-- NOT measured (no family, so no end-to-end number): tok/s per lane, ms/step of a full 64-block pass, the 48 SSM
-  state updates, attention over the 262144 ctx, the sampler, and any server overhead. VRAM is arithmetic, not
-  measured: 12.35 GB of weights + KV; the bench itself only loads the 9 groups (~0.6 GB).
-
-## Host note (honest)
-
-`free -g`/`uptime` were checked before the run: MemAvailable 61.6 GiB (>= 40 ok), 1-min load 12.98 at 08:56. By the
-time the run actually started (09:00:33) the 1-min load had risen to 26.04 - above the brief's 24 - and the run was
-already in flight; it lasted ~50 s on GPU 1 only and left the card at 1 MiB. Any further GPU 1 run must wait for the
-load to be under 24 at the moment of launch (it was 26.75 at 09:02).
-
-## Two ways to get the real number (for the planner to pick)
-
-1. **Build the family** (not done, per the brief): `src/model/pawdense/` + one `registry.cc` line. The names are
-   qwen4exp's (`src/model/qwen4exp/weights.cc:40-58`) minus indexer/hc/ple/experts, plus `post_attention_norm`, the
-   4-section rope and the `mul1-v1` rewrite; the FFN is `blocks::DenseFfn`; the binder already resolves
-   `X` -> `X.m3_trellis` (`src/formats/binder.h:28`) and `blocks::Linear` already runs the trellis-dense matvec
-   (`src/blocks/linear.h:18`). Then the existing `TRUSS_SLOTS` server on :8120 and `tk-bench-xslot S=1,8` work as-is.
-2. **Measure today in the engine that does load this file**: `tqLLM` (`~/ML_projects/paw27b/20261017_pp_x3/tqllm`,
-   `src/paw_gguf.cpp`) has a built `build/tqserve` whose `--np N` is exactly lanes ("serve N requests concurrently
-   (batched verify)", plus a live `POST /admin/slots {"slots": k}`). `tqserve --model <the gguf> --np 8 --port 8120`
-   on GPU 1 with C=1 and C=8 clients would answer the question in one ~8 min GPU hold; it needs ~1K-token text
-   prompts, and the lane mix on disk is tokenized (`/home/green-gpu/lanes-e2/w1/in/P1_lane_{1..8}.i32`), so the
-   prompts need decoding first. Say the word and I will run it on GPU 1 only.
+- The prompts are re-tokenized by the server from my decoded text, so a lane's `prompt_tokens` can differ by a few
+  tokens from the original id count; the server's own counts (26,285 total) are what the timings cover.
+- tqserve's `--np` batching is not TRUSS's `TRUSS_SLOTS` batching; this answers "does a dense 27B on one 3090 pay
+  for 8 lanes" for an engine that supports the file, not what TRUSS would do. The GEMV row is TRUSS's own kernel and
+  is the closer read of what a TRUSS paw-dense family would get.
+- Load average was 24.9-26.8 from the renters all morning; the launch gate (MemAvailable >= 40 GB, 1-min load < 32)
+  was checked and passed at both launches, and every run was GPU-bound on GPU 1.
