@@ -43,4 +43,86 @@ intermediates are fp16/fp32 where the reference runs bf16 with an i8-rotated GEM
 global tables are not in the 10.00 GiB: they are decoded on the device into Q8 at load (2.8 GiB resident, the file's
 Q4_K/Q5_K blocks staged through a temporary device buffer and freed).
 
+## M1b run 1 (10:57) — `ssm_alpha` / `ssm_beta` kept F32: **hypothesis eliminated**
+
+`weights.cc mat()` now passes an F32 2-D tensor through as it stands instead of requantizing it to Q8_0, and
+`blocks/gdn.cu` routes any projection that is neither trellis nor Q8_0 to `Linear::lin32_multi` with an exact
+fp16→fp32 copy of the activation (`upconvert_f32`, one new kernel). qwen4exp is untouched: all four of its
+projections stay trellis/Q8, so it issues the identical `lin_multi` in the identical order.
+
+weights 10.00 → **10.06 GiB** (the 96 F32 matrices uploaded as-is), prefill 1456 ms = 1165 tok/s, decode 3852.6 ms =
+30.10 ms/step = **33.22 tok/s**, first id **198 again**, margin **1.1931** (was 1.1973), min margin 0.0274 at step 7.
+The continuation still degenerates into repeating pairs. Not the bug; kept, because it is a strict accuracy
+improvement at ~0 cost. Log `/tmp/lanes/i13/f32ab_P1_lane_2.log`.
+
+## Teacher forcing over the whole prompt — the decisive evidence (offline, no GPU)
+
+`TRUSS_TF_DUMP` (added to `tools/tk-bench/dense_greedy.cu`) writes TRUSS's argmax at every prompt position;
+`TQLLM_DEBUG=tf_dump:FILE` does the same in the reference. Over the same 1696 prompt tokens:
+
+| | agrees with the other | argmax == the actual next prompt token |
+| --- | --- | --- |
+| tqserve | — | 1508 / 1696 = 88.9% |
+| TRUSS | 126 / 1696 = **7.4%** | 122 / 1696 = 7.2% |
+
+First disagreement at **position 0**, and the rate is flat over the prompt: the forward pass is wrong at every
+position, so this is not a near-tie, not sequence machinery (chunking / block lists / state carry) and not
+requantization noise. Dumps `/tmp/lanes/i13/tf_ref_1696.txt`, `tf_truss_1696.txt`.
+
+## M1b run 2 (11:12) — the two global tables decode correctly: **hypothesis eliminated**
+
+New tool `tools/tk-bench/qk_decode_check.cu` (`tk-qk-check`, links `truss_engine`): `gguf::File` only, no Python and
+no whole-file read. It takes the first 4 rows of each table as a synthetic sub-`gguf::Tensor` (exactly what
+`globals.cu` builds), runs the engine's `build_q8_table` on GPU 1, reads `q`/`d` back, and compares weight by weight
+against a C++ transcription of ggml's own `dequantize_row_q4_K` (`/home/green-gpu/llama-paw/ggml/src/ggml-quants.c:1529`)
+and `dequantize_row_q5_K` (`:1731`), including `get_scale_min_k4` and the Q5_K 5th-bit planes.
+
+| table | file type | mean abs err | as % of rms &#124;w&#124; | Q8 scale vs max&#124;w&#124;/127 | cosine(file, decoded) |
+| --- | --- | --- | --- | --- | --- |
+| `token_embd.weight` | Q4_K | 8.13e-05 | 0.58% | rel 1.81e-04 | **0.9999627** |
+| `output.weight` | Q5_K | 6.17e-05 | 0.44% | rel 1.74e-04 | **0.9999856** |
+
+The scale of every 32-weight Q8 group is the group's max &#124;w&#124;/127 to 2e-4 relative, and the vector norms agree to
+2e-4, so the nibble / 5th-bit / scale-min indexing is right and the residual is exactly the requantization the
+engine adds on top of the file's own 4-/5-bit values. Not the bug. (The tool's ">2% off" counter counts relative
+error against near-zero weights; it is not a decode failure.)
+
+## Structural diff against tqLLM, one GDN layer and one attention layer (planner steer 11:01) — all ops match
+
+Reference: `tqllm/src/qwen35.cpp` (decode forward 455–574, GGUF load 1180–1217) + `tqllm/kernels/qwen35.cu`.
+
+GDN — `conv_step_k:63`, `gdn_step_k:80`, `gated_rms_k:130` vs `src/kernels/gdn/gdn_prepare.cu` + `gdn_prefill.cu`:
+conv taps contiguous per channel `w[c*K+t]` with an oldest-first `[K-1][C]` state and silu on the conv output; q|k
+L2-normed per key head (the reference's extra `1/sqrt(dk)` on q, `gdn_step_k:100`, TRUSS applies to the delta-rule
+**output** — `gdn_prefill.cu:58,153` — which is equivalent because the output is linear in q);
+`g = softplus(alpha + dt_bias)·ssm_a` with the `x>20` clamp, `decay = exp(g)`, `beta = sigmoid(beta_raw)`; value head
+→ key head `hk = h % Hk`, which is the reference's `tiled` order and the GGUF branch does set `c.tiled = true`
+(`qwen35.cpp:344`); state `[Hv][dk][dv]`, `delta = (v − Sk)·beta`, `out = S_new·q`, then
+`out·rms_norm(core)·ssm_norm·silu(z)`.
+
+Attention — `qwen35.cpp:483–506` vs `src/kernels/dsa/dsa_prepare.cu:72` (`qkv_kernel`) + `dense_hybrid/attn.cu`: q =
+the first `head_dim` of each `2·head_dim` pair and the gate the second, RMSNorm over the first half, gate applied to
+the attention output before `attn_output`; NEOX rope over pairs `(d, d+32)` of the first 64 dims with angle
+`pos·base^(−2p/64)` and no scaling table; k/v written to a `[pos][HKV][D]` fp16 cache at the token's own position;
+`1/sqrt(256)`; the causal block list reads `R·n_blocks + tail = pos+1` cells, i.e. plain causal.
+
+Also checked: the FFN is `down(silu(gate·x)·(up·x))` in both (`blocks/ffn_dense.h:25-26`); the reference adds 1 to
+norm weights **only** on the safetensors path (`st_f32(…, 1.f)`, `qwen35.cpp:811-837`) — its GGUF `g_f32` has no add,
+so the file's norms are already `1+w` and TRUSS using them as-is is right; every dense matrix of this file is an
+`m3_trellis`/`m3_suh`/`m3_svh` group and TRUSS applies **both** Hadamard rotations (runtime
+`trellis/dense/gemv_window.cu` had_in/out, prompt `reconstruct.cu` per 128×128 tile) with the same H128 the
+reference's x3 codec uses (`tqllm/kernels/formats/x3/had128.cuh`) — the GGUF's `rht_block = 1024` is used by neither
+engine. And nothing of the 125B's stream layout leaks in: hyper-connections and PLE are their own blocks
+(`src/blocks/hc.cu`, `ple.cu`) that `dense_hybrid/model.cu` never constructs, and `blocks/gdn.cu` contains no `hc_`
+reference at all.
+
+**Where that leaves M1**: the loader, the two global tables, the codec, the GDN math, the attention math, the norm
+convention and the residual wiring all match the reference, yet the pass is wrong at every position. The next thing
+worth doing is not another suspect — it is a **per-layer numeric bisection**: dump the hidden state after layer 0
+(48 of 64 layers are GDN, and layer 0 is one) from both engines for the same single token and compare, so the first
+diverging layer and the first diverging tensor inside it are measured instead of guessed. `dense_hybrid` needs one
+dump hook in `StageModel::forward`'s layer loop; the reference has `capture_feature` but it throws on this file's
+quant types (`qwen35.cpp:456`), so the reference side needs its own hook in the GGUF/bf16 path.
+
 ## M2 — not started, blocked on M1 correctness.
+

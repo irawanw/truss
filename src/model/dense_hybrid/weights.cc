@@ -21,10 +21,11 @@ const gguf::Tensor * mat(Binder & b, const gguf::File & f, Weights & w, const st
 {
     const gguf::Tensor * t = f.find(name + ".m3_trellis") || f.find(name) ? b.need(name, dims)
                                                                          : b.need(name + ".weight", dims);
-    // Linear uploads a dense matrix as a trellis group or as Q8_0 (blocks/linear.cu add()). A family file that
-    // stores one some other way - PAW-27B-X3.1's fp32 ssm_alpha / ssm_beta - is requantized here, once, so the
-    // blocks downstream see what they already know how to read (globals.cuh).
-    if (!t->trellis && t->type != gguf::Type::Q8_0 && t->shape.size() == 2) {
+    // Linear uploads a dense matrix as a trellis group, as Q8_0, or as itself (plain_, fp32: blocks::Linear
+    // lin32 / lin32_multi). A family file that stores one as fp32 - PAW-27B-X3.1's ssm_alpha / ssm_beta - goes
+    // through as it stands (I13 M1b): requantizing it here cost ~0.4% per weight on the SSM's own gates.
+    // Anything else 2-D (an fp16 matrix, which no block reads as fp32) is still requantized once, to Q8_0.
+    if (!t->trellis && t->type != gguf::Type::Q8_0 && t->type != gguf::Type::F32 && t->shape.size() == 2) {
         auto h = std::make_unique<Q8HostTensor>();
         h->build(t);
         w.q8.push_back(std::move(h));

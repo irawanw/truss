@@ -6,6 +6,25 @@
 
 namespace truss::blocks {
 
+namespace {
+
+// fp16 -> fp32 (exact, one element per thread): the activation for a plain-fp32 projection (lin32_multi).
+__global__ void __launch_bounds__(256) upconvert_kernel(const half * __restrict__ in, float * __restrict__ out,
+                                                        size_t n)
+{
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = __half2float(in[i]);
+}
+
+void upconvert_f32(const half * in, float * out, size_t n, cudaStream_t s)
+{
+    if (!n) return;
+    upconvert_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(in, out, n);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+}  // namespace
+
 void Gdn::add_tensors(Linear & lin, const GdnWeights & w)
 {
     for (T t : { w.qkv, w.gate, w.conv1d, w.dt_bias, w.a, w.beta, w.alpha, w.norm, w.out }) lin.add(t);
@@ -44,7 +63,20 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     float * core = sc.alloc((size_t) T * vd);
     half * o16 = sc.alloc<half>((size_t) T * vd);
     const Linear::Act ia = lin_.quant(in16, T, d_.d_model);
-    lin_.lin_multi({ { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } }, ia, T);
+    // I13 M1b: a family file may store a projection as plain fp32 (PAW-27B-X3.1's ssm_alpha / ssm_beta).
+    // lin_multi reads trellis and Q8_0 only, so those go to lin32_multi - the same weights, no requantization,
+    // over an fp16 -> fp32 copy of the activation (exact). A file that stores them as Q8_0 or trellis (qwen4exp,
+    // the 125B) takes the identical lin_multi call as before, in the same order.
+    const Linear::Proj all[4] = { { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } };
+    std::vector<Linear::Proj> up, f32;
+    for (const Linear::Proj & p : all)
+        (lin_.has_q8(p.first) || lin_.has_trellis(p.first) ? up : f32).push_back(p);
+    lin_.lin_multi(up, ia, T);
+    if (!f32.empty()) {
+        float * in32 = sc.alloc((size_t) T * d_.d_model);
+        upconvert_f32(in16, in32, (size_t) T * d_.d_model, g.s);
+        lin_.lin32_multi(f32, in32, T);
+    }
     engine::require(!rows || !tentative || !rows->batched,
                     "Gdn: a tentative cross-slot pass needs the per-row path (TRUSS_XSLOT_MIXER=0)");
     if (tentative) {   // accept() may redo the accepted rows from these (I8: per involved slot, its group's rows)

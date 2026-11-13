@@ -78,6 +78,28 @@ int main(int argc, char ** argv)
 
         const auto p0 = std::chrono::steady_clock::now();
         f.run_prompt(tok.data(), n, chunk);
+        // TRUSS_TF_DUMP=FILE: teacher-forced argmax at every prompt position, the same line format tqllm's
+        // TQLLM_DEBUG=tf_dump:FILE writes (qwen35.cpp:3687) - "pos argmax next_prompt_token". Comparing the two
+        // dumps position by position separates quantization noise (agreement >95%) from a forward-pass bug (<70%).
+        if (const char * tf = std::getenv("TRUSS_TF_DUMP")) {
+            std::ofstream tf_out(tf);
+            if (!tf_out) throw std::runtime_error(std::string("cannot write ") + tf);
+            const int V = fam->n_vocab(), tile = 32;
+            float * lbuf;
+            TRUSS_CUDA(cudaMalloc(&lbuf, (size_t) tile * V * sizeof(float)));   // head() writes device memory
+            for (int r = 0; r < n; r += tile) {
+                const int cnt = std::min(tile, n - r);
+                f.head(r, cnt, lbuf);
+                for (int i = 0; i < cnt; ++i) {
+                    sampling::argmax(lbuf + (size_t) i * V, V, next_d, f.stream());
+                    TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+                    TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                    tf_out << (r + i) << ' ' << *next_h << ' ' << (r + i + 1 < n ? tok[r + i + 1] : -1) << '\n';
+                }
+            }
+            TRUSS_CUDA(cudaFree(lbuf));
+            std::printf("  tf_dump %s: %d positions\n", tf, n);
+        }
         f.head((n - 1) % chunk, 1, logits);
         sampling::argmax(logits, fam->n_vocab(), next_d, f.stream());
         TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));

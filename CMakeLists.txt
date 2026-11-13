@@ -306,6 +306,8 @@ target_link_libraries(tk-bench-prefill PRIVATE truss_engine)
 add_executable(tk-bench-decode tools/tk-bench/decode.cu)
 add_executable(tk-bench-dense tools/tk-bench/dense_greedy.cu)   # I13: greedy ids of a dense_hybrid model (the M1 gate)
 target_link_libraries(tk-bench-dense PRIVATE truss_engine)
+add_executable(tk-qk-check tools/tk-bench/qk_decode_check.cu)   # I13 M1b: the Q4_K/Q5_K global tables vs a CPU dequant
+target_link_libraries(tk-qk-check PRIVATE truss_engine)
 add_executable(tk-bench-xslot tools/tk-bench/xslot.cu)   # Stage I3: one pass carrying rows of several slots
 target_link_libraries(tk-bench-xslot PRIVATE truss_engine)
 add_executable(tk-bench-ds41-slice tools/tk-bench/ds41_slice.cu)
