@@ -145,7 +145,7 @@ resolves it from the group; the codec, the tile order, the suh/svh scales and bo
 rounding of the folded weights. So the weights of this file are decoded correctly — as are its two global tables
 (M1b) — and the remaining gap is in the ops, not the values.
 
-## M1d (11:47) — the per-layer residual profile: the mixer output is out of proportion to the stream
+## M1d (11:47) — the per-layer residual profile: the instrument works; the first reading of it was wrong (corrected below)
 
 No per-layer dump exists in the reference (`TQLLM_DEBUG` has `tf_dump`, `memlog`, `stageprof`, `fakeq_k/v`, `x3v`,
 `full_head`, nothing that prints a hidden state), and `capture_feature` throws on this file's weight types, so the
@@ -171,25 +171,44 @@ the change since the previous layer, i.e. what that layer contributed.
 | 62 | 238.80 109.88 | 213.10 126.69 |
 | 63 (ATT, the hook also carries the last FFN) | 558.47 505.31 | 627.96 533.18 |
 
-Two things are wrong in shape, independent of any reference:
+Two things looked wrong in shape at first reading; both readings were wrong, and the correction is at the end of this
+section — the numbers below stand, the interpretation does not:
 
-1. **Layer 0 starts at 32.65 (row 0) / 7.90 (row 1) from a stream of about 1.** `tk-qk-check` measured the file's
-   `token_embd` rows at norm ≈ 1.0 each (rms &#124;w&#124; 0.0141 over 5120 values), so the first GDN layer contributes a
-   vector ~30× / ~8× longer than the stream it reads. A mixer reading an RMSNormed stream cannot legitimately do
-   that: `gated_rms` pins the core output's per-element rms near &#124;`ssm_norm.weight`&#124;, and through `ssm_out`
-   (6144 → 5120 at rms 0.011) the expected contribution is O(1). This is the same order as the missing/extra
-   `1/sqrt(dk)` = 1/16 family of error, and it is present at the very first layer, which is what makes every position
-   wrong. (The `1/sqrt(dk)` placement itself was checked equivalent: TRUSS scales the delta-rule output by
-   `rsqrt(S)` = 1/16 where the reference scales q.)
+1. **Layer 0 starts at 32.65 (row 0) / 7.90 (row 1) from a stream of about 1** (`tk-qk-check` measured the file's
+   `token_embd` rows at norm ≈ 1.0 each: rms &#124;w&#124; 0.0141 over 5120 values). This was read as a mis-scaled
+   mixer; see the correction — the comparison was against the wrong scale.
 2. The stream then **shrinks** through the middle (108 → 40 on row 0) and blows up again in the last 8 layers to
-   558/628, the last layer alone adding 2.4× the stream. A trained residual stream grows monotonically.
+   558/628, the last layer alone adding 2.4× the stream. This was read as abnormal; whether it is, cannot be decided
+   without a profile from a model this engine is known to get right.
 
-Next step, in this order: dump the same hook at the *inputs and outputs of the GDN block itself* (the core tensor
-before `gated_rms`, the `ssm_out` output, and `gamma`), which is one more hook argument in the tool plus one number
-per stage, and compare layer 0's GDN against a hand-computed CPU pass of that one layer over the same
-RMSNormed input — the weights of that layer are already verified correct (M1c), so any mismatch is the block.
+**Correction, same run window: the "30× too large" reading above is wrong and the next window should not chase it.**
+The expectation it was measured against was wrong in two ways. A row entering a mixer is RMSNormed, so its norm is
+&#124;row&#124; ≈ sqrt(5120) ≈ 71.6, not the embedding row's ≈ 1.0; and the mixer writes `ssm_out(core)` with `core` in
+ℝ^6144, so the contribution scales with sqrt(6144) too. From `tk-qk-check`'s own numbers for `blk.0.ssm_out`
+(x uniform(−1,1) over 6144 → ‖x‖ 45.3, max ‖y‖ 1.94 over 128 rows ⇒ gain ‖Wx‖/‖x‖ = 0.19, 0.32 per unit-rms input),
+a core of 6144 values at per-element rms r predicts
+
+| core rms r | predicted ‖ssm_out·core‖ |
+| --- | --- |
+| 0.5 | 12.7 |
+| 0.8 | 20.3 |
+| 1.0 | 25.3 |
+| 1.25 | 31.7 |
+
+and layer 0 leaves 32.65 — inside what the layer's own verified weights imply. So layer 0 is **not** shown to be
+wrong, and neither is the shrink-then-rise shape on its own: without a profile from a model this engine gets right,
+a mid-network dip from 108 to 40 and a rise to 558 by layer 63 are unjudgementable, not evidence.
+
+What the run does establish: the hook is in place, costs nothing when the argument is absent, does not change the
+result (first id 198 and margin 1.1931 unchanged), and gives ‖stream‖ and ‖layer contribution‖ per layer for the
+first and last row of any pass of any family the engine runs. That is the instrument the bisection needs; the
+missing half is a profile to compare against. The cheapest legitimate one is **a model this engine is known to get
+right** — qwen4exp through the same hook, same kernels, same norms — which needs that file on a free GPU; the other
+is a dump hook in tqllm's GGUF path. Both are one run; neither was possible in this window (GPUs 0/2/3 busy, and the
+reference's `capture_feature` throws on this file's weight types).
 
 ## M2 — not started, blocked on M1 correctness.
+
 
 
 
