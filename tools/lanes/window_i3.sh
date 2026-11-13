@@ -239,7 +239,9 @@ ST_BENCH=NOT_RUN
 #   d0   CPU_DYNAMIC=0 - the suspect-(c) control: with the fix it should read like fix; without, like r1 (MOVED bug)
 #   fix  the fixed build (spin_add_mapped join, docs/lanes/i7-notes.md)
 #   fix2 the fix again - the pair must AGREE and both must have solo2 max_logit_diff < 0.1 (the gate)
-ARM_TMAX=${ARM_TMAX:-100000}     # I10: the bench's own timeout ceiling (a mode may cap it; default: no cap)
+ARM_TMAX=${ARM_TMAX:-}           # I10c FIX: the bench's own timeout ceiling. EMPTY here = "the MODE decides" (a mode
+                                 # branch below does ${ARM_TMAX:-330}); with 100000 set here first those defaults were
+                                 # inert and I10b's bench ran uncapped (timeout=1651s in /tmp/lanes/i10b.out)
 AMODE_EXTRA=()                   # I10: extra env for EVERY arm of this mode (the per-arm AEXTRA sits on top)
 if [ "$MODE" = I6 ]; then
     ARMS=${ARMS:-"r1:1:none:1:cur:1 r2:1:none:0:cur:1 dmp:1:all:0:cur:1 i4:1:all:0:i4:1 cp0:1:none:0:cur:0"}
@@ -423,7 +425,7 @@ for SPEC in $ARMS; do
     [ "$ASOLO2" = 1 ] && [ "$TEACHER" = 1 ] && BARGS+=(--solo2)   # the noise floor (I6: teacher-fed), gate's columns
     if [ "$MODE" = I8 ]; then BARGS+=(--drafts="$DRAFTS" --mtp="$MTP_FULL"); fi   # I8: the MTP drafter (full-model x3k3) + draft counts
     if [ "$MODE" = I10 ] || [ "$MODE" = I10b ] || [ "$MODE" = I10c ]; then BARGS+=(--pp2); fi   # I10: the extra arm - two groups of S/2 rows on two threads
-    BT=$(( $(remain) / NARM - ARM_TOFF )); [ "$BT" -gt "$ARM_TMAX" ] && BT=$ARM_TMAX   # I10: the mode may cap the bench
+    BT=$(( $(remain) / NARM - ARM_TOFF )); [ "$BT" -gt "${ARM_TMAX:-100000}" ] && BT=${ARM_TMAX:-100000}   # I10: the mode may cap the bench (empty = no cap)
     env CUDA_VISIBLE_DEVICES=1,2 CUDA_DEVICE_ORDER=PCI_BUS_ID \
         TRUSS_SLOTS=8 TRUSS_XSLOT=1 TRUSS_LAYER_SPLIT=24 TRUSS_LAYER_SPLIT_DEVICE=1 \
         TRUSS_XSLOT_MIXER=$MIXER \
