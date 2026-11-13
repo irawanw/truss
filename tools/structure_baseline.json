@@ -1,0 +1,709 @@
+{
+ "server/app.py": {
+  "envReads": 4,
+  "familyNames": 16,
+  "fnLines": 2,
+  "history": 2
+ },
+ "server/ds41.py": {
+  "familyNames": 1
+ },
+ "server/encoding.py": {
+  "fileLines": 991
+ },
+ "server/engine.py": {
+  "envReads": 3,
+  "familyNames": 5
+ },
+ "server/engine_debug.py": {
+  "envReads": 3
+ },
+ "server/generate.py": {
+  "envReads": 1,
+  "fnLines": 1,
+  "history": 4
+ },
+ "server/loop_guard.py": {
+  "envReads": 1
+ },
+ "server/reasoning.py": {
+  "envReads": 1,
+  "history": 1
+ },
+ "server/truss_ctypes.py": {
+  "envReads": 1
+ },
+ "server/words.py": {
+  "envReads": 1,
+  "familyNames": 1
+ },
+ "src/api/api_internal.h": {
+  "envReads": 2
+ },
+ "src/api/truss_c.cu": {
+  "envReads": 4
+ },
+ "src/api/truss_vision.cu": {
+  "familyNames": 2
+ },
+ "src/blocks/attn_ds41.cu": {
+  "dupBlocks": 2,
+  "envReads": 5,
+  "familyNames": 36,
+  "history": 2,
+  "undocumented": 1
+ },
+ "src/blocks/attn_dsa.cu": {
+  "dupBlocks": 1,
+  "history": 3,
+  "undocumented": 1
+ },
+ "src/blocks/attn_dsa.h": {
+  "history": 3
+ },
+ "src/blocks/attn_gqa.cu": {
+  "undocumented": 1
+ },
+ "src/blocks/engram.cu": {
+  "familyNames": 8,
+  "undocumented": 1
+ },
+ "src/blocks/engram.h": {
+  "history": 1
+ },
+ "src/blocks/gdn.cu": {
+  "dupBlocks": 1,
+  "history": 5,
+  "undocumented": 1
+ },
+ "src/blocks/gdn.h": {
+  "dupBlocks": 2,
+  "history": 3
+ },
+ "src/blocks/hc.cu": {
+  "envReads": 2,
+  "undocumented": 1
+ },
+ "src/blocks/head.cu": {
+  "undocumented": 1
+ },
+ "src/blocks/moe.cu": {
+  "undocumented": 1
+ },
+ "src/blocks/ple.cu": {
+  "history": 3,
+  "naming": 1,
+  "undocumented": 1
+ },
+ "src/blocks/ple.h": {
+  "dupBlocks": 1,
+  "history": 4
+ },
+ "src/blocks/ple_reader.cc": {
+  "envReads": 3,
+  "naming": 1,
+  "undocumented": 1
+ },
+ "src/blocks/shortconv.cu": {
+  "undocumented": 1
+ },
+ "src/blocks/shortconv.h": {
+  "dupBlocks": 1
+ },
+ "src/blocks/slot_ptrs.h": {
+  "history": 3,
+  "undocumented": 1
+ },
+ "src/cpu/expert_q4.cc": {
+  "envReads": 14,
+  "fileLines": 557,
+  "naming": 1
+ },
+ "src/cpu/expert_trellis.cc": {
+  "dupBlocks": 3,
+  "envReads": 4,
+  "fileLines": 717
+ },
+ "src/cpu/placement.cc": {
+  "envReads": 1,
+  "undocumented": 1
+ },
+ "src/cpu/placement.h": {
+  "undocumented": 1
+ },
+ "src/engine/block.h": {
+  "history": 5
+ },
+ "src/engine/graph_step.cu": {
+  "naming": 1
+ },
+ "src/engine/limits.h": {
+  "envReads": 2
+ },
+ "src/engine/model.h": {
+  "history": 1
+ },
+ "src/engine/options.cc": {
+  "history": 10
+ },
+ "src/engine/options.h": {
+  "history": 10
+ },
+ "src/engine/pipeline.cu": {
+  "history": 3
+ },
+ "src/engine/pipeline.h": {
+  "history": 5
+ },
+ "src/engine/pipeline_slots.cu": {
+  "envReads": 7,
+  "fnLines": 2
+ },
+ "src/engine/profile.cc": {
+  "envReads": 3
+ },
+ "src/engine/round_trace.h": {
+  "envReads": 1,
+  "history": 3
+ },
+ "src/engine/stage.cu": {
+  "history": 1
+ },
+ "src/engine/stage.h": {
+  "history": 5
+ },
+ "src/engine/stage_seq.cu": {
+  "history": 5
+ },
+ "src/engine/util.cc": {
+  "envReads": 4
+ },
+ "src/engine/util.h": {
+  "naming": 1
+ },
+ "src/formats/gguf.h": {
+  "history": 2
+ },
+ "src/formats/trellis_k.h": {
+  "history": 1
+ },
+ "src/formats/trellis_table.h": {
+  "history": 1
+ },
+ "src/kernels/attn/gqa.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/attn/gqa.cuh": {
+  "history": 2,
+  "undocumented": 1
+ },
+ "src/kernels/conv/short_conv.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/conv/short_conv.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/dense/q8_gemm.cu": {
+  "dupBlocks": 36
+ },
+ "src/kernels/dense/q8_gemm.cuh": {
+  "history": 1
+ },
+ "src/kernels/dense/q8_gemv.cu": {
+  "envReads": 2,
+  "history": 2
+ },
+ "src/kernels/ds41/attn_ops.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/attn_ops.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/engram.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/engram.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/indexer.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/indexer.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/sparse_attn.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/sparse_attn.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/ds41/sparse_attn_tc.cu": {
+  "dupBlocks": 89
+ },
+ "src/kernels/ds41/sparse_attn_tc_16w.cu": {
+  "dupBlocks": 41
+ },
+ "src/kernels/ds41/sparse_attn_tc_async.cu": {
+  "dupBlocks": 76
+ },
+ "src/kernels/ds41/sparse_attn_tc_h32.cu": {
+  "dupBlocks": 60
+ },
+ "src/kernels/dsa/dsa_prefill.cu": {
+  "envReads": 1,
+  "fnLines": 2,
+  "history": 4
+ },
+ "src/kernels/dsa/dsa_prefill.cuh": {
+  "history": 2
+ },
+ "src/kernels/dsa/dsa_prepare.cu": {
+  "history": 6
+ },
+ "src/kernels/dsa/dsa_prepare.cuh": {
+  "history": 3,
+  "undocumented": 1
+ },
+ "src/kernels/dsa/dsa_select.cu": {
+  "envReads": 2,
+  "fnLines": 1,
+  "history": 2
+ },
+ "src/kernels/ffn/ffn_ops.cu": {
+  "envReads": 1,
+  "undocumented": 1
+ },
+ "src/kernels/ffn/ffn_ops.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/gdn/gdn_prefill.cu": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/kernels/gdn/gdn_prefill.cuh": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/kernels/gdn/gdn_prepare.cu": {
+  "history": 2,
+  "undocumented": 1
+ },
+ "src/kernels/gdn/gdn_prepare.cuh": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/kernels/hc/hc_prefill.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/hc/hc_prefill.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/hc/hc_sinkhorn.cu": {
+  "envReads": 2,
+  "undocumented": 1
+ },
+ "src/kernels/hc/hc_sinkhorn.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/moe/moe_prefill.cu": {
+  "dupBlocks": 3
+ },
+ "src/kernels/moe/moe_window.cu": {
+  "dupBlocks": 3,
+  "history": 4
+ },
+ "src/kernels/mtp/mtp_ops.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/mtp/mtp_ops.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/norm/rms_norm.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/norm/rms_norm.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/ple/ple_prefill.cu": {
+  "dupBlocks": 1,
+  "history": 2,
+  "undocumented": 1
+ },
+ "src/kernels/ple/ple_prefill.cuh": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/kernels/reference/ref_norm.cu": {
+  "dupBlocks": 2
+ },
+ "src/kernels/reference/ref_ssm.cu": {
+  "dupBlocks": 2
+ },
+ "src/kernels/reference/ref_trellis.cu": {
+  "dupBlocks": 3
+ },
+ "src/kernels/sampling/argmax.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/sampling/argmax.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/sampling/penalty.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/sampling/penalty.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/sampling/sample.cu": {
+  "dupBlocks": 47,
+  "undocumented": 1
+ },
+ "src/kernels/sampling/sample.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/sampling/spec.cu": {
+  "dupBlocks": 47,
+  "envReads": 1
+ },
+ "src/kernels/sampling/spec.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/spec/rollback.cu": {
+  "undocumented": 1
+ },
+ "src/kernels/spec/rollback.cuh": {
+  "undocumented": 1
+ },
+ "src/kernels/trellis/codec_v2one.cuh": {
+  "dupBlocks": 6
+ },
+ "src/kernels/trellis/dense/gemv_window.cu": {
+  "fnLines": 1,
+  "history": 1
+ },
+ "src/kernels/trellis/dense/reconstruct.cu": {
+  "fnLines": 1
+ },
+ "src/kernels/trellis/mma.cuh": {
+  "history": 1
+ },
+ "src/model/deepseek41/dspark.cu": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/model/deepseek41/dspark.h": {
+  "undocumented": 1
+ },
+ "src/model/deepseek41/dspark_attn.cu": {
+  "dupBlocks": 2,
+  "envReads": 1
+ },
+ "src/model/deepseek41/dspark_draft.cu": {
+  "envReads": 7
+ },
+ "src/model/deepseek41/dspark_weights.cc": {
+  "dupBlocks": 11
+ },
+ "src/model/deepseek41/model.cu": {
+  "envReads": 4,
+  "history": 1
+ },
+ "src/model/deepseek41/model.h": {
+  "dupBlocks": 5
+ },
+ "src/model/deepseek41/weights.cc": {
+  "dupBlocks": 11
+ },
+ "src/model/dense_hybrid/attn.cu": {
+  "history": 1
+ },
+ "src/model/dense_hybrid/attn.h": {
+  "undocumented": 1
+ },
+ "src/model/dense_hybrid/globals.cu": {
+  "naming": 1
+ },
+ "src/model/dense_hybrid/model.cu": {
+  "dupBlocks": 5,
+  "naming": 1
+ },
+ "src/model/dense_hybrid/model.h": {
+  "dupBlocks": 4
+ },
+ "src/model/dense_hybrid/weights.cc": {
+  "history": 1
+ },
+ "src/model/lfm2moe/model.cu": {
+  "dupBlocks": 6
+ },
+ "src/model/lfm2moe/model.h": {
+  "dupBlocks": 9
+ },
+ "src/model/qwen4exp/model.cu": {
+  "dupBlocks": 1,
+  "history": 3,
+  "naming": 1
+ },
+ "src/model/qwen4exp/mtp.cu": {
+  "envReads": 1,
+  "history": 1,
+  "naming": 1
+ },
+ "src/model/qwen4exp/mtp.h": {
+  "history": 1
+ },
+ "src/model/qwen4exp/mtp_draft.cu": {
+  "envReads": 1
+ },
+ "src/model/qwen4exp/reference.cu": {
+  "dupBlocks": 1
+ },
+ "src/model/qwen4exp/vision/vit.cu": {
+  "history": 1,
+  "undocumented": 1
+ },
+ "src/model/qwen4exp/vision/vit.h": {
+  "undocumented": 1
+ },
+ "src/runtime/cold_keep.cc": {
+  "envReads": 1,
+  "undocumented": 1
+ },
+ "src/runtime/cold_keep.h": {
+  "history": 1
+ },
+ "src/runtime/cpu_tier.cc": {
+  "history": 2
+ },
+ "src/runtime/doorbell.cu": {
+  "history": 2
+ },
+ "src/runtime/doorbell.cuh": {
+  "history": 2,
+  "undocumented": 1
+ },
+ "src/runtime/expert_store.cu": {
+  "envReads": 9,
+  "fnLines": 1,
+  "history": 4,
+  "naming": 1
+ },
+ "src/runtime/expert_store.h": {
+  "history": 15
+ },
+ "src/runtime/expert_store_plan.cu": {
+  "envReads": 1,
+  "history": 1
+ },
+ "src/runtime/expert_store_ring.cu": {
+  "envReads": 3,
+  "fileLines": 524,
+  "history": 13
+ },
+ "src/runtime/moe_driver.cu": {
+  "envReads": 4,
+  "history": 1
+ },
+ "src/runtime/moe_exec.cu": {
+  "envReads": 3,
+  "history": 8,
+  "naming": 1
+ },
+ "src/runtime/moe_exec.h": {
+  "history": 9
+ },
+ "src/runtime/moe_exec_state.h": {
+  "history": 2
+ },
+ "src/runtime/moe_paths.cu": {
+  "envReads": 1,
+  "history": 4
+ },
+ "src/runtime/moe_serve.cu": {
+  "envReads": 2,
+  "fnLines": 1,
+  "history": 9
+ },
+ "tests/layer/ds41_attn_parity.cu": {
+  "fnLines": 1
+ },
+ "tests/layer/ds41_stage_dump.cu": {
+  "envReads": 1
+ },
+ "tests/layer/qwen4exp_dsa_long.cu": {
+  "fnLines": 1
+ },
+ "tests/layer/qwen4exp_forward.cu": {
+  "envReads": 2,
+  "fileLines": 509,
+  "fnLines": 1
+ },
+ "tests/layer/qwen4exp_parity.cu": {
+  "fnLines": 1
+ },
+ "tests/server/checkpoint_reuse_test.py": {
+  "history": 1
+ },
+ "tests/server/slot_serving_test.py": {
+  "envReads": 3
+ },
+ "tests/server/vision_api_test.py": {
+  "envReads": 5
+ },
+ "tests/server/word_repeat_test.py": {
+  "envReads": 1
+ },
+ "tests/unit/codec_v2one_test.cu": {
+  "history": 1
+ },
+ "tests/unit/cpu_expert_test.cc": {
+  "envReads": 2
+ },
+ "tests/unit/cpu_trellis_test.cc": {
+  "envReads": 2,
+  "fnLines": 1
+ },
+ "tests/unit/frac_decode_test.cu": {
+  "history": 1
+ },
+ "tests/unit/gemm_piece_test.cu": {
+  "fnLines": 1
+ },
+ "tests/unit/gqa_attn_test.cu": {
+  "fnLines": 1
+ },
+ "tests/unit/moe_prefill_test.cu": {
+  "envReads": 1
+ },
+ "tests/unit/moe_window_test.cu": {
+  "envReads": 2,
+  "fnLines": 1
+ },
+ "tests/unit/q8_gemm_test.cu": {
+  "fnLines": 1
+ },
+ "tests/unit/trellis_dense_test.cu": {
+  "envReads": 1,
+  "fnLines": 1
+ },
+ "tools/codec-lab/proto_v2one.cuh": {
+  "dupBlocks": 6
+ },
+ "tools/cpu/callshape.cc": {
+  "fnLines": 1
+ },
+ "tools/lanes/lane_proxy.py": {
+  "fnLines": 1,
+  "history": 8
+ },
+ "tools/lanes/quality.py": {
+  "history": 9
+ },
+ "tools/lanes/union.py": {
+  "history": 1
+ },
+ "tools/lanes/w2_part1_analysis.py": {
+  "envReads": 1,
+  "history": 1
+ },
+ "tools/tk-bench/arms.py": {
+  "envReads": 4,
+  "history": 1
+ },
+ "tools/tk-bench/ceiling.cu": {
+  "history": 1
+ },
+ "tools/tk-bench/cpu_quant.cc": {
+  "history": 1
+ },
+ "tools/tk-bench/cpu_vs_ref.cc": {
+  "envReads": 2,
+  "fnLines": 1,
+  "history": 5
+ },
+ "tools/tk-bench/decode.cu": {
+  "dupBlocks": 1,
+  "envReads": 5,
+  "history": 1
+ },
+ "tools/tk-bench/dense_greedy.cu": {
+  "dupBlocks": 1,
+  "envReads": 1,
+  "history": 1
+ },
+ "tools/tk-bench/ds41_slice.cu": {
+  "envReads": 4
+ },
+ "tools/tk-bench/dsa_mq_bench.cu": {
+  "envReads": 1,
+  "history": 1
+ },
+ "tools/tk-bench/g128_gemm_bench.cu": {
+  "dupBlocks": 37,
+  "history": 1
+ },
+ "tools/tk-bench/graph_probe.cu": {
+  "fnLines": 1
+ },
+ "tools/tk-bench/hc_bench.cu": {
+  "fnLines": 1
+ },
+ "tools/tk-bench/moe_trace.cu": {
+  "fnLines": 1
+ },
+ "tools/tk-bench/prefill.cu": {
+  "envReads": 1
+ },
+ "tools/tk-bench/profile.cu": {
+  "dupBlocks": 3,
+  "envReads": 1
+ },
+ "tools/tk-bench/q8_gemm_bench.cu": {
+  "dupBlocks": 165,
+  "fileLines": 695
+ },
+ "tools/tk-bench/qk_decode_check.cu": {
+  "history": 1
+ },
+ "tools/tk-bench/router_bench.cu": {
+  "fnLines": 1
+ },
+ "tools/tk-bench/spec.cu": {
+  "dupBlocks": 3,
+  "envReads": 14,
+  "fileLines": 610,
+  "fnLines": 1
+ },
+ "tools/tk-bench/xslot.cu": {
+  "envReads": 8,
+  "fileLines": 1049,
+  "fnLines": 1,
+  "history": 37
+ },
+ "tools/tk-pack/ds41_dense.py": {
+  "dupBlocks": 3,
+  "fnLines": 1
+ },
+ "tools/tk-pack/ds41_dense_x3.py": {
+  "dupBlocks": 5
+ },
+ "tools/tk-pack/ds41_dspark.py": {
+  "dupBlocks": 3
+ },
+ "tools/tk-pack/ds41_experts.py": {
+  "dupBlocks": 5
+ },
+ "tools/tk-pack/ds41_hf_upload.py": {
+  "envReads": 2
+ },
+ "tools/tk-pack/inspect.cc": {
+  "envReads": 1
+ },
+ "tools/tk-parity/ds41_kl.cu": {
+  "envReads": 4
+ },
+ "tools/tk-parity/kl_vs_base.cu": {
+  "envReads": 7,
+  "fnLines": 1
+ }
+}

@@ -90,6 +90,28 @@ describe it are superseded by this section.
 - NaN-fill outputs and workspaces before the call (rule 13).
 - Exit code is the verdict; print one line per case with the error and the timing.
 
+## Structure check (enforced, ratcheted; user 2026-11-13)
+
+`python3 -I tools/structure_check.py` checks the measurable rules of this page in ~0.5 s; the git pre-commit hook
+runs it, so a commit that adds a violation does not land. `tools/structure_baseline.json` holds what was already
+there on 11-13: those counts may only go DOWN. New files must be clean.
+
+| rule | limit | why |
+|---|---|---|
+| `fileLines` | 500 lines (`src/kernels/` 800) | one responsibility per file |
+| `fnLines` | functions <= 120 lines | one named step per function, easy to debug |
+| `dupBlocks` | no 6-line block that also appears elsewhere | shared code goes in one function / block / template |
+| `envReads` | `getenv` / `os.environ` only in `src/engine/options.cc` (C++) and `server/config.py` (Python) | **one source of truth per knob**: an option is a field of `Options`, read once, passed down; never a second read path |
+| `familyNames` | no model-family name in `src/engine,runtime,blocks,api` or `server/` | those layers stay family-agnostic (`docs/ENGINE.md`) |
+| `history` | no dates, "planner", step ids (I10b, E7) in comments | history lives in git, TRACKER.md, docs/lanes |
+| `naming` | C++ functions `snake_case` | one naming scheme (below) |
+| `undocumented` | every `src/` file named on a `docs/reference/*.md` page | docs-first rule |
+
+- `--report` lists every file with its counts and its long functions; use it to pick cleanup work.
+- After a cleanup, `--update` lowers the baseline (it never raises a count). `--init` is a one-time bootstrap.
+- Touching a grandfathered file: leave it no worse; fix what you touch when it is cheap (move a getenv into
+  `Options`, extract the duplicated block).
+
 ## Naming
 
 - `namespace truss`, one sub-namespace per op (`truss::moe`). Types `CamelCase`, functions and variables

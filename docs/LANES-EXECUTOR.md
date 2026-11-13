@@ -5,6 +5,11 @@ You are the executor: you code and measure; you do not change the plan's goals o
 
 ## Rules (every stage)
 
+- **CLEAN CODE GATE (user 11-13).** The pre-commit hook runs `python3 -I tools/structure_check.py` (docs/CODE.md
+  "Structure check"): no new duplicate blocks, no getenv outside `src/engine/options.cc` (add an `Options` field),
+  no family names in engine/runtime/blocks/api/server, no dates/step ids in comments, functions <= 120 lines,
+  snake_case, every new src file on a docs/reference page. A failing commit is fixed, never `--no-verify`, never
+  `--init`/hand-edited baseline.
 - **NO SUBAGENTS (HARD RULE, user 11-13).** The brain server has one sequence slot. Each subagent evicts the main session's prompt cache: reuse drops to 0, every turn re-reads ~90K tokens and waits 40-100 s for the slot. Work alone in one session.
 - **HOST SAFETY (HARD RULE, user 11-13). This box is a Vast host with paying renters. A stall hurts its reputation.**
   On 11-13 at 05:18 an inline `python3 - <<EOF` GGUF header scan with no cap ran `f.read(u64())` on the 48 GB model.
