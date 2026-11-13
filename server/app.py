@@ -380,6 +380,8 @@ def main():
     ap.add_argument("--cpu-dir", default=None, help="CPU expert tier (q4s files); needs --expert-usage")
     ap.add_argument("--cpu-share", type=float, default=0.5)
     ap.add_argument("--cpu-threads", type=int, default=12)
+    ap.add_argument("--batch-slots", action="store_true", help="one engine pass per decode round, a row of every ready "
+                    "sequence (server/batch.py); off: every request steps its own slot, exactly as before")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--name", default="flash-next-truss")

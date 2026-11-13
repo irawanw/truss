@@ -101,7 +101,7 @@ class Model:
     def __init__(self, gguf_path: str, n_ctx: int, max_chunk: int, expert_usage: str | None = None,
                  mtp: str | None = None, drafts: int = 3, cpu_dir: str | None = None, cpu_share: float = 0.5,
                  cpu_threads: int = 12, draft_vocab: str | None = None, draft_min_p: float = 0.5,
-                 lib_path: str = _DEFAULT_LIB):
+                 batch_decode: bool = False, lib_path: str = _DEFAULT_LIB):
         lib = ctypes.CDLL(os.path.abspath(lib_path))
         c_int, c_i64, p = ctypes.c_int, ctypes.c_int64, ctypes.c_void_p
         i32p, f32p = ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(ctypes.c_float)
@@ -163,11 +163,18 @@ class Model:
             "truss_vision_close": (None, [p]),
             "truss_vision_width": (c_int, [p]),
             "truss_vision_forward": (c_int, [p, f32p, c_int, c_int, f32p]),
+            "truss_xrows_ready": (c_int, [p, i32p, i32p, c_int, i32p, f32p]),
+            "truss_decode_rows": (c_int, []),
+            "truss_prefer_xslot": (None, [c_int, c_int]),
         }.items():
             fn = getattr(lib, name, None)
             if fn is not None:
                 fn.restype, fn.argtypes = res, args
         self._lib = lib
+        if batch_decode:   # the cross-slot decode pass, for every model this process opens from here
+            fn = getattr(lib, "truss_prefer_xslot", None)
+            if fn is not None:
+                fn(1, 0)   # mixer 0: the per-row state path, which every family runs
         prm = lib.truss_default_params()
         enc = lambda v: v.encode() if v else None   # noqa: E731
         prm.n_ctx, prm.max_chunk, prm.expert_usage = n_ctx, max_chunk, enc(expert_usage)
@@ -375,6 +382,24 @@ class Model:
         self._check(self._lib.truss_eval_argmax_s(self._m, slot, arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
                                                   len(arr), ctypes.byref(out)))
         return out.value
+
+    def decode_rows(self) -> int:
+        """The largest batched decode step the engine takes; 0 when this library has no cross-slot call at all."""
+        fn = getattr(self._lib, "truss_decode_rows", None)
+        return fn() if fn is not None else 0
+
+    def xrows_ready(self, slots, tokens) -> list:
+        """ONE decode pass for several sequences: tokens[i] goes to sequence slots[i] at that sequence's own position
+        and every one of them advances by one. Returns each row's greedy token. Needs batch_decode when opened."""
+        sl, tk = np.ascontiguousarray(slots, dtype=np.int32), np.ascontiguousarray(tokens, dtype=np.int32)
+        if len(sl) != len(tk) or not len(sl):
+            raise ValueError("xrows_ready: one token per slot")
+        out = np.empty(len(sl), dtype=np.int32)
+        self._check(self._lib.truss_xrows_ready(
+            self._m, tk.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            sl.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), len(sl),
+            out.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), None))
+        return out.tolist()
 
     def eval_sample_s(self, slot: int, tokens, sp: Sampling) -> int:
         arr = np.ascontiguousarray(tokens, dtype=np.int32)

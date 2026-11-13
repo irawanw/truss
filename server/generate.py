@@ -137,6 +137,12 @@ class EngineGenerate:
                     tokens = tokens[-1:]
                 if sp is not None and sp.penalized:
                     sp.set_history(counted())   # truss_eval_sample counts history as given: the fed tokens are in it
+                if self.batch and self.batch.rows and sp is None and len(tokens) == 1:
+                    # sp is None means greedy: this is one decode row, so the batch owner runs it beside the other
+                    # ready lanes and returns this slot's token. Prompts and sampled rows never come here.
+                    tok = self.batch.step(slot.idx, tokens[0])
+                    slot.pos = self.model.position_s(slot.idx)   # what Engine.call does after any engine call
+                    return tok
                 return (self.call(slot, self.model.eval_argmax, tokens) if greedy
                         else self.call(slot, self.model.eval_sample, tokens, sp))
 

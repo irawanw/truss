@@ -6,6 +6,7 @@ import threading
 import time
 from fastapi import HTTPException
 from server.chat import Chat
+from server.batch import Batcher
 from server.vision import Tower
 from server.truss_ctypes import Model
 from server.engine_debug import EngineDebug
@@ -27,7 +28,7 @@ class Engine(EngineGenerate, EngineDebug):
         tok_thread.start()
         self.model = Model(a.model, a.n_ctx, a.chunk, a.expert_usage, mtp=a.mtp, drafts=a.drafts, cpu_dir=a.cpu_dir,
                            cpu_share=a.cpu_share, cpu_threads=a.cpu_threads, draft_vocab=a.draft_vocab,
-                           draft_min_p=a.draft_min_p)
+                           draft_min_p=a.draft_min_p, batch_decode=getattr(a, "batch_slots", False))
         tok_thread.join()
         if "c" not in chat:
             raise RuntimeError(f"tokenizer {a.tokenizer} failed to load (see the thread's traceback above)")
@@ -47,7 +48,7 @@ class Engine(EngineGenerate, EngineDebug):
         self.allow_local_images = getattr(a, "allow_local_images", False)
         self.vision = Tower(a.mmproj, a.mmproj_device) if getattr(a, "mmproj", None) else None
         self.dump_dir = a.dump_dir
-        self.init_sequences(a.chunk)   # one record per sequence + the two fair gates (see below)
+        self.init_sequences(a.chunk, getattr(a, "batch_slots", False))   # one record per sequence + the two fair gates
         self.im_start = self.chat.token_id("<|im_start|>")
         if self.ds41:   # DeepSeek's turn marker: the prompt-end checkpoint sits before the last <｜Assistant｜>
             from server import encoding as ds_enc
@@ -70,7 +71,7 @@ class Engine(EngineGenerate, EngineDebug):
 
     # ------------------------------------------------------------------ the sequences
 
-    def init_sequences(self, chunk=8192):
+    def init_sequences(self, chunk=8192, batch_slots=False):
         """One record per engine sequence plus the two fair gates. __init__ calls it after the model loads; the
         host-only tests call it on a bare Engine whose model is a fake."""
         self.n_slots = max(1, getattr(self.model, "slots", 1))   # truss_slots(), 1 without TRUSS_SLOTS
@@ -94,6 +95,11 @@ class Engine(EngineGenerate, EngineDebug):
         self.engine_slots = self.n_slots > 1 and hasattr(self.model, "spec_step_sampled_s")
         self.prefill_piece = 0 if self.engine_slots else int(os.environ.get("TRUSS_PREFILL_PIECE", chunk))
         self.last_rounds = 0
+        # --batch-slots: one engine pass per round carrying a row of every ready sequence (server/batch.py), and the
+        # model above was opened with that same flag. Default off; and an older libtruss has no cross-slot call, in
+        # which case the batcher batches nothing by itself and every lane keeps its own per-slot rounds.
+        self.batch = Batcher(self.model, self.log, lambda: sum(1 for s in self.slots if s.busy)) \
+            if batch_slots else None
 
     @property
     def cached(self):

@@ -20,3 +20,18 @@
    and let the rest wait a round rather than failing the pass.
 8. Keep a fallback: if a family has no cross-slot path the owner retries that round one slot at a time, so the server degrades
    to today's behaviour instead of dropping requests.
+
+## I16 state (implementation running; this is the resume note)
+
+Built: `truss_xrows_ready` + `truss_decode_rows` + `truss_prefer_xslot` in src/api/truss_c.cu (uncommitted, golden
+pending); bindings optional in server/truss_ctypes.py; `--batch-slots` (default off) in server/app.py ->
+Engine.init_sequences -> server/batch.py (one owner thread, a ready queue, greedy single-token rows only, drafts=0,
+prompts and sampled rows stay per-slot); the hook is server/generate.py's step(). Gates measured on GPU 1, 8 slots x
+5120, chunk 4096, 256 tokens: option OFF is byte-identical to the old code on all 19 texts (gate 1 PASS); ON gives
+decode C=8 14.40 s / 142.25 tok/s against C=1 8.31 s / 30.81 = 4.59x, mix C=8 35.72 s / 50.51 against the same
+lanes run one at a time 80.39 s / 22.44 = 2.25x, 0 fallback lines. OPEN DEFECT: decode-only shape (8 lanes, SAME
+139-token prompt) - 1 lane's text differs from its C=1 text from the FIRST token, decode after it fine; it moved
+between runs (lane 7 in window C, lane 1 in two of three window E runs; once clean) so it is a timing race, and the
+planner's H4 is that the prompt pass's logits row (m->logits, one per model; small_.res, one per stage) is rewritten
+by an xrows round before that lane's first token is read. Next: stagger the lanes to confirm the overlap is the
+trigger, then keep a batch round from starting while another slot is reading its prompt, re-measure the mix.
