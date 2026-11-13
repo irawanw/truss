@@ -37,7 +37,12 @@ struct Config {
     int kv_all() const { return n_head_kv * head_dim; }
     int attn_layers() const;
 
-    blocks::GdnDims gdn_dims() const { return { d_model, ssm_groups, ssm_v_heads, ssm_state, ssm_conv, rms_eps }; }
+    // This architecture's gated output norm is norm(core) * gamma * silu(z) - measured against the reference engine
+    // stage by stage - where the kernel's default gate is the bare sigmoid.
+    blocks::GdnDims gdn_dims() const
+    {
+        return { d_model, ssm_groups, ssm_v_heads, ssm_state, ssm_conv, rms_eps, true };
+    }
     static Config from_gguf(const gguf::File & f);
 };
 

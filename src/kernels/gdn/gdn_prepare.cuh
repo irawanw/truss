@@ -2,7 +2,8 @@
 // dense GEMMs run by the caller):
 //   prepare      qkv (raw projection) -> causal depthwise conv + silu, carried across chunks by conv_state ->
 //                q, k l2-normed per key head, v; alpha, beta (raw) -> g = softplus(alpha + dt_bias) a, beta = sigmoid
-//   output_norm  core -> RMSNorm per value head * gamma * sigmoid(z) -> fp16 (the out projection's input)
+//   output_norm  core -> RMSNorm per value head * gamma * gate(z) -> fp16 (the out projection's input). gate is
+//                silu when Dims::silu_gate is set (PAW / Qwen3-Next hybrid) and bare sigmoid otherwise.
 // Channel order of qkv: q [Hk][S], k [Hk][S], v [Hv][S].
 #pragma once
 #include <cuda_fp16.h>
@@ -12,6 +13,7 @@ namespace truss::gdn {
 
 struct Dims {
     int Hk, Hv, S, K;   // key heads, value heads, head size, conv kernel
+    bool silu_gate = false;   // the output gate multiplies by z as well as by sigmoid(z)
     __host__ __device__ int channels() const { return (2 * Hk + Hv) * S; }
 };
 

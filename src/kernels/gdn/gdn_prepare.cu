@@ -70,9 +70,10 @@ __global__ void gates_kernel(const float * alpha, const float * beta_raw, const 
     beta[i] = sigmoid(beta_raw[i]);
 }
 
-// one warp per (token, value head)
+// one warp per (token, value head). The gate is sigmoid(z), times z itself when silu_gate: which of the two a model
+// wants is a property of the family, not of this kernel (PAW / Qwen3-Next uses silu).
 __global__ void output_norm_kernel(const float * core, const float * z, const float * gamma, int rows, int S,
-                                   float eps, half * out16)
+                                   float eps, bool silu_gate, half * out16)
 {
     const int r = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32, lane = threadIdx.x % 32;
     if (r >= rows) return;
@@ -81,8 +82,10 @@ __global__ void output_norm_kernel(const float * core, const float * z, const fl
     for (int i = lane; i < S; i += 32) acc += x[i] * x[i];
     for (int o = 16; o; o /= 2) acc += __shfl_xor_sync(0xffffffffu, acc, o);
     const float inv = rsqrtf(acc / S + eps);
-    for (int i = lane; i < S; i += 32)
-        out16[(size_t) r * S + i] = __float2half(x[i] * inv * gamma[i] * sigmoid(z[(size_t) r * S + i]));
+    for (int i = lane; i < S; i += 32) {
+        const float zv = z[(size_t) r * S + i];
+        out16[(size_t) r * S + i] = __float2half(x[i] * inv * gamma[i] * sigmoid(zv) * (silu_gate ? zv : 1.f));
+    }
 }
 
 // I5 (Options::xslot + xslot_mixer): the same conv for a cross-slot decode pass. Row t is the ONLY new row of slot
@@ -151,7 +154,8 @@ void prepare_rows(const Dims & d, const float * qkv, const float * conv_w, float
 void output_norm(const Dims & d, const float * core, const float * z, const float * gamma, int T, float eps,
                  half * out16, cudaStream_t stream)
 {
-    output_norm_kernel<<<grid((int64_t) T * d.Hv * 32), THREADS, 0, stream>>>(core, z, gamma, T * d.Hv, d.S, eps, out16);
+    output_norm_kernel<<<grid((int64_t) T * d.Hv * 32), THREADS, 0, stream>>>(core, z, gamma, T * d.Hv, d.S, eps,
+                                                                              d.silu_gate, out16);
     TRUSS_CUDA(cudaGetLastError());
 }
 

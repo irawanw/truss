@@ -54,7 +54,7 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     Slot & L = s_[slot];
     Scratch & sc = *g.sc;
     const size_t m = sc.mark();
-    const gdn::Dims dm{ d_.groups, d_.v_heads, d_.state, d_.conv };
+    const gdn::Dims dm{ d_.groups, d_.v_heads, d_.state, d_.conv, d_.silu_gate };
     const int kd = d_.key_dim(), vd = d_.value_dim(), Hv = d_.v_heads;
     float * qkv = sc.alloc((size_t) T * d_.conv_dim()), * z = sc.alloc((size_t) T * vd);
     float * alpha = sc.alloc((size_t) T * Hv), * beta_raw = sc.alloc((size_t) T * Hv);
@@ -166,7 +166,7 @@ void Gdn::accept(engine::Stage & st, int slot, int n, const engine::Window & w)
     if (n == 0) return;   // 0 rows would launch the prepare and the delta rule on an empty grid
     Scratch & sc = *g.sc;
     const size_t m = sc.mark();
-    const gdn::Dims dm{ d_.groups, d_.v_heads, d_.state, d_.conv };
+    const gdn::Dims dm{ d_.groups, d_.v_heads, d_.state, d_.conv, d_.silu_gate };
     const int kd = d_.key_dim(), vd = d_.value_dim(), Hv = d_.v_heads;
     float * q = sc.alloc((size_t) n * kd), * k = sc.alloc((size_t) n * kd), * v = sc.alloc((size_t) n * vd);
     float * gt = sc.alloc((size_t) n * Hv), * beta = sc.alloc((size_t) n * Hv), * core = sc.alloc((size_t) n * vd);

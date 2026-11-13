@@ -19,6 +19,7 @@ namespace truss::blocks {
 struct GdnDims {
     int d_model, groups, v_heads, state, conv;
     float eps;
+    bool silu_gate = false;   // the output gate is silu(z), not sigmoid(z): a property of the model family
     int key_dim() const { return state * groups; }
     int value_dim() const { return state * v_heads; }
     int conv_dim() const { return 2 * key_dim() + value_dim(); }
