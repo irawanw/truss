@@ -33,19 +33,25 @@ PAIRS = [
 
 
 def passes(path):
-    """Group a dump into one list per forward: a group ends where a stage id repeats."""
-    out, cur, seen = [], {}, set()
+    """Group a dump into one list per forward. The first stage of the file's sequence (1 in the reference dump, 2 in
+    ours) opens a pass, but only at the start of its run - a stage carrying several rows (the projection and the conv
+    pairs keep the last four rows of the pass) is one stage, not several passes."""
+    rows, first = [], None
     with open(path) as f:
         for line in f:
             p = line.split()
             if len(p) < 3:
                 continue
-            st, row, vals = int(p[0]), int(p[1]), [float(x) for x in p[2:]]
-            if st in seen:
-                out.append(cur)
-                cur, seen = {}, set()
-            seen.add(st)
-            cur[st] = (row, vals)   # last row wins: the dumps keep the last rows of the pass
+            st = int(p[0])
+            first = st if first is None else min(first, st)
+            rows.append((st, int(p[1]), [float(x) for x in p[2:]]))
+    out, cur, prev = [], {}, None
+    for st, row, vals in rows:
+        if st == first and prev is not None and prev != first:
+            out.append(cur)
+            cur = {}
+        cur[st] = (row, vals)   # last row wins: the dumps keep the last rows of the pass
+        prev = st
     if cur:
         out.append(cur)
     return out
