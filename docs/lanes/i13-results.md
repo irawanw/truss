@@ -250,7 +250,38 @@ which is expected and does not change the result). **Remaining:** finish the `tq
 4 steps there with `TQLLM_LAYER_DUMP`, and run `cmp_layers.py` — the first layer under cosine 0.999 is the bug, and
 the mixer-vs-FFN split of that layer is the next line of the same script.
 
+## M1f — the curve: layer 0 diverges, and the embedding is not the cause
+
+Same prompt through both engines (`/tmp/lanes/quality/P1/lane_2.txt`, which tqLLM tokenizes to **exactly the 1696 ids**
+in `/tmp/lanes/w1/in/P1_lane_2.i32`, so the two sequences are identical by construction), last row (position 1695):
+
+| pair | cosine | rel-L2 |
+|---|---|---|
+| TRUSS after layer 0 vs tqLLM row 1 (input of layer 1) | **0.4541** | 89.3% |
+| layer 1 | 0.8761 | 65.6% |
+| layers 2-6 | 0.83 - 0.95 | 92 - 135% |
+| layers 60-63 | 0.44 - 0.58 | 89 - 123% |
+| head input (TRUSS after layer 63 = tqLLM row 64) | 0.5809 | 122.7% |
+
+The first pair is already under the gate, so the divergence is in **layer 0** (a Gated DeltaNet layer), not something
+accumulated over the network; everything downstream is that error propagating.
+
+**Is it the embedding?** No. `tk-qk-check <model> row token_embd.weight 71093` builds the engine's Q8 table over a
+one-row view of the tensor (legal because the Q4_K super-blocks are row-aligned: 5120 % 256 == 0) and writes the row
+the engine's `q8_rows` gather would produce for the last prompt token id. Against tqLLM's row 0 — which *is* its
+layer-0 input, the embedding — that row gives **cosine 0.9999809, rel-L2 0.62%**, norms 1.12501 vs 1.12537. 0.62% is
+the Q8 requantization cost documented in `src/model/dense_hybrid/globals.cuh`, not a bug. So the gather, the Q4_K
+decode and the row indexing are right, and **layer 0's mixer is where the two engines part**.
+
+**Splitting mixer from FFN inside layer 0** needs two more dump points in the reference (its `M` after the mixer
+residual and `X` after the FFN residual) and a matching TRUSS-side split; the single-token case, which isolates the
+GDN recurrence from the chunked prefill scan, needs CUDA-graph capture off in the reference server: the hook's D2H
+copy is illegal inside a captured graph (`generation failed: operation not permitted when stream is capturing`) and
+that is why the 1696-token prefill dumped fine (prefill is not captured) while a 1-token request produced nothing.
+`--graph-cache 0` is the switch being tried.
+
 ## M2 — not started, blocked on M1 correctness.
+
 
 
 

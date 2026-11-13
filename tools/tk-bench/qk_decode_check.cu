@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
@@ -146,6 +147,44 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
                 std::sqrt(sum_ref2), std::sqrt(sum_eng2));
 }
 
+// The engine's embedding row for ONE token id. The Q4_K / Q5_K super-blocks are row-aligned (in % QK_K == 0), so a
+// one-row view of the tensor is a legal sub-tensor and the table built over it holds exactly what the engine's
+// q8_rows gather writes for that id. Compared against the reference engine's layer-0 input row, this separates the
+// embedding from layer 0's mixer - which the per-layer curve alone cannot do.
+void dump_row(const gguf::File & f, const char * name, int idx, const char * path, cudaStream_t s)
+{
+    const gguf::Tensor * t = f.find(name);
+    if (!t) throw std::runtime_error(std::string("no tensor ") + name);
+    const int in = (int) t->shape[0], out = (int) (t->elements() / t->shape[0]);
+    if (idx < 0 || idx >= out) throw std::runtime_error("row index outside the tensor");
+    const uint64_t row_bytes = t->bytes / out;
+
+    gguf::Tensor v = *t;
+    v.shape = { in, 1 };
+    v.bytes = row_bytes;
+    v.data = t->data + (uint64_t) idx * row_bytes;
+
+    dense_hybrid::Q8Table tab = dense_hybrid::build_q8_table(&v, s);
+    std::vector<int8_t> q(in);
+    std::vector<half> d(in / 32);
+    TRUSS_CUDA(cudaMemcpy(q.data(), tab.q, q.size(), cudaMemcpyDeviceToHost));
+    TRUSS_CUDA(cudaMemcpy(d.data(), tab.d, d.size() * sizeof(half), cudaMemcpyDeviceToHost));
+    tab.clear();
+
+    std::ofstream o(path);
+    if (!o) throw std::runtime_error(std::string("cannot write ") + path);
+    o.precision(7);
+    o << idx << " 0";   // the shape the LayerHook dump uses: "<id> <row> v..."
+    double n2 = 0;
+    for (int i = 0; i < in; ++i) {
+        const float w = (float) q[i] * __half2float(d[i / 32]);
+        n2 += (double) w * w;
+        o << ' ' << w;
+    }
+    o << '\n';
+    std::printf("%s row %d: engine norm %.5f -> %s\n", name, idx, std::sqrt(n2), path);
+}
+
 // ---- the trellis matrices: does the engine's decode of a real matrix of THIS file match the codec definition?
 //
 // blocks::Linear reads a trellis matrix two ways: the window GEMV (decode, <= 16 rows) transforms the activation and
@@ -263,11 +302,16 @@ int main(int argc, char ** argv)
         return 2;
     }
     const bool mats = argc > 2 && std::string(argv[2]) == "mats";
+    const bool rowmode = argc > 2 && std::string(argv[2]) == "row";
     const int rows = argc > 3 && argv[2][0] >= '0' && argv[2][0] <= '9' ? std::atoi(argv[2]) : 4;
     try {
         TRUSS_CUDA(cudaSetDevice(0));
         const auto f = gguf::File::open(argv[1]);
-        if (mats) {
+        if (rowmode) {
+            if (argc < 6)
+                throw std::runtime_error("usage: " + std::string(argv[0]) + " <model.gguf> row <tensor> <index> <out>");
+            dump_row(*f, argv[3], std::atoi(argv[4]), argv[5], 0);
+        } else if (mats) {
             std::printf("# %s: trellis_dense::reconstruct (both Hadamards folded in) vs the bitstream reference "
                         "ref::trellis_dequant with the activation-side and output-side transform applied on the CPU\n",
                         argv[1]);

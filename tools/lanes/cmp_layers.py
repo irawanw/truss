@@ -6,10 +6,10 @@ layer l and one extra line at layer n_layer (the stream the head reads); TRUSS w
 TRUSS's layer l is tqLLM's layer l+1, and TRUSS's last layer is tqLLM's n_layer line. A pass is one forward: the
 prompt, then one line set per decoded token, in order, in both files.
 
-Usage: cmp_layers.py --truss FILE --tqllm FILE [--pass N] [--cos 0.999] [--head]
+Usage: cmp_layers.py --truss FILE --tqllm FILE [--pass N] [--cos 0.999] [--layers 64]
+                     [--truss-lines 64] [--tqllm-lines 65]
   --pass 0 is the prompt pass, 1.. are the decoded tokens (both engines count the same way).
-  --head compares the final line of each (the stream the head reads) as well.
-Prints one row per layer and stops summarising at the first layer under the cosine gate.
+Prints the whole curve, one row per layer, and names the first layer under the cosine gate.
 """
 import argparse
 import math
@@ -63,13 +63,11 @@ def main():
     first_bad = None
     for l in range(args.layers):
         cos, rel = cmp(t[l][1], x[l + 1][1])
-        if first_bad is None:
-            print(f"  layer {l:2d}  cos {cos:.6f}  rel-L2 {rel * 100:7.3f}%")
         if cos < args.cos and first_bad is None:
             first_bad = l
-            print(f"  layer {l:2d}  cos {cos:.6f}  rel-L2 {rel * 100:7.3f}%   <-- first under {args.cos}")
+        print(f"  layer {l:2d}  cos {cos:9.6f}  rel-L2 {rel * 100:8.3f}%{'  <-- first under gate' if l == first_bad else ''}")
     cos, rel = cmp(t[-1][1], x[-1][1])
-    print(f"  head input   cos {cos:.6f}  rel-L2 {rel * 100:7.3f}%")
+    print(f"  head input   cos {cos:9.6f}  rel-L2 {rel * 100:8.3f}%   (TRUSS after layer {args.layers - 1} = tqLLM row {args.layers})")
     print("first layer under the gate:", "none - the streams agree everywhere" if first_bad is None else first_bad)
 
 
