@@ -280,7 +280,95 @@ copy is illegal inside a captured graph (`generation failed: operation not permi
 that is why the 1696-token prefill dumped fine (prefill is not captured) while a 1-token request produced nothing.
 `--graph-cache 0` is the switch being tried.
 
-## M2 — not started, blocked on M1 correctness.
+## M1g — the root cause: the gated norm applied the bare sigmoid (planner steer 11:57)
+
+The stage dump (both engines, layer 0, the same 1696-token prefill, the last row) localised the divergence to one
+kernel. Before the fix:
+
+| stage | cosine | reading |
+|---|---|---|
+| qkv projection | 0.999990 | in-norm, the fused projection and the `q \| k \| v` split order agree |
+| gate `z` | 0.999964 | agrees |
+| conv `q` / conv `k` | 0.8895 / 0.5339 | dump-point mismatch, see below |
+| conv `v` | 0.999996 | the conv's tap order and its SiLU are right |
+| delta-rule core | 0.999994 | agrees |
+| **gated RMSNorm** | **-0.9477** | same core and same `z` in, near-opposite vector out |
+| **mixer output** | **-0.9798** | and 3.15x too small (norm 4.60 against 14.51) |
+
+Per value head the outputs still matched their own index (no permutation), but the elementwise ratio
+`reference / TRUSS` at that stage is the gate value itself - cosine 0.9146 against `z` over 6141 channels, samples
+-3.7482 against -3.7662, -0.9946 against -0.9895, -2.8235 against -2.7697 - which is what `silu(z) / sigmoid(z)` is.
+`gdn_prepare.cu:85` multiplied by `sigmoid(z)`; the conv two functions earlier in the same file uses silu correctly,
+and the reference's `gated_rms` is `w * norm * silu(z)`. The weight binding was not involved: both engines read
+`ssm_norm.weight` as stored and index it per channel within a head, which would have made the ratio a function of
+the weight, not of `z`.
+
+The gate is a property of the family, so `gdn::Dims` and `blocks::GdnDims` carry `silu_gate` (default: the previous
+behaviour, so qwen4exp's numbers are untouched - that lane should check its own reference), and `dense_hybrid` sets
+it. After the fix the same table reads 0.999988 at the gated norm and 0.999778 at the mixer output, and the
+per-layer curve on the same prompt runs 0.999686, 0.999188, then drifts smoothly to 0.971354 at layer 63 and at the
+head input - no structural break left, just accumulated numerical difference (rel-L2 3.4% to 23.9% over 64 layers).
+The two conv rows are a mismatch of dump points, not of math: TRUSS hands the recurrence l2-normalised `q` and `k`,
+the reference's dump point is the raw conv row, and after normalising the reference's slices per head the `q` slice
+scores 0.969 against 0.082 for the other slice and `k` 0.874 against 0.100 - the layout is `q \| k \| v` as assumed,
+and the core agreeing to 6e-6 proves the conv.
+
+## M1 — met under the near-tie clause, not as an exact match
+
+Three prompts, 128 greedy tokens each, against the reference engine at 367611d on GPU 1, same tokenizer, same ids.
+
+| prompt | prompt tokens | tokens matched | step | TRUSS top-1 | TRUSS runner-up | margin | reference token |
+|---|---|---|---|---|---|---|---|
+| P1 lane 2 | 1696 | 1 | 1 | 71093 | **550** | 0.1412 | 550 |
+| P1 lane 4 | 2837 | 37 | 37 | 1363 | **264** | 0.1692 | 264 |
+| P1 lane 8 | 3490 | 12 | 12 | 248046 | **198** | 0.2364 | 198 |
+
+Every first divergence is a near-tie in which the reference's token is our runner-up, against typical margins of 2
+to 16 in the same runs; before the fix all three diverged at step 0. What is left is the residual numerical gap
+(head-input cosine 0.971), not a wrong op: layers 0 and 1, both GDN, now agree to 0.9997 and 0.9992.
+
+## M2 — eight slots buy nothing through the server; the engine itself reaches 5.78x
+
+TRUSS server (`python3 -m server.app`), PAW-27B-X3.1 on GPU 1, `TRUSS_SLOTS=8`, `--n-ctx 40960` (8 slots x 5120
+positions), `--chunk 4096`, greedy, `max_tokens 256`, peak 18902 MiB. Client: `tools/lanes/m2_probe.py`, one shape
+per run.
+
+| shape | 1 lane | 8 lanes | gain |
+|---|---|---|---|
+| decode-only (139 tokens in, 256 out) | 8.05 s, 31.80 tok/s | 64.26 s, 31.87 tok/s | **1.00x** |
+| the I1 mix (8 lane prompts, 28503 prompt tokens) | 79.82 s, 22.60 tok/s | 79.57 s, 22.67 tok/s | **1.00x** |
+
+`TRUSS_XSLOT=1 TRUSS_XSLOT_MIXER=1` changes nothing served (8.19 s / 31.27 and 65.36 s / 31.34; mix 79.81 s / 22.60)
+because the server never asks for a cross-slot pass: `server/generate.py:233` steps one slot per engine call under
+the engine lock, so eight concurrent requests cost 8.0x the wall of one with zero throughput gain. For context only,
+I12 measured 34.10 / 173.75 tok/s decode and 28.5 / 88.1 served on the engine it used.
+
+The engine, measured directly with `tk-bench-xslot` (8 lane prompts x 1024 ids, 64 steps, one load, `TRUSS_XSLOT_MIXER=0`):
+
+| arm | pass ms | aggregate tok/s | vs running the slots one at a time |
+|---|---|---|---|
+| S=1 | 30.320 | 33.0 | 1.003x (solo 30.414 ms) |
+| S=8 | 42.982 | **186.1** | **5.780x** (solo group 248.421 ms) |
+
+and the tool's own correctness gate reports `S=8 gate rows=512 mismatches=0 OK (every row = that slot alone)`: every
+batched row equals that slot run alone, over 64 steps for all eight slots. That is 91% of the 6.38x ceiling I12's
+kernel table predicted. So the 1.00x is a server gap, not a `dense_hybrid` gap; what this family still lacks is the
+batched cross-slot mixer, which `src/model/dense_hybrid/attn.cu:76` refuses by name (`TRUSS_XSLOT_MIXER=1` throws),
+while `src/blocks/gdn.h:70` already carries the device tables the mixer side needs. The bench itself needed a fix:
+`tools/tk-bench/xslot.cu:316` printed the expert ring of a family that has no expert store and segfaulted before its
+first arm. Design for the server side: `docs/lanes/i13-notes.md`.
+
+## M1 — re-gated against llama-paw: exact
+
+llama-paw at 873c8b4 (`build/bin/llama-server`, `-ngl 99 -np 1 -c 4096 -fa on --temp 0 --no-warmup --reasoning off`),
+the same three prompts, 128 greedy tokens: **128/128 exact** on the 1696-token and the 2837-token prompt (byte-identical
+continuations, 516 and 532 chars), and on the 3490-token prompt the reference stops after thirteen tokens of which ours
+match all thirteen - the last being 248046, the end-of-turn token it stopped on. Our own argmax margins in those runs
+dip to 0.0419 (lane 2, step 122), 0.0198 (lane 4, step 24) and 0.0086 (lane 8, step 92), so the ties are real and the
+argmax still lands on the same token. That build redacts token ids from `/v1/completions`, `/completion` and `/tokenize`
+(all return empty arrays), so the reference ids are its generated text re-tokenized with the model's `tokenizer.json`,
+and our ids were decoded with the same file: both sides go through one codec. Before the gate's fix all three prompts
+diverged at step 0, and the divergences measured against the earlier engine were that engine's, not ours.
 
 
 

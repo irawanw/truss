@@ -303,7 +303,6 @@ int main(int argc, char ** argv)
         std::fprintf(stderr, "xslot: TRUSS_XSLOT_DUMP=%s -> %d of %d layers, raw dir %s\n",
                      std::getenv("TRUSS_XSLOT_DUMP") ? std::getenv("TRUSS_XSLOT_DUMP") : "(unset)",
                      (int) dump_layers.size(), n_layer, dump_dir.empty() ? "(none)" : dump_dir.c_str());
-
         float * logits;
         int * next_d, * next_h;
         TRUSS_CUDA(cudaMalloc(&logits, sizeof(float) * (size_t) smax * n_vocab));
@@ -312,8 +311,9 @@ int main(int argc, char ** argv)
         cudaStream_t dstream = nullptr;   // the dump's own non-blocking stream: never the legacy one
         TRUSS_CUDA(cudaStreamCreateWithFlags(&dstream, cudaStreamNonBlocking));
         engine::Pipeline f(*fam, n_ctx, chunk, o);
+        const runtime::ExpertStore * es = f.experts();   // a dense family has no expert store at all
         std::printf("xslot: %d of %d experts resident, ring %.2f GB, %d slots x %d positions\n", f.hot_experts(),
-                    fam->n_expert() * fam->n_layer(), f.experts()->ring_bytes() / 1e9, f.slots(), f.seq_ctx());
+                    fam->n_expert() * fam->n_layer(), es ? es->ring_bytes() / 1e9 : 0.0, f.slots(), f.seq_ctx());
 
         const std::string csv = std::getenv("TRUSS_SECT_CSV") ? std::getenv("TRUSS_SECT_CSV") : "";
         auto phase = [&](const char * what, int S) {
