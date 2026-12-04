@@ -233,5 +233,13 @@ template void prepare_qkv<FlashNext>(const float *, const float *, const float *
                                      const float2 *, int, int, float, half *, float *, const KvCache &, cudaStream_t);
 template void prepare_index<FlashNext>(const float *, const float *, const float *, const float *, const float2 *,
                                        float, int, int, float, float *, half *, half *, const RopePos &, cudaStream_t);
+template void carry_partial<Q4Lite>(const float *, int, int, float *, cudaStream_t);
+template void rope_table<Q4Lite>(int, int, float, float2 *, const RopePos &, cudaStream_t);
+template void prepare_qkv<Q4Lite>(const float *, const float *, const float *, const float *, const float *,
+                                  const float2 *, int, int, float, half *, float *, half *, half *, cudaStream_t);
+template void prepare_qkv<Q4Lite>(const float *, const float *, const float *, const float *, const float *,
+                                  const float2 *, int, int, float, half *, float *, const KvCache &, cudaStream_t);
+template void prepare_index<Q4Lite>(const float *, const float *, const float *, const float *, const float2 *,
+                                    float, int, int, float, float *, half *, half *, const RopePos &, cudaStream_t);
 
 }  // namespace truss::dsa

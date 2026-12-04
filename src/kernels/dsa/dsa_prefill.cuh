@@ -42,6 +42,13 @@ struct FlashNext {                    // Qwen3.8 Flash-Next DSA layers
     static constexpr int ROPE_DIMS = 64;                             // NEOX rope on the first 64 dims of each head
 };
 
+struct Q4Lite {                       // Qwen4-35B-A3B DSA layers (num_attention_heads 16, 8 DSA layers of 40)
+    static constexpr int H = 16, HKV = 2, D = 256;
+    static constexpr int IH = 4, ID = 128;
+    static constexpr int RATIO = 4, TOP_BLOCKS = 2048 / RATIO;
+    static constexpr int ROPE_DIMS = 64;                             // partial_rotary_factor 0.25 x 256
+};
+
 // workspace for select() at context length n_ctx (queries are processed in groups that fit it)
 template <class Shape> size_t select_workspace_bytes(int max_queries, int n_ctx);
 

@@ -21,10 +21,12 @@
 
 namespace truss::qwen4exp {
 
-class MtpDrafter : public engine::Drafter, public engine::Stateful {
+template <class S> class MtpDrafterT : public engine::Drafter, public engine::Stateful {
 public:
-    MtpDrafter(engine::Stage & st, StageModel & sm, const Family & fam);
-    ~MtpDrafter() override;
+    using DsaShape = typename S::DsaShape;
+    using MoeShape = typename S::MoeShape;
+    MtpDrafterT(engine::Stage & st, StageModelT<S> & sm, const FamilyT<S> & fam);
+    ~MtpDrafterT() override;
     void bind_experts(engine::Stage & st);
 
     // Drafter
@@ -62,7 +64,7 @@ private:
               bool logits, bool calib = false, int rope_delta = 0);
     void commit(engine::Stage & st, int slot, const int32_t * tokens, int pos0, int T, bool stream, int rope_delta = 0);
 
-    StageModel & sm_;
+    StageModelT<S> & sm_;
     const Config & c_;
     const Weights & w_;
     const Mtp & m_;

@@ -109,5 +109,6 @@ template <class S> void Dsa<S>::positional(std::vector<Positional> & out) const
 }
 
 template class Dsa<dsa::FlashNext>;
+template class Dsa<dsa::Q4Lite>;
 
 }  // namespace truss::blocks
