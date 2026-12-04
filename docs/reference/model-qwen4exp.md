@@ -170,3 +170,34 @@ the ordinary `eval_*` with the slot's stored `rope_delta`. No `--mmproj` ⇒ an 
 - Gates: (a) golden_ds41 7/7 + Flash-Next text-only 64-token bit-identical; (b) last-position logits vs HF,
   KL <= 0.1, top-1 >= 85% over 64 positions; (c) 3 readable descriptions in TRACKER; (d) 448 and 1344 prefill ms
   and peak VRAM. Chunk-crossing image: test with a small `--chunk` (row-indexed embeds/pos3).
+
+## Shapes: one family, several Qwen4 geometries (q4lite)
+
+The architecture (`qwen4exp`) is served with more than one geometry. The numbers that differ are
+compile-time constants, so they live in two shape structs and the family is a template on the pair:
+
+| | `moe::FlashNext` | `moe::Q4Lite` | `dsa::FlashNext` | `dsa::Q4Lite` |
+|---|---|---|---|---|
+| model | Qwen3.8-Flash-Next | Qwen4-35B-A3B | same | same |
+| experts / top-k | 512 / 10 | 256 / 8 | - | - |
+| d_model / d_ff_exp | 2560 / 640 | 2048 / 512 | - | - |
+| heads (H), KV | - | - | 24, 2 | 16, 2 |
+| head dim, indexer | - | - | 256, 4x128 | 256, 4x128 |
+| top blocks (2048/4) | - | - | 512 | 512 |
+
+How it is wired:
+
+- `src/kernels/moe/moe_weights.cuh` and `src/kernels/dsa/dsa_prefill.cuh` carry the structs; each op
+  (`moe_window`, `moe_prefill`, `dsa_prepare`, `dsa_select`, `dsa_prefill`, `blocks::Dsa`) has an
+  explicit instantiation per shape. `Tune<Q4Lite>` starts from the `Lfm2` geometry (same d_model);
+  re-sweep it only with a measurement.
+- The DSA multi-query block takes its warp count from the shape (`MQ_WARPS_V = MQ * H / HKV / 8`:
+  6 warps at 24 heads, 4 at 16), so no kernel assumes 24.
+- `model/qwen4exp/shapes.h` defines `Shapes<D, M>` and the two aliases; `model.h`/`model.cu` are
+  `FamilyT<S>` / `StageModelT<S>`; `model.cu` ends with the explicit instantiation of both pairs, and
+  `mtp.cu`/`mtp_draft.cu` instantiate the drafter for both (Q4Lite never binds one: no drafter file).
+- `src/model/registry.cc` reads `Config::from_gguf` and picks the pair by (d_model, d_ff_exp,
+  n_expert_used, n_expert, n_head); an unknown geometry throws with the supported list.
+
+Adding a third geometry: a new pair in `shapes.h`, the explicit instantiations listed above, and one
+`if` in `registry.cc`. Nothing in the block or engine code changes.
