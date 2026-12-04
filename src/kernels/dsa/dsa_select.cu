@@ -467,5 +467,7 @@ void select(const half * idx_q, const half * idx_k, int pos0, int T, int * block
 
 template size_t select_workspace_bytes<FlashNext>(int, int);
 template void select<FlashNext>(const half *, const half *, int, int, int *, int *, void *, size_t, cudaStream_t, bool);
+template size_t select_workspace_bytes<Q4Lite>(int, int);
+template void select<Q4Lite>(const half *, const half *, int, int, int *, int *, void *, size_t, cudaStream_t, bool);
 
 }  // namespace truss::dsa

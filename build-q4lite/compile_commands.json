@@ -1,0 +1,920 @@
+[
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_formats.dir/src/formats/gguf.cc.o -c /home/green-gpu/trellis-q4lite/src/formats/gguf.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/formats/gguf.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_formats.dir/src/formats/gguf.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_formats.dir/src/formats/gguf_io.cc.o -c /home/green-gpu/trellis-q4lite/src/formats/gguf_io.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/formats/gguf_io.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_formats.dir/src/formats/gguf_io.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_formats.dir/src/formats/trellis_table.cc.o -c /home/green-gpu/trellis-q4lite/src/formats/trellis_table.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/formats/trellis_table.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_formats.dir/src/formats/trellis_table.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_core.dir/src/core/device_tensors.cc.o -c /home/green-gpu/trellis-q4lite/src/core/device_tensors.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/core/device_tensors.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_core.dir/src/core/device_tensors.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/reference/ref_linear.cu -o CMakeFiles/truss_reference.dir/src/kernels/reference/ref_linear.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/reference/ref_linear.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_reference.dir/src/kernels/reference/ref_linear.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/reference/ref_norm.cu -o CMakeFiles/truss_reference.dir/src/kernels/reference/ref_norm.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/reference/ref_norm.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_reference.dir/src/kernels/reference/ref_norm.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/reference/ref_ssm.cu -o CMakeFiles/truss_reference.dir/src/kernels/reference/ref_ssm.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/reference/ref_ssm.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_reference.dir/src/kernels/reference/ref_ssm.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/reference/ref_attn.cu -o CMakeFiles/truss_reference.dir/src/kernels/reference/ref_attn.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/reference/ref_attn.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_reference.dir/src/kernels/reference/ref_attn.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/reference/ref_trellis.cu -o CMakeFiles/truss_reference.dir/src/kernels/reference/ref_trellis.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/reference/ref_trellis.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_reference.dir/src/kernels/reference/ref_trellis.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/blocks/ple_hash.cc.o -c /home/green-gpu/trellis-q4lite/src/blocks/ple_hash.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/ple_hash.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/blocks/ple_hash.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/blocks/ple_reader.cc.o -c /home/green-gpu/trellis-q4lite/src/blocks/ple_reader.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/ple_reader.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/blocks/ple_reader.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/qwen4exp/config.cc.o -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/config.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/config.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/qwen4exp/config.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/qwen4exp/weights.cc.o -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/weights.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/weights.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/qwen4exp/weights.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/reference.cu -o CMakeFiles/truss_models.dir/src/model/qwen4exp/reference.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/reference.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/qwen4exp/reference.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/lfm2moe/config.cc.o -c /home/green-gpu/trellis-q4lite/src/model/lfm2moe/config.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/lfm2moe/config.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/lfm2moe/config.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/lfm2moe/weights.cc.o -c /home/green-gpu/trellis-q4lite/src/model/lfm2moe/weights.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/lfm2moe/weights.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/lfm2moe/weights.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/deepseek41/config.cc.o -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/config.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/config.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/deepseek41/config.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/deepseek41/weights.cc.o -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/weights.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/weights.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/deepseek41/weights.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -Wall -Wextra -o CMakeFiles/truss_models.dir/src/model/deepseek41/dspark_weights.cc.o -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_weights.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_weights.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_models.dir/src/model/deepseek41/dspark_weights.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -O3 -mavx2 -mfma -mf16c -o CMakeFiles/truss_cpu.dir/src/cpu/expert_q4.cc.o -c /home/green-gpu/trellis-q4lite/src/cpu/expert_q4.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/cpu/expert_q4.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_cpu.dir/src/cpu/expert_q4.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -O3 -mavx2 -mfma -mf16c -o CMakeFiles/truss_cpu.dir/src/cpu/expert_trellis.cc.o -c /home/green-gpu/trellis-q4lite/src/cpu/expert_trellis.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/cpu/expert_trellis.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_cpu.dir/src/cpu/expert_trellis.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIC -O3 -mavx2 -mfma -mf16c -o CMakeFiles/truss_cpu.dir/src/cpu/placement.cc.o -c /home/green-gpu/trellis-q4lite/src/cpu/placement.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/cpu/placement.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_cpu.dir/src/cpu/placement.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/engine/util.cc.o -c /home/green-gpu/trellis-q4lite/src/engine/util.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/util.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/util.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/engine/options.cc.o -c /home/green-gpu/trellis-q4lite/src/engine/options.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/options.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/options.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/engine/profile.cc.o -c /home/green-gpu/trellis-q4lite/src/engine/profile.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/profile.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/profile.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/stage.cu -o CMakeFiles/truss_engine.dir/src/engine/stage.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/stage.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/stage.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/stage_seq.cu -o CMakeFiles/truss_engine.dir/src/engine/stage_seq.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/stage_seq.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/stage_seq.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/pipeline.cu -o CMakeFiles/truss_engine.dir/src/engine/pipeline.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/pipeline.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/pipeline.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/pipeline_slots.cu -o CMakeFiles/truss_engine.dir/src/engine/pipeline_slots.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/pipeline_slots.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/pipeline_slots.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/pipeline_stats.cu -o CMakeFiles/truss_engine.dir/src/engine/pipeline_stats.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/pipeline_stats.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/pipeline_stats.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/engine/graph_step.cu -o CMakeFiles/truss_engine.dir/src/engine/graph_step.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/engine/graph_step.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/engine/graph_step.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/linear.cu -o CMakeFiles/truss_engine.dir/src/blocks/linear.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/linear.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/linear.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/head.cu -o CMakeFiles/truss_engine.dir/src/blocks/head.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/head.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/head.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/hc.cu -o CMakeFiles/truss_engine.dir/src/blocks/hc.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/hc.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/hc.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/gdn.cu -o CMakeFiles/truss_engine.dir/src/blocks/gdn.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/gdn.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/gdn.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/attn_dsa.cu -o CMakeFiles/truss_engine.dir/src/blocks/attn_dsa.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/attn_dsa.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/attn_dsa.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/ple.cu -o CMakeFiles/truss_engine.dir/src/blocks/ple.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/ple.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/ple.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/moe.cu -o CMakeFiles/truss_engine.dir/src/blocks/moe.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/moe.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/moe.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/shortconv.cu -o CMakeFiles/truss_engine.dir/src/blocks/shortconv.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/shortconv.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/shortconv.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/attn_gqa.cu -o CMakeFiles/truss_engine.dir/src/blocks/attn_gqa.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/attn_gqa.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/attn_gqa.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/attn_ds41.cu -o CMakeFiles/truss_engine.dir/src/blocks/attn_ds41.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/attn_ds41.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/attn_ds41.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/blocks/engram.cu -o CMakeFiles/truss_engine.dir/src/blocks/engram.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/blocks/engram.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/blocks/engram.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/runtime/cold_keep.cc.o -c /home/green-gpu/trellis-q4lite/src/runtime/cold_keep.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/cold_keep.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/cold_keep.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/runtime/expert_far.cc.o -c /home/green-gpu/trellis-q4lite/src/runtime/expert_far.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_far.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/expert_far.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/expert_store.cu -o CMakeFiles/truss_engine.dir/src/runtime/expert_store.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_store.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/expert_store.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/expert_store_plan.cu -o CMakeFiles/truss_engine.dir/src/runtime/expert_store_plan.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_store_plan.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/expert_store_plan.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/expert_store_ring.cu -o CMakeFiles/truss_engine.dir/src/runtime/expert_store_ring.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_store_ring.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/expert_store_ring.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/expert_store_far.cu -o CMakeFiles/truss_engine.dir/src/runtime/expert_store_far.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_store_far.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/expert_store_far.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/doorbell.cu -o CMakeFiles/truss_engine.dir/src/runtime/doorbell.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/doorbell.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/doorbell.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/moe_exec.cu -o CMakeFiles/truss_engine.dir/src/runtime/moe_exec.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/moe_exec.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/moe_exec.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/moe_paths.cu -o CMakeFiles/truss_engine.dir/src/runtime/moe_paths.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/moe_paths.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/moe_paths.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/moe_driver.cu -o CMakeFiles/truss_engine.dir/src/runtime/moe_driver.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/moe_driver.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/moe_driver.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/runtime/moe_serve.cu -o CMakeFiles/truss_engine.dir/src/runtime/moe_serve.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/moe_serve.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/moe_serve.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/runtime/cpu_tier.cc.o -c /home/green-gpu/trellis-q4lite/src/runtime/cpu_tier.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/cpu_tier.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/runtime/cpu_tier.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/model.cu -o CMakeFiles/truss_engine.dir/src/model/qwen4exp/model.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/model.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/qwen4exp/model.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/mtp.cu -o CMakeFiles/truss_engine.dir/src/model/qwen4exp/mtp.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/mtp.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/qwen4exp/mtp.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/mtp_draft.cu -o CMakeFiles/truss_engine.dir/src/model/qwen4exp/mtp_draft.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/mtp_draft.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/qwen4exp/mtp_draft.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/lfm2moe/model.cu -o CMakeFiles/truss_engine.dir/src/model/lfm2moe/model.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/lfm2moe/model.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/lfm2moe/model.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/model.cu -o CMakeFiles/truss_engine.dir/src/model/deepseek41/model.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/model.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/deepseek41/model.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark.cu -o CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_attn.cu -o CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark_attn.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_attn.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark_attn.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_draft.cu -o CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark_draft.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/dspark_draft.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/deepseek41/dspark_draft.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIC -o CMakeFiles/truss_engine.dir/src/model/registry.cc.o -c /home/green-gpu/trellis-q4lite/src/model/registry.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/registry.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_engine.dir/src/model/registry.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/qwen4exp/vision/vit.cu -o CMakeFiles/truss_vision.dir/src/model/qwen4exp/vision/vit.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/qwen4exp/vision/vit.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_vision.dir/src/model/qwen4exp/vision/vit.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/model/deepseek41/vision/vit.cu -o CMakeFiles/truss_vision.dir/src/model/deepseek41/vision/vit.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/model/deepseek41/vision/vit.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_vision.dir/src/model/deepseek41/vision/vit.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/vit_check.cu -o CMakeFiles/vit_check.dir/tests/unit/vit_check.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/vit_check.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/vit_check.dir/tests/unit/vit_check.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/ds41_vit_check.cu -o CMakeFiles/ds41_vit_check.dir/tests/unit/ds41_vit_check.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/ds41_vit_check.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_vit_check.dir/tests/unit/ds41_vit_check.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -Dtruss_EXPORTS -I/home/green-gpu/trellis-q4lite/include -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/api/truss_c.cu -o CMakeFiles/truss.dir/src/api/truss_c.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/api/truss_c.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss.dir/src/api/truss_c.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -Dtruss_EXPORTS -I/home/green-gpu/trellis-q4lite/include -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/api/truss_sampling.cu -o CMakeFiles/truss.dir/src/api/truss_sampling.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/api/truss_sampling.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss.dir/src/api/truss_sampling.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -Dtruss_EXPORTS -I/home/green-gpu/trellis-q4lite/include -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/api/truss_vision.cu -o CMakeFiles/truss.dir/src/api/truss_vision.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/api/truss_vision.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss.dir/src/api/truss_vision.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/encode/v2one_encode.cu -o CMakeFiles/truss_encode.dir/src/encode/v2one_encode.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/encode/v2one_encode.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_encode.dir/src/encode/v2one_encode.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/moe/moe_window.cu -o CMakeFiles/truss_kernels.dir/src/kernels/moe/moe_window.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/moe/moe_window.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/moe/moe_window.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/trellis/dense/gemv_window.cu -o CMakeFiles/truss_kernels.dir/src/kernels/trellis/dense/gemv_window.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/trellis/dense/gemv_window.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/trellis/dense/gemv_window.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/trellis/dense/reconstruct.cu -o CMakeFiles/truss_kernels.dir/src/kernels/trellis/dense/reconstruct.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/trellis/dense/reconstruct.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/trellis/dense/reconstruct.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/moe/moe_prefill.cu -o CMakeFiles/truss_kernels.dir/src/kernels/moe/moe_prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/moe/moe_prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/moe/moe_prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/dense/q8_gemm.cu -o CMakeFiles/truss_kernels.dir/src/kernels/dense/q8_gemm.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/dense/q8_gemm.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/dense/q8_gemm.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/dense/q8_gemv.cu -o CMakeFiles/truss_kernels.dir/src/kernels/dense/q8_gemv.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/dense/q8_gemv.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/dense/q8_gemv.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/gdn/gdn_prefill.cu -o CMakeFiles/truss_kernels.dir/src/kernels/gdn/gdn_prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/gdn/gdn_prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/gdn/gdn_prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_prefill.cu -o CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_select.cu -o CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_select.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_select.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_select.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_prepare.cu -o CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_prepare.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/dsa/dsa_prepare.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/dsa/dsa_prepare.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/gdn/gdn_prepare.cu -o CMakeFiles/truss_kernels.dir/src/kernels/gdn/gdn_prepare.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/gdn/gdn_prepare.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/gdn/gdn_prepare.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/hc/hc_prefill.cu -o CMakeFiles/truss_kernels.dir/src/kernels/hc/hc_prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/hc/hc_prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/hc/hc_prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/hc/hc_sinkhorn.cu -o CMakeFiles/truss_kernels.dir/src/kernels/hc/hc_sinkhorn.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/hc/hc_sinkhorn.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/hc/hc_sinkhorn.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/attn_ops.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/attn_ops.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/attn_ops.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/attn_ops.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/indexer.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/indexer.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/indexer.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/indexer.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_async.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_async.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_async.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_async.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_h32.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_h32.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_h32.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_h32.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_16w.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_16w.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/sparse_attn_tc_16w.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/sparse_attn_tc_16w.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ds41/engram.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ds41/engram.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ds41/engram.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ds41/engram.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ffn/ffn_ops.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ffn/ffn_ops.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ffn/ffn_ops.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ffn/ffn_ops.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ffn/route_sigmoid.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ffn/route_sigmoid.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ffn/route_sigmoid.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ffn/route_sigmoid.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/norm/rms_norm.cu -o CMakeFiles/truss_kernels.dir/src/kernels/norm/rms_norm.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/norm/rms_norm.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/norm/rms_norm.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/conv/short_conv.cu -o CMakeFiles/truss_kernels.dir/src/kernels/conv/short_conv.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/conv/short_conv.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/conv/short_conv.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/attn/gqa.cu -o CMakeFiles/truss_kernels.dir/src/kernels/attn/gqa.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/attn/gqa.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/attn/gqa.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/ple/ple_prefill.cu -o CMakeFiles/truss_kernels.dir/src/kernels/ple/ple_prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/ple/ple_prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/ple/ple_prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/sampling/argmax.cu -o CMakeFiles/truss_kernels.dir/src/kernels/sampling/argmax.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/sampling/argmax.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/sampling/argmax.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/sampling/sample.cu -o CMakeFiles/truss_kernels.dir/src/kernels/sampling/sample.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/sampling/sample.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/sampling/sample.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/sampling/penalty.cu -o CMakeFiles/truss_kernels.dir/src/kernels/sampling/penalty.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/sampling/penalty.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/sampling/penalty.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/sampling/spec.cu -o CMakeFiles/truss_kernels.dir/src/kernels/sampling/spec.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/sampling/spec.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/sampling/spec.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/spec/rollback.cu -o CMakeFiles/truss_kernels.dir/src/kernels/spec/rollback.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/spec/rollback.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/spec/rollback.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIC -x cu -c /home/green-gpu/trellis-q4lite/src/kernels/mtp/mtp_ops.cu -o CMakeFiles/truss_kernels.dir/src/kernels/mtp/mtp_ops.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/src/kernels/mtp/mtp_ops.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/truss_kernels.dir/src/kernels/mtp/mtp_ops.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/moe_prefill_test.cu -o CMakeFiles/moe_prefill_test.dir/tests/unit/moe_prefill_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/moe_prefill_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/moe_prefill_test.dir/tests/unit/moe_prefill_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIE -O2 -mavx2 -mfma -mf16c -o CMakeFiles/cpu_expert_test.dir/tests/unit/cpu_expert_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/cpu_expert_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/cpu_expert_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/cpu_expert_test.dir/tests/unit/cpu_expert_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIE -O2 -mavx2 -mfma -mf16c -o CMakeFiles/cpu_trellis_test.dir/tests/unit/cpu_trellis_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/cpu_trellis_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/cpu_trellis_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/cpu_trellis_test.dir/tests/unit/cpu_trellis_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/q8_gemm_test.cu -o CMakeFiles/q8_gemm_test.dir/tests/unit/q8_gemm_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/q8_gemm_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/q8_gemm_test.dir/tests/unit/q8_gemm_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/q8_grouped_gemv_test.cu -o CMakeFiles/q8_grouped_gemv_test.dir/tests/unit/q8_grouped_gemv_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/q8_grouped_gemv_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/q8_grouped_gemv_test.dir/tests/unit/q8_grouped_gemv_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/gemm_piece_test.cu -o CMakeFiles/gemm_piece_test.dir/tests/unit/gemm_piece_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/gemm_piece_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/gemm_piece_test.dir/tests/unit/gemm_piece_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/sample_test.cu -o CMakeFiles/sample_test.dir/tests/unit/sample_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/sample_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/sample_test.dir/tests/unit/sample_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/spec_test.cu -o CMakeFiles/spec_test.dir/tests/unit/spec_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/spec_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/spec_test.dir/tests/unit/spec_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/penalty_rows_test.dir/tests/unit/penalty_rows_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/penalty_rows_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/penalty_rows_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/penalty_rows_test.dir/tests/unit/penalty_rows_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/ple_reader_test.dir/tests/unit/ple_reader_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/ple_reader_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/ple_reader_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ple_reader_test.dir/tests/unit/ple_reader_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/expert_far_test.dir/tests/unit/expert_far_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/expert_far_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/expert_far_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/expert_far_test.dir/tests/unit/expert_far_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/expert_far_test.dir/src/runtime/expert_far.cc.o -c /home/green-gpu/trellis-q4lite/src/runtime/expert_far.cc",
+  "file": "/home/green-gpu/trellis-q4lite/src/runtime/expert_far.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/expert_far_test.dir/src/runtime/expert_far.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/read_direct_test.dir/tests/unit/read_direct_test.cc.o -c /home/green-gpu/trellis-q4lite/tests/unit/read_direct_test.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/read_direct_test.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/read_direct_test.dir/tests/unit/read_direct_test.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/gemv_multi_test.cu -o CMakeFiles/gemv_multi_test.dir/tests/unit/gemv_multi_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/gemv_multi_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/gemv_multi_test.dir/tests/unit/gemv_multi_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/ds41_ops_test.cu -o CMakeFiles/ds41_ops_test.dir/tests/unit/ds41_ops_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/ds41_ops_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_ops_test.dir/tests/unit/ds41_ops_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/hc_fuse_test.cu -o CMakeFiles/hc_fuse_test.dir/tests/unit/hc_fuse_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/hc_fuse_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/hc_fuse_test.dir/tests/unit/hc_fuse_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/route_publish_test.cu -o CMakeFiles/route_publish_test.dir/tests/unit/route_publish_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/route_publish_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/route_publish_test.dir/tests/unit/route_publish_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/gdn_prefill_test.cu -o CMakeFiles/gdn_prefill_test.dir/tests/unit/gdn_prefill_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/gdn_prefill_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/gdn_prefill_test.dir/tests/unit/gdn_prefill_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/dsa_prefill_test.cu -o CMakeFiles/dsa_prefill_test.dir/tests/unit/dsa_prefill_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/dsa_prefill_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/dsa_prefill_test.dir/tests/unit/dsa_prefill_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/frac_decode_test.cu -o CMakeFiles/frac_decode_test.dir/tests/unit/frac_decode_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/frac_decode_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/frac_decode_test.dir/tests/unit/frac_decode_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/trellis_dense_test.cu -o CMakeFiles/trellis_dense_test.dir/tests/unit/trellis_dense_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/trellis_dense_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/trellis_dense_test.dir/tests/unit/trellis_dense_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/codec_v2one_test.cu -o CMakeFiles/codec_v2one_test.dir/tests/unit/codec_v2one_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/codec_v2one_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/codec_v2one_test.dir/tests/unit/codec_v2one_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_parity.cu -o CMakeFiles/qwen4exp_parity.dir/tests/layer/qwen4exp_parity.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_parity.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/qwen4exp_parity.dir/tests/layer/qwen4exp_parity.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/ds41_stage_dump.cu -o CMakeFiles/ds41_stage_dump.dir/tests/layer/ds41_stage_dump.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/ds41_stage_dump.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_stage_dump.dir/tests/layer/ds41_stage_dump.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/ds41_attn_parity.cu -o CMakeFiles/ds41_attn_parity.dir/tests/layer/ds41_attn_parity.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/ds41_attn_parity.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_attn_parity.dir/tests/layer/ds41_attn_parity.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -Xcompiler=-fopenmp -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-parity/ds41_kl.cu -o CMakeFiles/ds41_kl.dir/tools/tk-parity/ds41_kl.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-parity/ds41_kl.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_kl.dir/tools/tk-parity/ds41_kl.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/ds41_engram_parity.cu -o CMakeFiles/ds41_engram_parity.dir/tests/layer/ds41_engram_parity.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/ds41_engram_parity.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/ds41_engram_parity.dir/tests/layer/ds41_engram_parity.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_dsa_long.cu -o CMakeFiles/qwen4exp_dsa_long.dir/tests/layer/qwen4exp_dsa_long.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_dsa_long.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/qwen4exp_dsa_long.dir/tests/layer/qwen4exp_dsa_long.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/ceiling.cu -o CMakeFiles/tk-bench-ceiling.dir/tools/tk-bench/ceiling.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/ceiling.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-ceiling.dir/tools/tk-bench/ceiling.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/gemv_split_bench.cu -o CMakeFiles/tk-bench-gemv-split.dir/tools/tk-bench/gemv_split_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/gemv_split_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-gemv-split.dir/tools/tk-bench/gemv_split_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/hc_bench.cu -o CMakeFiles/tk-bench-hc.dir/tools/tk-bench/hc_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/hc_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-hc.dir/tools/tk-bench/hc_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/gemv_pattern_bench.cu -o CMakeFiles/tk-bench-gemv-pattern.dir/tools/tk-bench/gemv_pattern_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/gemv_pattern_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-gemv-pattern.dir/tools/tk-bench/gemv_pattern_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/router_bench.cu -o CMakeFiles/tk-bench-router.dir/tools/tk-bench/router_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/router_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-router.dir/tools/tk-bench/router_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/moe_trace.cu -o CMakeFiles/tk-bench-moe-trace.dir/tools/tk-bench/moe_trace.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/moe_trace.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-moe-trace.dir/tools/tk-bench/moe_trace.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/trellis_dense_bench.cu -o CMakeFiles/tk-bench-trellis-dense.dir/tools/tk-bench/trellis_dense_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/trellis_dense_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-trellis-dense.dir/tools/tk-bench/trellis_dense_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/tk-pack-inspect.dir/tools/tk-pack/inspect.cc.o -c /home/green-gpu/trellis-q4lite/tools/tk-pack/inspect.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-pack/inspect.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-pack-inspect.dir/tools/tk-pack/inspect.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/codec-lab/viterbi_mse.cu -o CMakeFiles/tk-codec-lab.dir/tools/codec-lab/viterbi_mse.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/codec-lab/viterbi_mse.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-codec-lab.dir/tools/codec-lab/viterbi_mse.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/. -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_forward.cu -o CMakeFiles/qwen4exp_forward.dir/tests/layer/qwen4exp_forward.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/layer/qwen4exp_forward.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/qwen4exp_forward.dir/tests/layer/qwen4exp_forward.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/prefill.cu -o CMakeFiles/tk-bench-prefill.dir/tools/tk-bench/prefill.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/prefill.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-prefill.dir/tools/tk-bench/prefill.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/decode.cu -o CMakeFiles/tk-bench-decode.dir/tools/tk-bench/decode.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/decode.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-decode.dir/tools/tk-bench/decode.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/ds41_slice.cu -o CMakeFiles/tk-bench-ds41-slice.dir/tools/tk-bench/ds41_slice.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/ds41_slice.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-ds41-slice.dir/tools/tk-bench/ds41_slice.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/graph_probe.cu -o CMakeFiles/tk-bench-graph.dir/tools/tk-bench/graph_probe.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/graph_probe.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-graph.dir/tools/tk-bench/graph_probe.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/profile.cu -o CMakeFiles/tk-profile.dir/tools/tk-bench/profile.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/profile.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-profile.dir/tools/tk-bench/profile.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/spec.cu -o CMakeFiles/tk-bench-spec.dir/tools/tk-bench/spec.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/spec.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-bench-spec.dir/tools/tk-bench/spec.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-parity/kl_vs_base.cu -o CMakeFiles/tk-parity-kl.dir/tools/tk-parity/kl_vs_base.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-parity/kl_vs_base.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/tk-parity-kl.dir/tools/tk-parity/kl_vs_base.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tools/tk-bench/dsa_mq_bench.cu -o CMakeFiles/dsa_mq_bench.dir/tools/tk-bench/dsa_mq_bench.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tools/tk-bench/dsa_mq_bench.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/dsa_mq_bench.dir/tools/tk-bench/dsa_mq_bench.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/bin/c++ -I/home/green-gpu/trellis-q4lite/include -O3 -DNDEBUG -std=gnu++20 -fPIE -o CMakeFiles/engine_golden.dir/tests/golden/engine_golden.cc.o -c /home/green-gpu/trellis-q4lite/tests/golden/engine_golden.cc",
+  "file": "/home/green-gpu/trellis-q4lite/tests/golden/engine_golden.cc",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/engine_golden.dir/tests/golden/engine_golden.cc.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/gqa_attn_test.cu -o CMakeFiles/gqa_attn_test.dir/tests/unit/gqa_attn_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/gqa_attn_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/gqa_attn_test.dir/tests/unit/gqa_attn_test.cu.o"
+},
+{
+  "directory": "/home/green-gpu/trellis-q4lite/build-q4lite",
+  "command": "/usr/local/cuda-12.6/bin/nvcc -forward-unknown-to-host-compiler -I/home/green-gpu/trellis-q4lite/src -isystem /usr/local/cuda-12.6/targets/x86_64-linux/include -O3 -lineinfo -std=c++20 \"--generate-code=arch=compute_86,code=[compute_86,sm_86]\" -Xcompiler=-fPIE -x cu -c /home/green-gpu/trellis-q4lite/tests/unit/lfm_small_ops_test.cu -o CMakeFiles/lfm_small_ops_test.dir/tests/unit/lfm_small_ops_test.cu.o",
+  "file": "/home/green-gpu/trellis-q4lite/tests/unit/lfm_small_ops_test.cu",
+  "output": "/home/green-gpu/trellis-q4lite/build-q4lite/CMakeFiles/lfm_small_ops_test.dir/tests/unit/lfm_small_ops_test.cu.o"
+}
+]

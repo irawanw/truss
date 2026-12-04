@@ -70,6 +70,13 @@ template <> struct Tune<Lfm2> {            // swept 10-15 (TRACKER #164): decode
     using Down = Geom<8, 1, 2, 8>;         // 128 columns: 2x the down items (32 -> 64), 8 k-split warps over F = 1536
     static constexpr int GU_KSPLIT = 1;    // 2 / 4: no gain
 };
+
+template <> struct Tune<Q4Lite> {          // same D_MODEL as Lfm2, smaller F: start from its geometry (sweep later)
+    static constexpr int BLOCKS_PER_SM = 1;
+    using GateUp = Geom<8, 1, 2, 4>;
+    using Down = Geom<8, 1, 2, 8>;
+    static constexpr int GU_KSPLIT = 1;
+};
 // DS41_* (compile definitions): the 10-22 geometry sweep (tk-bench-ds41-slice, 4-row windows); defaults = served
 // 10-22 sweep, 6-layer all-resident slice, 4-row windows (MoE ms/layer): served 1 / 4 tiles 0.505; 2 blocks per SM
 // 0.482; GateUp 8 tiles 0.450; both 0.431 (-15%, step -6.9%); 16 tiles 0.432; Down 4 x 2 0.506, 16 tiles 0.450 but
@@ -661,6 +668,10 @@ template size_t workspace_bytes<Lfm2>();
 template void workspace_init<Lfm2>(void *, cudaStream_t);
 template void window<Lfm2>(const Weights &, const float *, const int *, const float *, int, float *, void *,
                            cudaStream_t, TraceEvent *);
+template size_t workspace_bytes<Q4Lite>();
+template void workspace_init<Q4Lite>(void *, cudaStream_t);
+template void window<Q4Lite>(const Weights &, const float *, const int *, const float *, int, float *, void *,
+                             cudaStream_t, TraceEvent *);
 template size_t workspace_bytes<DsV41>();
 template void workspace_init<DsV41>(void *, cudaStream_t);
 template void window<DsV41>(const Weights &, const float *, const int *, const float *, int, float *, void *,

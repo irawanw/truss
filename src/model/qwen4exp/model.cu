@@ -10,9 +10,11 @@ namespace truss::qwen4exp {
 
 using engine::require;
 
-Family::Family(const gguf::File & f, const engine::DrafterFiles & d)
+template <class S> FamilyT<S>::FamilyT(const gguf::File & f, const engine::DrafterFiles & d)
     : f_(f), c_(Config::from_gguf(f)), w_(bind(f, c_)), d_(d)
 {
+    using MoeShape = typename S::MoeShape;   // shape checks below
+    using DsaShape = typename S::DsaShape;
     require(c_.d_model == MoeShape::D_MODEL && c_.d_ff_exp == MoeShape::D_FF && c_.n_expert_used == MoeShape::TOPK,
             "routed-expert shape differs from moe::FlashNext");
     require(c_.n_head == DsaShape::H && c_.n_head_kv == DsaShape::HKV && c_.head_dim == DsaShape::D &&
@@ -27,27 +29,28 @@ Family::Family(const gguf::File & f, const engine::DrafterFiles & d)
     }
 }
 
-Family::~Family() = default;
+template <class S> FamilyT<S>::~FamilyT() = default;
 
-std::unique_ptr<engine::StageModel> Family::stage(int lb, int le, int n_ctx) const
+template <class S> std::unique_ptr<engine::StageModel> FamilyT<S>::stage(int lb, int le, int n_ctx) const
 {
-    return std::make_unique<StageModel>(*this, lb, le, n_ctx);
+    return std::make_unique<StageModelT<S>>(*this, lb, le, n_ctx);
 }
 
-StageModel::StageModel(const Family & fam, int lb, int le, int n_ctx)
+template <class S> StageModelT<S>::StageModelT(const FamilyT<S> & fam, int lb, int le, int n_ctx)
     : fam_(fam), c_(fam.config()), w_(fam.weights()), mtp_(le == fam.config().n_layer ? fam.mtp() : nullptr), lb_(lb),
       le_(le), n_ctx_(n_ctx)
 {
 }
 
-StageModel::~StageModel()
+template <class S> StageModelT<S>::~StageModelT()
 {
     if (rope_sec_) cudaFree(rope_sec_);
     if (pos3_dev_) cudaFree(pos3_dev_);
 }
 
-void StageModel::add_tensors(engine::Stage & st)
+template <class S> void StageModelT<S>::add_tensors(engine::Stage & st)
 {
+    using DsaShape = typename S::DsaShape;
     blocks::Linear & lin = st.lin();
     auto add_hc = [&](const HyperConnection & h) { lin.add(h.norm), lin.add(h.down), lin.add(h.up), lin.add(h.inject); };
     // a split stage: its own layers; the token embedding where it is read (the first stage, the MTP block), the head
@@ -71,12 +74,12 @@ void StageModel::add_tensors(engine::Stage & st)
 
 // The token embedding is read one row per token: in pinned host memory, gathered over PCIe (2.5 KB per token),
 // leaving its 0.68 GB of VRAM to the expert cache (TRACKER #60). Tied to the output: stays on the device.
-const gguf::Tensor * StageModel::host_rows() const
+template <class S> const gguf::Tensor * StageModelT<S>::host_rows() const
 {
     return w_.token_embd != w_.output && (lb_ == 0 || mtp_) ? w_.token_embd : nullptr;
 }
 
-std::vector<runtime::MoeLayer> StageModel::moe_layers() const
+template <class S> std::vector<runtime::MoeLayer> StageModelT<S>::moe_layers() const
 {
     std::vector<runtime::MoeLayer> out;
     for (int l = lb_; l < le_; ++l) {
@@ -92,8 +95,9 @@ std::vector<runtime::MoeLayer> StageModel::moe_layers() const
 
 // peak per-layer temporaries: the layer's own buffers plus the largest of hc mix / PLE / GDN / DSA / FFN (with the
 // MTP block, its join and the layer's own peak are live together: added)
-size_t StageModel::scratch_bytes(int T, bool) const
+template <class S> size_t StageModelT<S>::scratch_bytes(int T, bool) const
 {
+    using DsaShape = typename S::DsaShape;
     const size_t hcd = c_.hc_dim(), dm = c_.d_model;
     const size_t base = dm * 4 + 4 + dm * (4 + 4 + 2) + c_.hc * 4;   // embedding + ids, then the layer's own
     const size_t mix = hcd * (2 + 4) + c_.hc * 4 + c_.hc_rank * (4 + 2);
@@ -109,8 +113,9 @@ size_t StageModel::scratch_bytes(int T, bool) const
     return (size_t) T * per_token + fixed;
 }
 
-void StageModel::build(engine::Stage & st)
+template <class S> void StageModelT<S>::build(engine::Stage & st)
 {
+    using DsaShape = typename S::DsaShape;
     blocks::Linear & lin = st.lin();
     engine::Gpu & g = st.gpu();
     hc_ = std::make_unique<blocks::Hc>(g, lin, blocks::HcDims{ c_.hc, c_.hc_rank, c_.d_model, c_.rms_eps });
@@ -138,10 +143,10 @@ void StageModel::build(engine::Stage & st)
         ple_.push_back(c_.is_ple(l) ? std::make_unique<blocks::Ple>(lin, L.ple, *ple_table_) : nullptr);
     }
     if (le_ == c_.n_layer) head_ = std::make_unique<blocks::Head>(g, lin, w_.output);
-    if (mtp_) drafter_ = std::make_unique<MtpDrafter>(st, *this, fam_);
+    if (mtp_) drafter_ = std::make_unique<MtpDrafterT<S>>(st, *this, fam_);
 }
 
-void StageModel::bind_experts(engine::Stage & st)
+template <class S> void StageModelT<S>::bind_experts(engine::Stage & st)
 {
     const blocks::MoeDims md{ c_.d_model, c_.n_expert, c_.n_expert_used, c_.d_ff_shexp };
     for (int l = lb_; l < le_; ++l)
@@ -151,7 +156,7 @@ void StageModel::bind_experts(engine::Stage & st)
     if (drafter_) drafter_->bind_experts(st);
 }
 
-void StageModel::embed(engine::Stage & st, const engine::Chunk & c, float * res)
+template <class S> void StageModelT<S>::embed(engine::Stage & st, const engine::Chunk & c, float * res)
 {
     engine::Gpu & g = st.gpu();
     int * ids = g.sc->alloc<int>(c.T);
@@ -168,7 +173,7 @@ void StageModel::embed(engine::Stage & st, const engine::Chunk & c, float * res)
     hc_->expand(emb, c.T, res);
 }
 
-void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res, const engine::LayerHook & hook)
+template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine::Chunk & c, float * res, const engine::LayerHook & hook)
 {
     engine::Gpu & g = st.gpu();
     Scratch & sc = *g.sc;
@@ -218,7 +223,7 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
 }
 
 // logits [n][vocab] of residual rows [n][hc][d]: the head hc mix, then the output projection
-void StageModel::head(engine::Stage & st, const float * rows, int n, float * logits, bool draft)
+template <class S> void StageModelT<S>::head(engine::Stage & st, const float * rows, int n, float * logits, bool draft)
 {
     Scratch & sc = *st.gpu().sc;
     const size_t m = sc.mark();
@@ -229,9 +234,9 @@ void StageModel::head(engine::Stage & st, const float * rows, int n, float * log
     sc.release(m);
 }
 
-engine::Drafter * StageModel::drafter() { return drafter_.get(); }
+template <class S> engine::Drafter * StageModelT<S>::drafter() { return drafter_.get(); }
 
-std::vector<engine::Stateful *> StageModel::states()
+template <class S> std::vector<engine::Stateful *> StageModelT<S>::states()
 {
     std::vector<engine::Stateful *> out;
     for (size_t i = 0; i < gdn_.size(); ++i) {
@@ -242,5 +247,12 @@ std::vector<engine::Stateful *> StageModel::states()
     if (ple_table_) out.push_back(ple_table_.get());
     return out;
 }
+
+// Explicit instantiations of the family for the two served shapes. A third shape is one more pair in
+// shapes.h plus its two lines here.
+template class FamilyT<FlashNextShapes>;
+template class StageModelT<FlashNextShapes>;
+template class FamilyT<Q4LiteShapes>;
+template class StageModelT<Q4LiteShapes>;
 
 }  // namespace truss::qwen4exp

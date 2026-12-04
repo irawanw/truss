@@ -15,6 +15,7 @@
 #include "engine/model.h"
 #include "kernels/moe/moe_weights.cuh"
 #include "model/qwen4exp/config.h"
+#include "model/qwen4exp/shapes.h"
 #include "model/qwen4exp/weights.h"
 
 #include <memory>
@@ -22,15 +23,14 @@
 
 namespace truss::qwen4exp {
 
-using DsaShape = dsa::FlashNext;
-using MoeShape = moe::FlashNext;
+template <class S> class MtpDrafterT;
 
-class MtpDrafter;
-
-class Family : public engine::Family {
+template <class S> class FamilyT : public engine::Family {
 public:
-    Family(const gguf::File & f, const engine::DrafterFiles & d);
-    ~Family() override;
+    using DsaShape = typename S::DsaShape;
+    using MoeShape = typename S::MoeShape;
+    FamilyT(const gguf::File & f, const engine::DrafterFiles & d);
+    ~FamilyT() override;
     int n_layer() const override { return c_.n_layer; }
     int n_vocab() const override { return c_.n_vocab; }
     int n_expert() const override { return c_.n_expert; }
@@ -54,10 +54,12 @@ private:
     std::unique_ptr<Mtp> mtp_;
 };
 
-class StageModel : public engine::StageModel {
+template <class S> class StageModelT : public engine::StageModel {
 public:
-    StageModel(const Family & fam, int lb, int le, int n_ctx);
-    ~StageModel() override;
+    using DsaShape = typename S::DsaShape;
+    using MoeShape = typename S::MoeShape;
+    StageModelT(const FamilyT<S> & fam, int lb, int le, int n_ctx);
+    ~StageModelT() override;
     void add_tensors(engine::Stage & st) override;
     const gguf::Tensor * host_rows() const override;
     std::vector<const gguf::Tensor *> no_w16() const override { return { w_.token_embd, w_.output }; }
@@ -82,7 +84,7 @@ public:
     blocks::Head & out_head() { return *head_; }
 
 private:
-    const Family & fam_;
+    const FamilyT<S> & fam_;
     const Config & c_;
     const Weights & w_;
     const Mtp * mtp_;
@@ -96,7 +98,7 @@ private:
     std::vector<std::unique_ptr<blocks::Ple>> ple_;               // [l - lb] (null off PLE layers)
     std::vector<std::unique_ptr<blocks::Moe>> moe_;               // [l - lb]
     std::unique_ptr<blocks::Head> head_;
-    std::unique_ptr<MtpDrafter> drafter_;
+    std::unique_ptr<MtpDrafterT<S>> drafter_;
 };
 
 }  // namespace truss::qwen4exp

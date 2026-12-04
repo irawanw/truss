@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/green-gpu/trellis-q4lite/build-q4lite/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

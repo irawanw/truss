@@ -290,11 +290,16 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
 // tiles, all rows used) instead of 4 times. Each row masks the union's cells to its own query's set: its selected
 // blocks plus its tail (cells after its last complete block, up to its position). Cells stay in ascending position
 // order per query; tile boundaries differ from attn_kernel's, so results match to fp32 reassociation only.
-constexpr int MQ = 4, MQ_WARPS = 6, MQ_THREADS = 32 * MQ_WARPS;
+constexpr int MQ = 4;
+// Warps per MQ block: two cell halves per 16-row tile, ROWS = MQ * H / HKV (48 rows -> 6 warps for Flash-Next,
+// 32 rows -> 4 warps for Qwen4's 16 heads). Every loop below walks MQ_WARPS, so the geometry follows the shape.
+template <class Shape> constexpr int MQ_WARPS_V = MQ * (Shape::H / Shape::HKV) / 8;
+template <class Shape> constexpr int MQ_THREADS_V = 32 * MQ_WARPS_V<Shape>;
 constexpr int MQ_BM_WORDS = 2048;                       // bitmap words per query: n_ctx / RATIO <= 65536 blocks
 
 template <class Shape> struct MqSmem {
     static constexpr int STRIDE = Shape::D + 8, G = Shape::H / Shape::HKV, ROWS = MQ * G;
+    static constexpr int MQ_WARPS = MQ_WARPS_V<Shape>;
     static constexpr int MAXU = MQ * Shape::TOP_BLOCKS + 4;
     half q[ROWS][STRIDE];
     union U {
@@ -313,13 +318,13 @@ template <class Shape> struct MqSmem {
 };
 
 template <class Shape>
-__global__ void __launch_bounds__(MQ_THREADS) attn_mq_kernel(const half * q, const float * gate, KvCache kc,
+__global__ void __launch_bounds__(MQ_THREADS_V<Shape>) attn_mq_kernel(const half * q, const float * gate, KvCache kc,
                                                              const int * blocks, const int * n_blocks, int pos0,
                                                              int T, half * out)
 {
     const half * k16 = kc.k16, * v16 = kc.v16;
     constexpr int H = Shape::H, HKV = Shape::HKV, D = Shape::D, R = Shape::RATIO, G = H / HKV, NT = D / 8;
-    constexpr int ROWS = MqSmem<Shape>::ROWS;
+    constexpr int ROWS = MqSmem<Shape>::ROWS, MQ_WARPS = MQ_WARPS_V<Shape>, MQ_THREADS = MQ_THREADS_V<Shape>;
     static_assert(ROWS % 16 == 0 && ROWS / 16 == MQ_WARPS / 2, "row tiles x 2 cell halves = warps");
     extern __shared__ __align__(16) unsigned char smem_raw[];
     auto & sm = *reinterpret_cast<MqSmem<Shape> *>(smem_raw);
@@ -637,7 +642,7 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
             mq_done.fetch_or(bit);
         }
         if ((pos0 + T) / Shape::RATIO > 32 * MQ_BM_WORDS) throw std::invalid_argument("dsa::attention: context over the MQ bitmap");
-        attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS, sizeof(MqSmem<Shape>), stream>>>(
+        attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS_V<Shape>, sizeof(MqSmem<Shape>), stream>>>(
             q, gate, kc, blocks, n_blocks, pos0, T, out);
     } else {
         attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
@@ -652,5 +657,10 @@ template void attention<FlashNext>(const half *, const float *, const half *, co
                                    int, int, half *, void *, size_t, cudaStream_t);
 template void attention<FlashNext>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
                                    half *, void *, size_t, cudaStream_t);
+template size_t attention_workspace_bytes<Q4Lite>(int);
+template void attention<Q4Lite>(const half *, const float *, const half *, const half *, const int *, const int *,
+                                int, int, half *, void *, size_t, cudaStream_t);
+template void attention<Q4Lite>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
+                                half *, void *, size_t, cudaStream_t);
 
 }  // namespace truss::dsa

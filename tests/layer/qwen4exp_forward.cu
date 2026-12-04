@@ -182,7 +182,7 @@ int main(int argc, char ** argv)
     }
     try {
         const auto file = gguf::File::open(argv[1]);
-        const q::Family fam(*file, {});
+        const q::FamilyT<q::FlashNextShapes> fam(*file, {});
         const q::Config & c = fam.config();
         const q::Weights & w = fam.weights();
         auto fp16 = [] {

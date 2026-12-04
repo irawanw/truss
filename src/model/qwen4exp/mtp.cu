@@ -14,7 +14,7 @@ namespace truss::qwen4exp {
 using engine::require;
 constexpr int W = moe::MAX_ROWS + 1;   // the largest draft chain / commit staged
 
-MtpDrafter::MtpDrafter(engine::Stage & st, StageModel & sm, const Family & fam)
+template <class S> MtpDrafterT<S>::MtpDrafterT(engine::Stage & st, StageModelT<S> & sm, const FamilyT<S> & fam)
     : sm_(sm), c_(fam.config()), w_(fam.weights()), m_(*fam.mtp())
 {
     engine::Gpu & g = st.gpu();
@@ -36,21 +36,21 @@ MtpDrafter::MtpDrafter(engine::Stage & st, StageModel & sm, const Family & fam)
     }
 }
 
-MtpDrafter::~MtpDrafter()
+template <class S> MtpDrafterT<S>::~MtpDrafterT()
 {
     for (void * p : { (void *) draft_host_, (void *) commit_host_, (void *) draft_prob_host_, (void *) calib_host_ })
         if (p) cudaFreeHost(p);
     if (calib_f_) std::fclose(calib_f_);
 }
 
-void MtpDrafter::bind_experts(engine::Stage & st)
+template <class S> void MtpDrafterT<S>::bind_experts(engine::Stage & st)
 {
     const blocks::MoeDims md{ c_.d_model, c_.n_expert, c_.n_expert_used, c_.d_ff_shexp };
     moe_ = std::make_unique<blocks::Moe>(st.lin(), *st.moe(), st.moe()->n_store() - 1, c_.n_layer, m_.layer.moe, md,
                                          nullptr, &blocks::route_softmax, true, nullptr);
 }
 
-void MtpDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows)
+template <class S> void MtpDrafterT<S>::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows)
 {
     dsa_->alloc_slots(st, n_slots, seq_ctx, spec_rows);
     s_.resize(n_slots);
@@ -62,7 +62,7 @@ void MtpDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int s
 
 // The MTP block on T rows: hidden states h [T][hc][d], next tokens d_ids [T] (device) at MTP positions pos0 ..; its
 // residual in the stage's extra(1); logits of the last row into logits_ when asked. calib: TRUSS_MTP_CALIB capture.
-void MtpDrafter::rows(engine::Stage & st, int slot, const float * h, const int * d_ids, int pos0, int T, bool stream,
+template <class S> void MtpDrafterT<S>::rows(engine::Stage & st, int slot, const float * h, const int * d_ids, int pos0, int T, bool stream,
                       bool logits, bool calib, int rope_delta)
 {
     engine::Gpu & g = st.gpu();
@@ -99,7 +99,7 @@ void MtpDrafter::rows(engine::Stage & st, int slot, const float * h, const int *
 
 // After committing rows at positions pos0 .. pos0 + T - 1: the block at those positions, each from the previous
 // position's hidden state (pending for the first, the target's residual rows after)
-void MtpDrafter::commit(engine::Stage & st, int slot, const int32_t * tokens, int pos0, int T, bool stream,
+template <class S> void MtpDrafterT<S>::commit(engine::Stage & st, int slot, const int32_t * tokens, int pos0, int T, bool stream,
                         int rope_delta)
 {
     Slot & s = s_[slot];
@@ -134,19 +134,19 @@ void MtpDrafter::commit(engine::Stage & st, int slot, const int32_t * tokens, in
     s.has_pending = true;
 }
 
-void MtpDrafter::on_commit(engine::Stage & st, const engine::Chunk & c)
+template <class S> void MtpDrafterT<S>::on_commit(engine::Stage & st, const engine::Chunk & c)
 {
     commit(st, c.slot, c.tokens, c.pos0, c.T, c.stream, c.x.rope_delta);
 }
 
-void MtpDrafter::on_accept(engine::Stage & st, int slot, int n, const engine::Window & w)
+template <class S> void MtpDrafterT<S>::on_accept(engine::Stage & st, int slot, int n, const engine::Window & w)
 {
     Slot & s = s_[slot];
     s.dc_on = n > 0, s.dc_pos0 = w.pos0, s.dc_T = n, s.dc_delta = st.rope_delta();
     s.dc_tokens.assign(w.tokens, w.tokens + n);
 }
 
-void MtpDrafter::flush(engine::Stage & st, int slot)
+template <class S> void MtpDrafterT<S>::flush(engine::Stage & st, int slot)
 {
     Slot & s = s_[slot];
     if (!s.dc_on) return;
@@ -157,13 +157,13 @@ void MtpDrafter::flush(engine::Stage & st, int slot)
 }
 
 // a deferred commit reads its rows from the stage's small buffer, which the other slot's calls overwrite: parked
-void MtpDrafter::park(engine::Stage & st, int slot)
+template <class S> void MtpDrafterT<S>::park(engine::Stage & st, int slot)
 {
     const Slot & s = s_[slot];
     if (s.dc_on) st.gpu().copy(s.res_keep, st.small_res(), (size_t) s.dc_T * c_.hc_dim());
 }
 
-void MtpDrafter::unpark(engine::Stage & st, int slot)
+template <class S> void MtpDrafterT<S>::unpark(engine::Stage & st, int slot)
 {
     const Slot & s = s_[slot];
     if (!s.dc_on) return;
@@ -171,27 +171,31 @@ void MtpDrafter::unpark(engine::Stage & st, int slot)
     st.use_small();
 }
 
-void MtpDrafter::reset(engine::Stage &, int slot)
+template <class S> void MtpDrafterT<S>::reset(engine::Stage &, int slot)
 {
     Slot & s = s_[slot];
     s.has_pending = false, s.dc_on = false, s.ahead = false;
 }
 
-void MtpDrafter::accept(engine::Stage &, int, int, const engine::Window &) {}   // the block never runs a window
+template <class S> void MtpDrafterT<S>::accept(engine::Stage &, int, int, const engine::Window &) {}   // the block never runs a window
 
-void MtpDrafter::ck_buffers(int slot, std::vector<std::pair<float *, size_t>> & out)
+template <class S> void MtpDrafterT<S>::ck_buffers(int slot, std::vector<std::pair<float *, size_t>> & out)
 {
     dsa_->ck_buffers(slot, out);
     out.push_back({ s_[slot].pending_h, (size_t) c_.hc_dim() });
 }
 
-void MtpDrafter::ck_save(int slot, std::vector<int32_t> & host) { host.push_back(s_[slot].has_pending); }
+template <class S> void MtpDrafterT<S>::ck_save(int slot, std::vector<int32_t> & host) { host.push_back(s_[slot].has_pending); }
 
-void MtpDrafter::ck_load(int slot, const std::vector<int32_t> & host, size_t & at)
+template <class S> void MtpDrafterT<S>::ck_load(int slot, const std::vector<int32_t> & host, size_t & at)
 {
     Slot & s = s_[slot];
     s.has_pending = host[at++] != 0;
     s.dc_on = false, s.ahead = false;   // the next commit recomputes its first row
 }
+
+// Both served shapes; the Q4Lite drafter is instantiated but never bound (no drafter file exists for it).
+template class MtpDrafterT<FlashNextShapes>;
+template class MtpDrafterT<Q4LiteShapes>;
 
 }  // namespace truss::qwen4exp
