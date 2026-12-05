@@ -72,6 +72,8 @@ public:
     void embed(engine::Stage & st, const engine::Chunk & c, float * res) override;
     void layers(engine::Stage & st, const engine::Chunk & c, float * res, const engine::LayerHook & hook) override;
     void head(engine::Stage & st, const float * rows, int n, float * logits, bool draft) override;
+    // Same, but mixing the residual with `hc` instead of the model's output_hc (the MTP block's own mixer).
+    void head(engine::Stage & st, const float * rows, int n, float * logits, bool draft, const HyperConnection * hc);
     engine::Drafter * drafter() override;
     std::vector<engine::Stateful *> states() override;
     void table_stats(double & ms, long & calls, long & rows, bool reset, double * wait_ms, double * phase_ms) override

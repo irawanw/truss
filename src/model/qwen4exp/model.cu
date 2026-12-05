@@ -62,6 +62,7 @@ template <class S> void StageModelT<S>::add_tensors(engine::Stage & st)
     if (mtp_) {
         layers.push_back(&mtp_->layer);
         lin.add(mtp_->eh_proj), lin.add(mtp_->enorm), lin.add(mtp_->hnorm);
+        if (mtp_->hc_head.norm) add_hc(mtp_->hc_head);   // the draft's own post-layer mixer, when the head carries one
     }
     for (const Layer * L : layers) {
         add_hc(L->hc_attn), add_hc(L->hc_ffn);
@@ -225,11 +226,17 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
 // logits [n][vocab] of residual rows [n][hc][d]: the head hc mix, then the output projection
 template <class S> void StageModelT<S>::head(engine::Stage & st, const float * rows, int n, float * logits, bool draft)
 {
+    head(st, rows, n, logits, draft, nullptr);
+}
+
+template <class S> void StageModelT<S>::head(engine::Stage & st, const float * rows, int n, float * logits, bool draft,
+                                             const HyperConnection * hc)
+{
     Scratch & sc = *st.gpu().sc;
     const size_t m = sc.mark();
     float * mixed = sc.alloc((size_t) n * c_.d_model);
     half * mixed16 = sc.alloc<half>((size_t) n * c_.d_model);
-    hc_->mix(w_.hc_head, rows, n, mixed, mixed16, nullptr);
+    hc_->mix(hc ? *hc : w_.hc_head, rows, n, mixed, mixed16, nullptr);
     head_->logits(mixed16, n, logits, draft);
     sc.release(m);
 }

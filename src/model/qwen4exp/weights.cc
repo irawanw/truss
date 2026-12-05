@@ -121,6 +121,7 @@ Mtp bind_mtp(const gguf::File & f, const Config & c)
     m.eh_proj = b.need(p + "nextn.eh_proj.weight", { 2 * c.d_model, c.d_model });
     m.enorm = b.need(p + "nextn.enorm.weight", { c.d_model });
     m.hnorm = b.need(p + "nextn.hnorm.weight", { c.hc_dim() });
+    if (f.find(p + "nextn.hc_head_norm.weight")) m.hc_head = bind_hc(b, p + "nextn.hc_head", c, false);
     b.check_all_used();
     return m;
 }

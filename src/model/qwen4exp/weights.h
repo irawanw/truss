@@ -46,6 +46,11 @@ Weights bind(const gguf::File & f, const Config & c);
 struct Mtp {
     Layer layer;
     T eh_proj = nullptr, enorm = nullptr, hnorm = nullptr;
+    // The block's own post-layer hyper-connection mixer (blk.<n>.nextn.hc_head_*). A head exported from the same
+    // checkpoint as the target often carries one, and it is NOT a copy of the model's output_hc_* (Qwen4-35B-A3B:
+    // rel rms 53-151%), so the draft must mix with it; llama-paw's graph_mtp prefers it the same way. Empty = fall
+    // back to the model's hc_head, which is what the published Flash-Next heads do.
+    HyperConnection hc_head;
 };
 Mtp bind_mtp(const gguf::File & f, const Config & c);
 
