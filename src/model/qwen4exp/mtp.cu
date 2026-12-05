@@ -93,7 +93,8 @@ template <class S> void MtpDrafterT<S>::rows(engine::Stage & st, int slot, const
     }
     moe_->forward(g, mixed, mixed16, T, out, stream, st.moe_ws(), st.moe_rows());
     hc.combine(mres, out, inject, T);
-    if (logits) sm_.head(st, mres + (size_t) (T - 1) * c_.hc_dim(), 1, logits_, true);
+    if (logits) sm_.head(st, mres + (size_t) (T - 1) * c_.hc_dim(), 1, logits_, true,
+                         m_.hc_head.norm ? &m_.hc_head : nullptr);
     sc.release(m);
 }
 
