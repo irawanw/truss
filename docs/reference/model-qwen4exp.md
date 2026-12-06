@@ -60,7 +60,9 @@ llama-paw function it follows. Checked by `qwen4exp_parity` (160/160, block by b
 ## `model.h`, `model.cu` — the family as engine composition (docs/ENGINE.md)
 
 `Family` binds the file (`Config::from_gguf`, `bind`), checks the expert and DSA shapes against `moe::FlashNext` /
-`dsa::FlashNext`, and binds the MTP drafter file when given (`DrafterFiles`). `StageModel` is one stage:
+`dsa::FlashNext`, and binds the drafter file when given (`DrafterFiles`): a file with a bare `fc.weight` is a
+DFlash2 drafter (`model/dflash2/`, vocab and target layers checked against the target), anything else is the MTP
+head. `StageModel` is one stage:
 
 - `add_tensors`: the stage's layers' tensors (+ token embedding on the first stage and the drafter's, the head and its
   hc mix on the last), into `blocks::Linear`; the untied token embedding stays in pinned host memory (`host_rows`).
@@ -68,7 +70,10 @@ llama-paw function it follows. Checked by `qwen4exp_parity` (160/160, block by b
   `Head` on the last stage, the `MtpDrafter`. `bind_experts`: per layer a `Moe` (softmax top-10 router `ffn::route`,
   shared expert, the next layer's router as the pre-gating hint), store layer `l - lb`.
 - `layers`: per layer [PLE] -> hc mix (the previous layer's combine folded into its norm when allowed) -> mixer -> hc
-  mix (combine #1 folded) -> MoE -> combine (or fold into the next layer). Section events 0, 1, 2, 6.
+  mix (combine #1 folded) -> MoE -> combine (or fold into the next layer). Section events 0, 1, 2, 6. With a DFlash2
+  drafter loaded, each tapped layer's block input (`mixed` after its first hc mix) is copied into the stage's
+  `tap_dev_` buffer (`[n_taps][max_rows][d_model]`, allocated in `build`) - copy-only, nothing consumes it yet
+  (docs/reference/model-dflash2.md "Taps").
 - `head`: hc_head mix -> `Head::logits`. `scratch_bytes`: per-row peak of the widest block (+ the MTP join when the
   family has a drafter) + DSA select / attention workspaces.
 - `table_stats`: the PLE host gather counters (`tk-bench-spec` prints them).

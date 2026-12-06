@@ -25,7 +25,19 @@ template <class S> FamilyT<S>::FamilyT(const gguf::File & f, const engine::Draft
         require(c_.mixer[l] != Mixer::DSA || c_.compress_ratio[l] == DsaShape::RATIO, "DSA ratio differs");
     if (!d_.path.empty()) {
         mtp_file_ = gguf::File::open(d_.path);
-        mtp_ = std::make_unique<Mtp>(bind_mtp(*mtp_file_, c_));
+        if (mtp_file_->find("fc.weight")) {   // the DFlash2 block drafter: the MTP head's file has no bare fc
+            dc_ = std::make_unique<dflash2::Config>(dflash2::Config::from_gguf(*mtp_file_));
+            dw_ = std::make_unique<dflash2::Weights>(dflash2::bind(*mtp_file_, *dc_));
+            require(dc_->n_vocab == c_.n_vocab,
+                    "qwen4exp: the drafter's vocabulary (" + std::to_string(dc_->n_vocab) + ") is not the target's (" +
+                        std::to_string(c_.n_vocab) + ")");
+            for (int l : dc_->target_layers)
+                require(l >= 0 && l + 1 < c_.n_layer,
+                        "qwen4exp: drafter target layer " + std::to_string(l) + " has no next layer inside the target's " +
+                            std::to_string(c_.n_layer));
+        } else {
+            mtp_ = std::make_unique<Mtp>(bind_mtp(*mtp_file_, c_));
+        }
     }
 }
 
@@ -37,15 +49,20 @@ template <class S> std::unique_ptr<engine::StageModel> FamilyT<S>::stage(int lb,
 }
 
 template <class S> StageModelT<S>::StageModelT(const FamilyT<S> & fam, int lb, int le, int n_ctx)
-    : fam_(fam), c_(fam.config()), w_(fam.weights()), mtp_(le == fam.config().n_layer ? fam.mtp() : nullptr), lb_(lb),
-      le_(le), n_ctx_(n_ctx)
+    : fam_(fam), c_(fam.config()), w_(fam.weights()), mtp_(le == fam.config().n_layer ? fam.mtp() : nullptr),
+      dc_(fam.drafter_config()), dw_(fam.drafter_weights()), lb_(lb), le_(le), n_ctx_(n_ctx)
 {
+    if (dw_) {   // the tap of target layer t is the block input of layer t+1 (docs/reference/model-dflash2.md)
+        tap_slot_.assign(c_.n_layer, -1);
+        for (size_t i = 0; i < dc_->target_layers.size(); ++i) tap_slot_[dc_->target_layers[i] + 1] = (int) i;
+    }
 }
 
 template <class S> StageModelT<S>::~StageModelT()
 {
     if (rope_sec_) cudaFree(rope_sec_);
     if (pos3_dev_) cudaFree(pos3_dev_);
+    if (tap_dev_) cudaFree(tap_dev_);
 }
 
 template <class S> void StageModelT<S>::add_tensors(engine::Stage & st)
@@ -145,6 +162,8 @@ template <class S> void StageModelT<S>::build(engine::Stage & st)
     }
     if (le_ == c_.n_layer) head_ = std::make_unique<blocks::Head>(g, lin, w_.output);
     if (mtp_) drafter_ = std::make_unique<MtpDrafterT<S>>(st, *this, fam_);
+    if (dw_)   // the tapped block inputs live until the drafter reads them: a device buffer, not scratch
+        TRUSS_CUDA(cudaMalloc(&tap_dev_, sizeof(float) * dc_->target_layers.size() * st.max_rows() * c_.d_model));
 }
 
 template <class S> void StageModelT<S>::bind_experts(engine::Stage & st)
@@ -207,6 +226,12 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
         hc_->mix(L.hc_attn, res, T, mixed, mixed16, inject, pend_combine ? out : nullptr, pend_combine ? inject : nullptr);
         pend_combine = false;
         st.prof().record(l, 1, g.s);
+        if (tap_dev_) {   // the block input of a tapped layer, before the layer's second mix rewrites `mixed`
+            const int slot = tap_slot_[l];
+            if (slot >= 0)
+                TRUSS_CUDA(cudaMemcpyAsync(tap_dev_ + (size_t) slot * T * c_.d_model, mixed,
+                                           sizeof(float) * (size_t) T * c_.d_model, cudaMemcpyDeviceToDevice, g.s));
+        }
         if (gdn_[i]) gdn_[i]->forward(g, c.slot, mixed16, T, out, c.tentative);
         else dsa_[i]->forward(g, c.slot, mixed16, c.pos0, T, out, c.tentative,
                               dsa::RopePos{ pos3, nullptr, p3_stride, p3_row0, c.x.rope_delta });

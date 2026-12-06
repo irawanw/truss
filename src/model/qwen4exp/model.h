@@ -14,6 +14,8 @@
 #include "blocks/ple.h"
 #include "engine/model.h"
 #include "kernels/moe/moe_weights.cuh"
+#include "model/dflash2/config.h"
+#include "model/dflash2/weights.h"
 #include "model/qwen4exp/config.h"
 #include "model/qwen4exp/shapes.h"
 #include "model/qwen4exp/weights.h"
@@ -42,6 +44,8 @@ public:
     const Config & config() const { return c_; }
     const Weights & weights() const { return w_; }
     const Mtp * mtp() const { return mtp_.get(); }
+    const dflash2::Config * drafter_config() const { return dc_.get(); }   // null unless the drafter file is a DFlash2
+    const dflash2::Weights * drafter_weights() const { return dw_.get(); }
     const gguf::File & file() const { return f_; }
     const engine::DrafterFiles & drafter_files() const { return d_; }
 
@@ -50,8 +54,10 @@ private:
     Config c_;
     Weights w_;
     engine::DrafterFiles d_;
-    std::unique_ptr<gguf::File> mtp_file_;
+    std::unique_ptr<gguf::File> mtp_file_;   // the drafter's own file: the MTP head's, or a DFlash2's
     std::unique_ptr<Mtp> mtp_;
+    std::unique_ptr<dflash2::Config> dc_;
+    std::unique_ptr<dflash2::Weights> dw_;
 };
 
 template <class S> class StageModelT : public engine::StageModel {
@@ -90,6 +96,10 @@ private:
     const Config & c_;
     const Weights & w_;
     const Mtp * mtp_;
+    const dflash2::Config * dc_ = nullptr;   // the DFlash2 drafter, when the family loaded one
+    const dflash2::Weights * dw_ = nullptr;
+    float * tap_dev_ = nullptr;   // device [n_taps][max_rows][d_model]: the tapped block inputs (DFlash2 only)
+    std::vector<int> tap_slot_;   // [n_layer]: the tap slot of each layer's block input, -1 off-tap
     const int lb_, le_, n_ctx_;
     std::unique_ptr<blocks::Hc> hc_;
     int * rope_sec_ = nullptr;   // device [ROPE_DIMS/2]: mrope pair -> axis (all 0: text)
