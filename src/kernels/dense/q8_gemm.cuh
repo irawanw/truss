@@ -91,16 +91,20 @@ bool mma_on();
 void q8_gemv_multi_a16_cfg(const Q8Matrix * const * W, float * const * y, int n, const half * x, int rows, MmaSplit c,
                            cudaStream_t stream);
 
-// Two fused launches for the hyper-connection (the engine puts them behind TRUSS_HC_SILU / TRUSS_HC_COLLAPSE).
-// Neither changes a single arithmetic operation of the gemv it replaces: only what happens to the result does.
-//   q8_gemv_multi_a16_silu: a matrix whose y16[i] is non-null writes silu(row * y16s[i]) as fp16 [rows][out] in the
-//     gemv's epilogue and leaves y[i] alone. The hc down projection's fp32 output feeds nothing but the silu the up
-//     projection then reads, so that separate kernel disappears (same expression, same value, same rounding).
+// Three fused launches for the hyper-connection (the engine puts them behind TRUSS_HC_SILU / TRUSS_HC_COLLAPSE).
+// None changes a single arithmetic operation of the gemv it replaces: only what happens to the result does.
+//   q8_gemv_multi_a16_silu / q8_gemv_multi_silu: a matrix whose y16[i] is non-null writes silu(row * y16s[i]) as fp16
+//     [rows][out] in the gemv's epilogue and leaves y[i] alone. The hc down projection's fp32 output feeds nothing but
+//     the silu the up projection then reads, so that separate kernel disappears (same expression, same value, same
+//     rounding). The a16 one runs on the tensor-core gemv (fp16 activations); the plain one on the scalar q8 gemv
+//     (Q8_1 activations, already quantized - no mma needed).
 //   q8_gemv_a16_up_collapse: the hc up projection (W.out == hc * d) plus the collapse of the streams in one launch:
 //     gate never reaches memory and mixed/mixed16 come straight out of the CTA that holds all hc gate values of its
 //     own 16 columns. Needs the shape's own k split to stay inside a block (up_collapse_ok).
 void q8_gemv_multi_a16_silu(const Q8Matrix * const * W, float * const * y, half * const * y16,
                             const float * y16s, int n, const half * x, int rows, cudaStream_t stream);
+void q8_gemv_multi_silu(const Q8Matrix * const * W, float * const * y, half * const * y16,
+                        const float * y16s, int n, const int8_t * xq, const half * xd, int rows, cudaStream_t stream);
 bool up_collapse_ok(int in, int out, int hc, int d);
 void q8_gemv_a16_up_collapse(const Q8Matrix & W, const half * x, int rows, const float * res, const float * rstd,
                              const float * gamma, float * mixed, half * mixed16, int hc, int d, cudaStream_t stream);

@@ -34,9 +34,9 @@ drafter defers its commit to the next `draft()`. `select()` inside the last stag
 | file | block | state per slot |
 |---|---|---|
 | `weights.h` | the blocks' host weight views (`HcWeights`, `GdnWeights`, `DsaWeights`, `PleWeights`, `MoeWeights`, `SkHcWeights`, `Ds41AttnWeights`, `EngramWeights`) | - |
-| `linear.h/.cu` | `Linear`: every projection by the tensor's format (Q8_0 repacked at upload, F32, trellis), `Act` (quantize once per input), `lin`, `lin32` (row-invariant gemv <= 32 rows), `lin_multi` (one launch at decode rows), `lin_multi_silu`; host-resident rows (untied embedding in pinned memory, TRACKER #60) | - |
+| `linear.h/.cu` | `Linear`: every projection by the tensor's format (Q8_0 repacked at upload, F32, trellis), `Act` (quantize once per input), `lin`, `lin32` (row-invariant gemv <= 32 rows), `lin_multi` (one launch at decode rows), `lin_multi_silu` (fused silu epilogue on both activation paths: `q8_gemv_multi_silu` for Q8_1, `q8_gemv_multi_a16_silu` for FP16); host-resident rows (untied embedding in pinned memory, TRACKER #60) | - |
 | `head.h/.cu` | `Head`: output projection; drafter vocab subset (`set_draft_vocab`); FP16 vocab tiling | - |
-| `hc.h/.cu` | `Hc`: hyper-connection mix / combine / expand (`TRUSS_HC_SILU`, `TRUSS_HC_COLLAPSE` fusions) | - |
+| `hc.h/.cu` | `Hc`: hyper-connection mix / combine / expand (`TRUSS_HC_SILU` folds the down projection's silu into the gemv on both activation paths at decode rows; `TRUSS_HC_COLLAPSE` folds the stream collapse into the up projection, fp16 activations only - its kernel reads fp16 x and the Q8_1 up projection re-quantizes its input first) | - |
 | `gdn.h/.cu` | `Gdn`: gated delta net mixer | state x2 (window flip), conv rows; snapshot + raw rows for replay |
 | `attn_dsa.h/.cu` | `Dsa<Shape>`: sparse attention mixer (instantiated for `dsa::FlashNext`) | K/V + indexer blocks (positional), indexer open block + snapshot |
 | `ple.h/.cu` | `PleTable` (stage: n-gram window, reader, lookahead) and `Ple` (layer: key/value, gate, conv history) | token window; history + snapshot |
