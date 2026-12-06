@@ -55,6 +55,8 @@ add_library(truss_models STATIC
   src/model/qwen4exp/config.cc
   src/model/qwen4exp/weights.cc
   src/model/qwen4exp/reference.cu
+  src/model/dflash2/config.cc
+  src/model/dflash2/weights.cc
   src/model/lfm2moe/config.cc
   src/model/lfm2moe/weights.cc
   src/model/deepseek41/config.cc
@@ -211,6 +213,8 @@ add_executable(expert_far_test tests/unit/expert_far_test.cc src/runtime/expert_
 target_link_libraries(expert_far_test PRIVATE truss_formats Threads::Threads)
 add_executable(read_direct_test tests/unit/read_direct_test.cc)
 target_link_libraries(read_direct_test PRIVATE truss_models)
+add_executable(dflash2_bind_test tests/unit/dflash2_bind_test.cc)   # host only, no CUDA
+target_link_libraries(dflash2_bind_test PRIVATE truss_models)
 add_executable(gemv_multi_test tests/unit/gemv_multi_test.cu)
 target_link_libraries(gemv_multi_test PRIVATE truss_kernels)
 add_executable(ds41_ops_test tests/unit/ds41_ops_test.cu)
