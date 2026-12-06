@@ -15,6 +15,7 @@
 #include "engine/model.h"
 #include "kernels/moe/moe_weights.cuh"
 #include "model/dflash2/config.h"
+#include "model/dflash2/drafter.h"
 #include "model/dflash2/weights.h"
 #include "model/qwen4exp/config.h"
 #include "model/qwen4exp/shapes.h"
@@ -60,7 +61,7 @@ private:
     std::unique_ptr<dflash2::Weights> dw_;
 };
 
-template <class S> class StageModelT : public engine::StageModel {
+template <class S> class StageModelT : public engine::StageModel, public dflash2::Target {
 public:
     using DsaShape = typename S::DsaShape;
     using MoeShape = typename S::MoeShape;
@@ -80,6 +81,10 @@ public:
     void head(engine::Stage & st, const float * rows, int n, float * logits, bool draft) override;
     // Same, but mixing the residual with `hc` instead of the model's output_hc (the MTP block's own mixer).
     void head(engine::Stage & st, const float * rows, int n, float * logits, bool draft, const HyperConnection * hc);
+    // dflash2::Target: the drafter shares this family's embedding table and lm head
+    void embed_ids(engine::Stage & st, const int32_t * ids, int T, float * out) override;
+    void head_raw(engine::Stage & st, const half * rows16, int n, float * logits) override;
+    int head_rows() const override;
     engine::Drafter * drafter() override;
     std::vector<engine::Stateful *> states() override;
     void table_stats(double & ms, long & calls, long & rows, bool reset, double * wait_ms, double * phase_ms) override
@@ -111,6 +116,8 @@ private:
     std::vector<std::unique_ptr<blocks::Moe>> moe_;               // [l - lb]
     std::unique_ptr<blocks::Head> head_;
     std::unique_ptr<MtpDrafterT<S>> drafter_;
+    std::unique_ptr<dflash2::Drafter> dflash_;   // null unless the family loaded a DFlash2 drafter
+    bool dflash_draft_vocab_ = false;            // the drafter's head scores the draft-vocab subset
 };
 
 }  // namespace truss::qwen4exp

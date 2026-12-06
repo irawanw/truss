@@ -116,6 +116,8 @@ add_library(truss_engine STATIC
   src/model/deepseek41/dspark.cu
   src/model/deepseek41/dspark_attn.cu
   src/model/deepseek41/dspark_draft.cu
+  src/model/dflash2/kernels.cu
+  src/model/dflash2/drafter.cu
   src/model/registry.cc)
 target_link_libraries(truss_engine PUBLIC truss_models truss_kernels truss_cpu)
 

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace truss::engine {
@@ -17,6 +18,10 @@ struct Options {
     runtime::MoeOptions moe;          // residency, CPU tier, doorbell, hints, admission (runtime/moe_exec.h)
     size_t ring_bytes_override = 0;   // TRUSS_RING_GB
     int spec_rows = 0;                // > 0: verify windows of up to spec_rows (<= 8) rows
+    // Drafter selection (TRUSS_DRAFTER / TRUSS_DFLASH2; the server sets these from its own config): "dflash2" loads
+    // the DFlash2 block drafter from dflash2_path. Empty: the family's default (the MTP head when a drafter file is
+    // given). The bench forces the block's anchor + 7 window when this is "dflash2".
+    std::string drafter, dflash2_path;
     // rows the prompt path's buffers are sized for (0: max_chunk). They are carved from the expert ring's spare
     // region, so rows past the prompt's real length evict cached experts for the whole run (TRACKER #70)
     int prefill_rows = 0;

@@ -69,6 +69,9 @@ void apply_env(Options & o)
     // E7 (E6 option c, D8): GiB of the ring kept as a FIFO cache; the rest is refilled with the plan's next cold
     // experts as pinned residents after a prompt. Unset = 0 = off: the ring is FIFO-only, byte-identical to before.
     if (const char * e = std::getenv("TRUSS_PIN_FILL")) m.pin_fill = (size_t) (std::atof(e) * (1ull << 30));
+    // the drafter selection: "dflash2" + the block drafter's own GGUF (the benches; the server sets these from config)
+    if (const char * e = std::getenv("TRUSS_DRAFTER")) o.drafter = e;
+    if (const char * e = std::getenv("TRUSS_DFLASH2")) o.dflash2_path = e;
 }
 
 }  // namespace truss::engine

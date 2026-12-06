@@ -2,9 +2,9 @@
 
 A sibling of `qwen4exp/`'s MTP head: a second, much smaller model that proposes a whole block of draft tokens in
 one forward, which the target then verifies. `general.architecture = "dflash2"`; the family that loads it decides
-whether a draft block beats the MTP head by tokens per pass (TRACKER, Phase E). This page covers the two host-side
-files — the config and the weight binding. The drafter's forward, the target-side taps and the selector walk land
-with the engine work (see `model-qwen4exp.md` for the target side).
+whether a draft block beats the MTP head by tokens per pass (TRACKER, Phase E). This page covers the host-side
+config and weight binding, and — since E4 — the drafter's forward, the target-side taps and the selector walk
+(`kernels.{h,cu}`, `drafter.{h,cu}`); see `model-qwen4exp.md` for the target-side wiring.
 
 Reference checkpoint: `/home/green-gpu/models/drafters/Qwen4-35B-A3B-Dflash2` (RadixArk, BF16, 81 tensors).
 Converted pack: `data/dflash2/qwen4-dflash2-q8.gguf` (0.43 GB) by `tools/tk-pack/qwen4_dflash2.py`
@@ -19,6 +19,8 @@ Converted pack: `data/dflash2/qwen4-dflash2-q8.gguf` (0.43 GB) by `tools/tk-pack
 | `src/model/dflash2/config.cc` | `Config::from_gguf`: every hparam from the drafter file's `dflash2.*` keys, the vocab from `tokenizer.ggml.tokens`, the mask id from `tokenizer.ggml.mask_token_id`; all shape validations |
 | `src/model/dflash2/weights.h` | the weight views: `Layer` (14 tensors per drafter layer), `Weights` (fc, norms, selector, 5 layers) |
 | `src/model/dflash2/weights.cc` | `bind`: every tensor through `formats::Binder` (shape-checked, used exactly once); matrices must be F32 or Q8_0 |
+| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), causal block attention over the wrapping ring, add/cast |
+| `src/model/dflash2/drafter.h` / `drafter.cu` | the `engine::Drafter` + `engine::Stateful`: the encoder (taps → `fc` → per-layer K/V into the ring), the 8-row block forward, the host selector lattice walk, checkpoint/restore |
 | `tests/unit/dflash2_bind_test.cc` | host test: opens the converted pack, checks every hparam and the codebook row count, prints the catalog; `PASS` |
 
 ## The file
@@ -70,3 +72,40 @@ concatenation to the drafter's width, then `enc.output_norm`.
 `[2048, 256]`, `attn_output` `[2048, 2048]`, `ffn_gate` / `ffn_up` `[2048, 6144]`, `ffn_down` `[6144, 2048]`,
 `attn_conv_proj` / `ffn_conv_proj` `[2048, 512]`. Top level: `fc.weight`, `enc.output_norm.weight`,
 `output_norm.weight`, `selector_hidden.weight` `[2048, 256]`, the two codebooks.
+
+## Engine (E4)
+
+`dflash2::Drafter` is an `engine::Drafter` *and* an `engine::Stateful`, registered on the target's last stage the
+same way the MTP head is (the family's `drafter()` returns it; the stage calls `alloc_slots` after `build`). It
+reaches the target through a small `dflash2::Target` interface the qwen4exp `StageModel` implements: `embed_ids`
+(the raw embedding rows — no hyper-connection expand, the checkpoint trained on gathered rows), `head_raw` (the
+output projection on the already-normed block rows, scoring the draft-vocab subset when one was given) and
+`head_rows`.
+
+**The K/V ring.** Each layer keeps a `[ring][kv_dim]` K and V buffer per slot, `ring = sliding_window` (2048) —
+not the context. Position `p` lives at index `p % ring`, so a rejected draft rolls the ring back by simply not
+advancing `len` (the committed-position count); nothing is copied. Attention for block row `i` (query position
+`np + i`, `np = len`) reads ring indices whose position `p(i) = i + ring·⌊(np−1−i)/ring⌋` is `< np` and within the
+window, plus the block's own K/V for rows `≤ i` (causal). The whole ring is `2·5·n_slots·2048·256·2 B ≈ 10.5 MB`
+per slot — the flat `[seq_ctx]` ring the reference uses would be 1.34 GB at a 262144 context.
+
+**Encoder** (`encode`, run from `on_commit` for a committed chunk and `on_accept` for the accepted window rows):
+per 256-row tile, gather the five taps (`[5][tap_rows][2048]` device buffer, fixed `tap_rows` stride — E3 wrote a
+`T` stride and the slots overlapped), `fc` → `enc.output_norm`, then per layer `wk`/`wv` and a rope+ring write at
+the absolute position. `len = pos0 + T` after.
+
+**Block forward** (`run_block`): embed the anchor + 7 MASK ids, then per layer `attn_norm` → conv side 0 →
+q/k/v (rope at `pos + i`, no ring write) → causal block attention over the ring → `wo` → conv side 1 → add;
+`ffn_norm` → conv side 0 → dense FFN → conv side 1 → add. Then `output_norm`, `head_raw`, and `selector_hidden`
+(the gate). The conv base is read in torch order `[side, tap, channel]`; the dynamic conv row is
+`[T][side][tap][group]`, exactly basalt's `dyn_conv2`.
+
+**Selector** (`selector`, host): for rows `1..B−1` take the top-16 logits, map each row through the draft vocab to
+a token id, dequantize the Q8_0 predecessor/successor codebook rows (272 B = 8 blocks of 32) for that id, score
+`succ·(pred ⊙ gate) + unary`, and stop on the min-p rule. Row 1's predecessor is the anchor. The codebooks are
+never uploaded — read a row at a time on the host, as the reference's `ggml_get_rows` does.
+
+**`draft`**: ids `[next, MASK×7]`, `run_block`, copy logits+gate to pinned host, sync, walk the selector for up to
+`n` tokens. The target verifies the block, so a wrong drafter only lowers tokens/pass — the result is EXACT by
+construction. `tk-bench-spec` selects it with `TRUSS_DRAFTER=dflash2 TRUSS_DFLASH2=<gguf>` (window forced to
+anchor + 7).

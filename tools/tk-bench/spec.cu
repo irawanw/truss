@@ -149,7 +149,8 @@ int main(int argc, char ** argv)
         size_t longest = 0;
         for (const auto & p : prompts) longest = std::max(longest, p.size());
         const bool do_plain = !(std::getenv("TRUSS_BENCH_PLAIN") && std::atoi(std::getenv("TRUSS_BENCH_PLAIN")) == 0);
-        const int N = argc > 4 ? std::atoi(argv[4]) : 128, nd = argc > 5 ? std::atoi(argv[5]) : 3;
+        const int N = argc > 4 ? std::atoi(argv[4]) : 128;
+        int nd = argc > 5 ? std::atoi(argv[5]) : 3;
         const int n_ctx = argc > 7 ? std::atoi(argv[7]) : 65536, chunk = argc > 8 ? std::atoi(argv[8]) : 8192;
         const std::string draft_vocab = argc > 9 && std::string(argv[9]) != "-" ? argv[9] : "";
         const float min_p = argc > 11 ? std::atof(argv[11]) : 0.f;
@@ -158,7 +159,6 @@ int main(int argc, char ** argv)
         df.path = argv[2];
         df.min_p = min_p;
         engine::Options o;
-        o.spec_rows = nd + 1;
         // the prompt path's VRAM is sized by the prompt, not by max_chunk: a chunk cap above the prompt's real
         // length holds cached experts out of the ring's spare region for the whole run (TRACKER #70)
         const int step = (int) std::min<size_t>(chunk, longest);
@@ -170,10 +170,16 @@ int main(int argc, char ** argv)
             while (std::fread(&t, 4, 1, fv) == 1) df.vocab.push_back(t);
             std::fclose(fv);
         }
-        const auto fam = engine::open_family(*file, df);
         o.moe.doorbell = !(argc > 12 && std::string(argv[12]) == "sync");
         o.moe.cpu_dir = cpu_dir;
-        engine::apply_env(o);   // TRUSS_CPU_*, TRUSS_PCIE_*, TRUSS_ADAPT_*, TRUSS_HINT_K, TRUSS_RING_GB, TRUSS_PREFILL_ROWS
+        engine::apply_env(o);   // TRUSS_CPU_*, TRUSS_PCIE_*, TRUSS_ADAPT_*, TRUSS_HINT_K, TRUSS_RING_GB, TRUSS_PREFILL_ROWS, TRUSS_DRAFTER
+        if (o.drafter == "dflash2") {   // the DFlash2 block drafter: its own file, window anchor + 7 (block_size 8)
+            if (o.dflash2_path.empty()) throw std::runtime_error("TRUSS_DRAFTER=dflash2 needs TRUSS_DFLASH2=<path>");
+            df.path = o.dflash2_path;
+            nd = 7;
+        }
+        o.spec_rows = nd + 1;
+        const auto fam = engine::open_family(*file, df);
         if (argc > 6 && std::string(argv[6]) != "-")
             o.expert_usage = runtime::ExpertStore::load_usage(argv[6], fam->n_layer(), fam->n_expert());   // the drafter: the stage adds
                                                                                                // the mean layer

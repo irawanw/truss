@@ -66,16 +66,23 @@ head. `StageModel` is one stage:
 
 - `add_tensors`: the stage's layers' tensors (+ token embedding on the first stage and the drafter's, the head and its
   hc mix on the last), into `blocks::Linear`; the untied token embedding stays in pinned host memory (`host_rows`).
+  A DFlash2 drafter's own tensors are added on the last stage (`dflash2::Drafter::add_tensors`).
 - `build`: `Hc`, a `PleTable` when the stage has PLE layers, per layer `Gdn` or `Dsa<FlashNext>` and `Ple`, the
-  `Head` on the last stage, the `MtpDrafter`. `bind_experts`: per layer a `Moe` (softmax top-10 router `ffn::route`,
-  shared expert, the next layer's router as the pre-gating hint), store layer `l - lb`.
+  `Head` on the last stage, the `MtpDrafter`, and — when a DFlash2 file was bound — the `dflash2::Drafter` (after
+  `set_draft_vocab` when a draft vocab was given, so `head_rows` is the subset). `bind_experts`: per layer a `Moe`
+  (softmax top-10 router `ffn::route`, shared expert, the next layer's router as the pre-gating hint), store layer
+  `l - lb`.
 - `layers`: per layer [PLE] -> hc mix (the previous layer's combine folded into its norm when allowed) -> mixer -> hc
   mix (combine #1 folded) -> MoE -> combine (or fold into the next layer). Section events 0, 1, 2, 6. With a DFlash2
   drafter loaded, each tapped layer's block input (`mixed` after its first hc mix) is copied into the stage's
-  `tap_dev_` buffer (`[n_taps][max_rows][d_model]`, allocated in `build`) - copy-only, nothing consumes it yet
-  (docs/reference/model-dflash2.md "Taps").
+  `tap_dev_` buffer (`[n_taps][max_rows][d_model]`, fixed `max_rows` stride, allocated in `build`) for the drafter's
+  encoder to read (docs/reference/model-dflash2.md "Taps", "Engine").
 - `head`: hc_head mix -> `Head::logits`. `scratch_bytes`: per-row peak of the widest block (+ the MTP join when the
-  family has a drafter) + DSA select / attention workspaces.
+  family has a drafter, + the DFlash2 drafter's encoder tiles and block when one is loaded) + DSA select / attention
+  workspaces.
+- `drafter`: the MTP head when one is bound, else the DFlash2 drafter, else null. The `StageModel` also implements
+  `dflash2::Target` — `embed_ids` (raw embedding rows via `q8_rows`), `head_raw` (`Head::logits` on the normed block
+  rows, draft-vocab subset), `head_rows`.
 - `table_stats`: the PLE host gather counters (`tk-bench-spec` prints them).
 
 ## `mtp.h`, `mtp.cu`, `mtp_draft.cu` — the MTP drafter

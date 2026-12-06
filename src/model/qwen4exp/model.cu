@@ -88,6 +88,7 @@ template <class S> void StageModelT<S>::add_tensors(engine::Stage & st)
         blocks::Ple::add_tensors(lin, L->ple);
         blocks::Moe::add_tensors(lin, L->moe);
     }
+    if (dw_ && le_ == c_.n_layer) dflash2::Drafter::add_tensors(st, *dw_);   // the drafter's own tensors, last stage
 }
 
 // The token embedding is read one row per token: in pinned host memory, gathered over PCIe (2.5 KB per token),
@@ -128,7 +129,8 @@ template <class S> size_t StageModelT<S>::scratch_bytes(int T, bool) const
     const size_t q8_act = 2 * (hcd + hcd / 16);   // Q8_1: a shared quantized input + one per-call input
     const size_t per_token = base + q8_act + std::max({ mix, ple, gdn, dsa, ffn }) + (fam_.has_drafter() ? mtp : 0);
     const size_t fixed = blocks::Dsa<DsaShape>::scratch_fixed(T, n_ctx_) + (64ull << 20);   // + alignment slack
-    return (size_t) T * per_token + fixed;
+    const size_t dflash = dw_ ? dflash2::Drafter::scratch_bytes(T) : 0;   // the drafter's encoder tiles + block
+    return (size_t) T * per_token + fixed + dflash;
 }
 
 template <class S> void StageModelT<S>::build(engine::Stage & st)
@@ -164,6 +166,16 @@ template <class S> void StageModelT<S>::build(engine::Stage & st)
     if (mtp_) drafter_ = std::make_unique<MtpDrafterT<S>>(st, *this, fam_);
     if (dw_)   // the tapped block inputs live until the drafter reads them: a device buffer, not scratch
         TRUSS_CUDA(cudaMalloc(&tap_dev_, sizeof(float) * dc_->target_layers.size() * st.max_rows() * c_.d_model));
+    if (dw_) {
+        require(lb_ == 0 && le_ == c_.n_layer,
+                "qwen4exp: a DFlash2 drafter needs the target's tapped layers on one stage (no layer split)");
+        if (!fam_.drafter_files().vocab.empty()) {
+            head_->set_draft_vocab(fam_.drafter_files().vocab);   // gather the subset's output rows once
+            dflash_draft_vocab_ = true;
+        }
+        dflash_ = std::make_unique<dflash2::Drafter>(st, *this, *dc_, *dw_, tap_dev_, st.max_rows(),
+                                                     fam_.drafter_files().min_p, &fam_.drafter_files().vocab);
+    }
 }
 
 template <class S> void StageModelT<S>::bind_experts(engine::Stage & st)
@@ -228,8 +240,8 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
         st.prof().record(l, 1, g.s);
         if (tap_dev_) {   // the block input of a tapped layer, before the layer's second mix rewrites `mixed`
             const int slot = tap_slot_[l];
-            if (slot >= 0)
-                TRUSS_CUDA(cudaMemcpyAsync(tap_dev_ + (size_t) slot * T * c_.d_model, mixed,
+            if (slot >= 0)   // the buffer's stride is max_rows, not this chunk's T (a T stride made the slots overlap)
+                TRUSS_CUDA(cudaMemcpyAsync(tap_dev_ + (size_t) slot * st.max_rows() * c_.d_model, mixed,
                                            sizeof(float) * (size_t) T * c_.d_model, cudaMemcpyDeviceToDevice, g.s));
         }
         if (gdn_[i]) gdn_[i]->forward(g, c.slot, mixed16, T, out, c.tentative);
@@ -266,7 +278,28 @@ template <class S> void StageModelT<S>::head(engine::Stage & st, const float * r
     sc.release(m);
 }
 
-template <class S> engine::Drafter * StageModelT<S>::drafter() { return drafter_.get(); }
+// dflash2::Target: the drafter's block input is the raw embedding row (no hyper-connection expand — the checkpoint
+// trained on gathered rows), and its head is the output projection on the already-normed block rows.
+template <class S> void StageModelT<S>::embed_ids(engine::Stage & st, const int32_t * ids, int T, float * out)
+{
+    dense::q8_rows(st.lin().q8(w_.token_embd), ids, T, out, st.gpu().s);
+}
+
+template <class S> void StageModelT<S>::head_raw(engine::Stage & st, const half * rows16, int n, float * logits)
+{
+    head_->logits(rows16, n, logits, dflash_draft_vocab_);
+}
+
+template <class S> int StageModelT<S>::head_rows() const
+{
+    return dflash_draft_vocab_ ? head_->draft_rows() : c_.n_vocab;
+}
+
+template <class S> engine::Drafter * StageModelT<S>::drafter()
+{
+    if (drafter_) return drafter_.get();   // the MTP head
+    return dflash_ ? static_cast<engine::Drafter *>(dflash_.get()) : nullptr;   // the DFlash2 block drafter
+}
 
 template <class S> std::vector<engine::Stateful *> StageModelT<S>::states()
 {
