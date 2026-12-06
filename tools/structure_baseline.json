@@ -1,9 +1,9 @@
 {
  "server/app.py": {
-  "envReads": 4,
+  "envReads": 5,
   "familyNames": 16,
   "fnLines": 2,
-  "history": 2
+  "history": 3
  },
  "server/ds41.py": {
   "familyNames": 1
@@ -12,30 +12,39 @@
   "fileLines": 991
  },
  "server/engine.py": {
-  "envReads": 3,
-  "familyNames": 5
+  "envReads": 4,
+  "familyNames": 7
  },
  "server/engine_debug.py": {
   "envReads": 3
  },
  "server/generate.py": {
   "envReads": 1,
+  "familyNames": 3,
   "fnLines": 1,
   "history": 4
- },
- "server/loop_guard.py": {
-  "envReads": 1
  },
  "server/reasoning.py": {
   "envReads": 1,
   "history": 1
  },
+ "server/seq.py": {
+  "familyNames": 1
+ },
  "server/truss_ctypes.py": {
-  "envReads": 1
+  "envReads": 1,
+  "familyNames": 2
+ },
+ "server/vision.py": {
+  "familyNames": 7
+ },
+ "server/vision_ds41.py": {
+  "familyNames": 2
  },
  "server/words.py": {
-  "envReads": 1,
-  "familyNames": 1
+  "envReads": 3,
+  "familyNames": 1,
+  "history": 1
  },
  "src/api/api_internal.h": {
   "envReads": 2
@@ -44,7 +53,7 @@
   "envReads": 4
  },
  "src/api/truss_vision.cu": {
-  "familyNames": 2
+  "familyNames": 5
  },
  "src/blocks/attn_ds41.cu": {
   "dupBlocks": 2,
@@ -54,12 +63,7 @@
   "undocumented": 1
  },
  "src/blocks/attn_dsa.cu": {
-  "dupBlocks": 1,
-  "history": 3,
   "undocumented": 1
- },
- "src/blocks/attn_dsa.h": {
-  "history": 3
  },
  "src/blocks/attn_gqa.cu": {
   "undocumented": 1
@@ -72,13 +76,10 @@
   "history": 1
  },
  "src/blocks/gdn.cu": {
-  "dupBlocks": 1,
-  "history": 5,
   "undocumented": 1
  },
  "src/blocks/gdn.h": {
-  "dupBlocks": 2,
-  "history": 3
+  "dupBlocks": 2
  },
  "src/blocks/hc.cu": {
   "envReads": 2,
@@ -91,13 +92,11 @@
   "undocumented": 1
  },
  "src/blocks/ple.cu": {
-  "history": 3,
   "naming": 1,
   "undocumented": 1
  },
  "src/blocks/ple.h": {
-  "dupBlocks": 1,
-  "history": 4
+  "history": 1
  },
  "src/blocks/ple_reader.cc": {
   "envReads": 3,
@@ -108,11 +107,7 @@
   "undocumented": 1
  },
  "src/blocks/shortconv.h": {
-  "dupBlocks": 1
- },
- "src/blocks/slot_ptrs.h": {
-  "history": 3,
-  "undocumented": 1
+  "dupBlocks": 2
  },
  "src/cpu/expert_q4.cc": {
   "envReads": 14,
@@ -132,7 +127,7 @@
   "undocumented": 1
  },
  "src/engine/block.h": {
-  "history": 5
+  "history": 1
  },
  "src/engine/graph_step.cu": {
   "naming": 1
@@ -140,20 +135,11 @@
  "src/engine/limits.h": {
   "envReads": 2
  },
- "src/engine/model.h": {
-  "history": 1
- },
  "src/engine/options.cc": {
-  "history": 10
+  "history": 6
  },
  "src/engine/options.h": {
-  "history": 10
- },
- "src/engine/pipeline.cu": {
-  "history": 3
- },
- "src/engine/pipeline.h": {
-  "history": 5
+  "history": 2
  },
  "src/engine/pipeline_slots.cu": {
   "envReads": 7,
@@ -170,10 +156,10 @@
   "history": 1
  },
  "src/engine/stage.h": {
-  "history": 5
+  "history": 1
  },
  "src/engine/stage_seq.cu": {
-  "history": 5
+  "history": 1
  },
  "src/engine/util.cc": {
   "envReads": 4
@@ -252,22 +238,17 @@
  "src/kernels/dsa/dsa_prefill.cu": {
   "envReads": 1,
   "fnLines": 2,
-  "history": 4
- },
- "src/kernels/dsa/dsa_prefill.cuh": {
-  "history": 2
+  "history": 1
  },
  "src/kernels/dsa/dsa_prepare.cu": {
-  "history": 6
+  "undocumented": 1
  },
  "src/kernels/dsa/dsa_prepare.cuh": {
-  "history": 3,
   "undocumented": 1
  },
  "src/kernels/dsa/dsa_select.cu": {
   "envReads": 2,
-  "fnLines": 1,
-  "history": 2
+  "fnLines": 1
  },
  "src/kernels/ffn/ffn_ops.cu": {
   "envReads": 1,
@@ -277,19 +258,15 @@
   "undocumented": 1
  },
  "src/kernels/gdn/gdn_prefill.cu": {
-  "history": 1,
   "undocumented": 1
  },
  "src/kernels/gdn/gdn_prefill.cuh": {
-  "history": 1,
   "undocumented": 1
  },
  "src/kernels/gdn/gdn_prepare.cu": {
-  "history": 2,
   "undocumented": 1
  },
  "src/kernels/gdn/gdn_prepare.cuh": {
-  "history": 1,
   "undocumented": 1
  },
  "src/kernels/hc/hc_prefill.cu": {
@@ -326,11 +303,9 @@
  },
  "src/kernels/ple/ple_prefill.cu": {
   "dupBlocks": 1,
-  "history": 2,
   "undocumented": 1
  },
  "src/kernels/ple/ple_prefill.cuh": {
-  "history": 1,
   "undocumented": 1
  },
  "src/kernels/reference/ref_norm.cu": {
@@ -359,6 +334,7 @@
   "undocumented": 1
  },
  "src/kernels/sampling/sample.cuh": {
+  "history": 1,
   "undocumented": 1
  },
  "src/kernels/sampling/spec.cu": {
@@ -405,52 +381,31 @@
   "dupBlocks": 11
  },
  "src/model/deepseek41/model.cu": {
-  "envReads": 4,
+  "envReads": 5,
   "history": 1
  },
  "src/model/deepseek41/model.h": {
   "dupBlocks": 5
  },
+ "src/model/deepseek41/vision/vit.cu": {
+  "dupBlocks": 4,
+  "undocumented": 1
+ },
+ "src/model/deepseek41/vision/vit.h": {
+  "undocumented": 1
+ },
  "src/model/deepseek41/weights.cc": {
   "dupBlocks": 11
  },
- "src/model/dense_hybrid/attn.cu": {
-  "history": 1
- },
- "src/model/dense_hybrid/attn.h": {
-  "undocumented": 1
- },
- "src/model/dense_hybrid/globals.cu": {
-  "naming": 1
- },
- "src/model/dense_hybrid/model.cu": {
-  "dupBlocks": 5,
-  "naming": 1
- },
- "src/model/dense_hybrid/model.h": {
-  "dupBlocks": 4
- },
- "src/model/dense_hybrid/weights.cc": {
-  "history": 1
- },
- "src/model/lfm2moe/model.cu": {
-  "dupBlocks": 6
- },
  "src/model/lfm2moe/model.h": {
-  "dupBlocks": 9
+  "dupBlocks": 5
  },
  "src/model/qwen4exp/model.cu": {
-  "dupBlocks": 1,
-  "history": 3,
   "naming": 1
  },
  "src/model/qwen4exp/mtp.cu": {
   "envReads": 1,
-  "history": 1,
   "naming": 1
- },
- "src/model/qwen4exp/mtp.h": {
-  "history": 1
  },
  "src/model/qwen4exp/mtp_draft.cu": {
   "envReads": 1
@@ -459,7 +414,7 @@
   "dupBlocks": 1
  },
  "src/model/qwen4exp/vision/vit.cu": {
-  "history": 1,
+  "dupBlocks": 4,
   "undocumented": 1
  },
  "src/model/qwen4exp/vision/vit.h": {
@@ -476,53 +431,53 @@
   "history": 2
  },
  "src/runtime/doorbell.cu": {
-  "history": 2
+  "undocumented": 1
  },
  "src/runtime/doorbell.cuh": {
-  "history": 2,
   "undocumented": 1
+ },
+ "src/runtime/expert_far.cc": {
+  "naming": 1,
+  "undocumented": 1
+ },
+ "src/runtime/expert_far.h": {
+  "history": 3
  },
  "src/runtime/expert_store.cu": {
   "envReads": 9,
   "fnLines": 1,
-  "history": 4,
+  "history": 3,
   "naming": 1
  },
  "src/runtime/expert_store.h": {
-  "history": 15
+  "history": 12
  },
  "src/runtime/expert_store_plan.cu": {
   "envReads": 1,
   "history": 1
  },
  "src/runtime/expert_store_ring.cu": {
-  "envReads": 3,
-  "fileLines": 524,
-  "history": 13
+  "envReads": 2,
+  "history": 7
  },
  "src/runtime/moe_driver.cu": {
   "envReads": 4,
   "history": 1
  },
  "src/runtime/moe_exec.cu": {
-  "envReads": 3,
-  "history": 8,
+  "envReads": 2,
+  "history": 3,
   "naming": 1
  },
  "src/runtime/moe_exec.h": {
   "history": 9
  },
- "src/runtime/moe_exec_state.h": {
-  "history": 2
- },
  "src/runtime/moe_paths.cu": {
   "envReads": 1,
-  "history": 4
+  "history": 2
  },
  "src/runtime/moe_serve.cu": {
-  "envReads": 2,
-  "fnLines": 1,
-  "history": 9
+  "fnLines": 1
  },
  "tests/layer/ds41_attn_parity.cu": {
   "fnLines": 1
@@ -592,22 +547,12 @@
  "tools/cpu/callshape.cc": {
   "fnLines": 1
  },
- "tools/lanes/lane_proxy.py": {
-  "fnLines": 1,
-  "history": 8
- },
- "tools/lanes/quality.py": {
-  "history": 9
- },
- "tools/lanes/union.py": {
-  "history": 1
- },
- "tools/lanes/w2_part1_analysis.py": {
-  "envReads": 1,
-  "history": 1
- },
  "tools/tk-bench/arms.py": {
   "envReads": 4,
+  "fileLines": 501,
+  "history": 1
+ },
+ "tools/tk-bench/arms_gap.py": {
   "history": 1
  },
  "tools/tk-bench/ceiling.cu": {
@@ -616,19 +561,8 @@
  "tools/tk-bench/cpu_quant.cc": {
   "history": 1
  },
- "tools/tk-bench/cpu_vs_ref.cc": {
-  "envReads": 2,
-  "fnLines": 1,
-  "history": 5
- },
  "tools/tk-bench/decode.cu": {
-  "dupBlocks": 1,
   "envReads": 5,
-  "history": 1
- },
- "tools/tk-bench/dense_greedy.cu": {
-  "dupBlocks": 1,
-  "envReads": 1,
   "history": 1
  },
  "tools/tk-bench/ds41_slice.cu": {
@@ -662,23 +596,13 @@
   "dupBlocks": 165,
   "fileLines": 695
  },
- "tools/tk-bench/qk_decode_check.cu": {
-  "history": 1
- },
  "tools/tk-bench/router_bench.cu": {
   "fnLines": 1
  },
  "tools/tk-bench/spec.cu": {
   "dupBlocks": 3,
-  "envReads": 14,
-  "fileLines": 610,
+  "envReads": 13,
   "fnLines": 1
- },
- "tools/tk-bench/xslot.cu": {
-  "envReads": 8,
-  "fileLines": 1049,
-  "fnLines": 1,
-  "history": 37
  },
  "tools/tk-pack/ds41_dense.py": {
   "dupBlocks": 3,
@@ -694,7 +618,8 @@
   "dupBlocks": 5
  },
  "tools/tk-pack/ds41_hf_upload.py": {
-  "envReads": 2
+  "envReads": 3,
+  "history": 1
  },
  "tools/tk-pack/inspect.cc": {
   "envReads": 1
@@ -703,7 +628,7 @@
   "envReads": 4
  },
  "tools/tk-parity/kl_vs_base.cu": {
-  "envReads": 7,
+  "envReads": 8,
   "fnLines": 1
  }
 }

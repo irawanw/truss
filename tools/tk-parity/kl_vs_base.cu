@@ -8,6 +8,7 @@
 // usage: tk-parity-kl <model.gguf> <base.logits> [chunks=8] [first chunk=0] [q8|fp16] [step=0] [usage|-] [cpu dir|-]
 //   step > 0: the first half of each chunk as one prompt, then the scored half in runs of `step` tokens (<= 32: the
 //   decode path, with expert fetch, the ring and the CPU tier); usage / cpu dir as engine::Options.
+// TRUSS_EXPERT_OVERLAY=<experts.gguf>: read that overlay over the model first, as truss_c does.
 // TRUSS_KL_MAKE_BASE=<tokens.i32> writes <base.logits> from this engine's own log probs instead (a self-reference:
 // chunk ch = tokens [ch * n_ctx, (ch + 1) * n_ctx), n_ctx from TRUSS_KL_CTX, default 2048).
 #include "core/cuda_check.h"
@@ -117,6 +118,8 @@ int main(int argc, char ** argv)
         std::printf("base: n_ctx %d, n_vocab %d, %d chunks in file, scoring %d\n", n_ctx, n_vocab, n_chunk, chunks);
 
         const auto file = gguf::File::open(argv[1]);
+        // PAW X3.1: the K4 experts over the served GGUF, as the C API reads them (a comma list adds more files)
+        if (const char * ov = std::getenv("TRUSS_EXPERT_OVERLAY")) file->overlay_list(ov);
         const auto fam = engine::open_family(*file, {});
         if (fam->n_vocab() != n_vocab) throw std::runtime_error("vocabulary size differs from the base file");
         float * d_logits;   // before the engine, whose expert budget takes the memory left
