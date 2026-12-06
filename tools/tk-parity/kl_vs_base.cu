@@ -83,6 +83,7 @@ int main(int argc, char ** argv)
     }
     try {
         const char * make = std::getenv("TRUSS_KL_MAKE_BASE");
+        const char * overlay = std::getenv("TRUSS_EXPERT_OVERLAY");   // the PAW K4 experts, as the C API reads them
         std::ifstream in;
         std::ofstream out;
         char magic[8];
@@ -96,7 +97,11 @@ int main(int argc, char ** argv)
             n_ctx = std::getenv("TRUSS_KL_CTX") ? std::atoi(std::getenv("TRUSS_KL_CTX")) : 2048;
             n_chunk = std::min<int>(tokens.size() / n_ctx, argc > 3 ? std::atoi(argv[3]) : 8);
             tokens.resize((size_t) n_chunk * n_ctx);
-            n_vocab = engine::open_family(*gguf::File::open(argv[1]), {})->n_vocab();
+            {
+                const auto f = gguf::File::open(argv[1]);
+                if (overlay) f->overlay_list(overlay);
+                n_vocab = engine::open_family(*f, {})->n_vocab();
+            }
             out.open(argv[2], std::ios::binary);
             out.write("_logits_", 8);
             out.write((char *) &n_ctx, 4), out.write((char *) &n_vocab, 4), out.write((char *) &n_chunk, 4);
@@ -118,8 +123,7 @@ int main(int argc, char ** argv)
         std::printf("base: n_ctx %d, n_vocab %d, %d chunks in file, scoring %d\n", n_ctx, n_vocab, n_chunk, chunks);
 
         const auto file = gguf::File::open(argv[1]);
-        // PAW X3.1: the K4 experts over the served GGUF, as the C API reads them (a comma list adds more files)
-        if (const char * ov = std::getenv("TRUSS_EXPERT_OVERLAY")) file->overlay_list(ov);
+        if (overlay) file->overlay_list(overlay);   // a comma list adds more files
         const auto fam = engine::open_family(*file, {});
         if (fam->n_vocab() != n_vocab) throw std::runtime_error("vocabulary size differs from the base file");
         float * d_logits;   // before the engine, whose expert budget takes the memory left
