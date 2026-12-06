@@ -314,10 +314,7 @@ void Linear::lin_multi_silu(const std::vector<Proj> & ps, half * y16, float scal
     float s16[dense::MULTI_MAX];
     for (int i = 0; i < n; ++i) W[i] = &q8_.at(ps[i].first), y[i] = ps[i].second, o16[i] = nullptr, s16[i] = 0.f;
     o16[0] = y16, s16[0] = scale;
-    if (act_ == Activations::Q8_1)   // the q8_1 path's gemv carries the same epilogue (q8_gemv_multi_silu)
-        dense::q8_gemv_multi_silu(W, y, o16, s16, n, a.q, a.d, rows, g_.s);
-    else
-        dense::q8_gemv_multi_a16_silu(W, y, o16, s16, n, a.x, rows, g_.s);
+    dense::q8_gemv_multi_a16_silu(W, y, o16, s16, n, a.x, rows, g_.s);
 }
 
 void Linear::lin32_multi(const std::vector<Proj> & ps, const float * x, int rows)

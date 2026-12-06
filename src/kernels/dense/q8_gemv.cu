@@ -86,10 +86,6 @@ __device__ __forceinline__ float dot32_a16(const int4 w0, const int4 w1, const h
     return s;
 }
 
-// sigmoid exactly as kernels/hc/hc_prefill.cu computes it, so an epilogue that does the work of that file's silu
-// or collapse kernel is bit-identical to it. Defined here because the scalar gemv's silu epilogue below uses it.
-__device__ __forceinline__ float hc_sigmoid(float v) { return 1.f / (1.f + __expf(-v)); }
-
 template <int ROWS, int LPO, int WPO, bool A16 = false>
 __global__ void __launch_bounds__(128) gemv_multi_kernel(MultiQ8 m, int in, const int8_t * __restrict__ xq,
                                                          const half * __restrict__ xd)
@@ -132,13 +128,7 @@ __global__ void __launch_bounds__(128) gemv_multi_kernel(MultiQ8 m, int in, cons
     if (WPO == 1) {
         if (valid && sl == 0)
 #pragma unroll
-            for (int r = 0; r < ROWS; ++r) {
-                const float v = acc[r];
-                if (m.y16[seg]) {   // the hc silu: silu_kernel's expression and rounding on this value (q8_gemv_multi_silu)
-                    const float a = v * m.y16s[seg];
-                    m.y16[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = __float2half(a * hc_sigmoid(a));
-                } else m.y[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = v;
-            }
+            for (int r = 0; r < ROWS; ++r) m.y[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = acc[r];
         return;
     }
     __shared__ float part[4][ROWS];
@@ -151,10 +141,7 @@ __global__ void __launch_bounds__(128) gemv_multi_kernel(MultiQ8 m, int in, cons
         for (int r = 0; r < ROWS; ++r) {
             float v = part[warp][r];
             for (int k = 1; k < WPO; ++k) v += part[warp + k][r];
-            if (m.y16[seg]) {   // the hc silu: silu_kernel's expression and rounding on this value (q8_gemv_multi_silu)
-                const float a = v * m.y16s[seg];
-                m.y16[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = __float2half(a * hc_sigmoid(a));
-            } else m.y[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = v;
+            m.y[seg][(size_t) r * (m.start[seg + 1] - m.start[seg]) + oo] = v;
         }
 }
 
@@ -187,6 +174,9 @@ __device__ __forceinline__ void mma16816(float c[4], const uint32_t a[4], const 
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
 }
 
+// sigmoid exactly as kernels/hc/hc_prefill.cu computes it, so an epilogue that does the work of that file's silu
+// or collapse kernel is bit-identical to it.
+__device__ __forceinline__ float hc_sigmoid(float v) { return 1.f / (1.f + __expf(-v)); }
 
 template <int S>   // warps per tile (k split); a CTA has max(4, S) warps = max(4, S) / S tiles
 __global__ void __launch_bounds__(512) gemv_mma_a16_kernel(MultiQ8 m, int in, const half * __restrict__ x, int rows,
@@ -521,41 +511,6 @@ void q8_gemv_multi(const Q8Matrix * const * W, float * const * y, int n, const i
     case 7: gemv_multi_rows<7>(m, in, xq, xd, stream); break;
     case 8: gemv_multi_rows<8>(m, in, xq, xd, stream); break;
     default: throw std::runtime_error("q8_gemv_multi: rows must be 1.." + std::to_string(GEMV_ROWS));
-    }
-    TRUSS_CUDA(cudaGetLastError());
-}
-
-// The hc down projection's silu on the Q8_1 activation path (TRUSS_HC_SILU): the same epilogue as
-// q8_gemv_multi_a16_silu on the scalar q8 gemv - a matrix whose y16[i] is non-null has its row written as
-// silu(acc * y16s[i]) in fp16 by the gemv epilogue instead of as fp32 y[i]. The gemv arithmetic is q8_gemv_multi's
-// (same kernel, same mapping), and the epilogue is hc::silu_kernel's expression, so the value is bit-identical to
-// the separate launch's. The activations are already quantized (xq/xd); no mma needed.
-void q8_gemv_multi_silu(const Q8Matrix * const * W, float * const * y, half * const * y16,
-                        const float * y16s, int n, const int8_t * xq, const half * xd, int rows, cudaStream_t stream)
-{
-    if (n < 1 || n > MULTI_MAX) throw std::runtime_error("q8_gemv_multi_silu: 1.." + std::to_string(MULTI_MAX) +
-                                                         " matrices");
-    if (rows < 1 || rows > GEMV_ROWS)
-        throw std::runtime_error("q8_gemv_multi_silu: rows must be 1.." + std::to_string(GEMV_ROWS));
-    MultiQ8 m{};
-    m.n = n, m.start[0] = 0;
-    for (int i = 0; i < n; ++i) {
-        if (W[i]->in != W[0]->in || W[i]->in % 32)
-            throw std::runtime_error("q8_gemv_multi_silu: same in for all, a multiple of 32");
-        m.q[i] = W[i]->q, m.d[i] = W[i]->d, m.y[i] = y[i], m.start[i + 1] = m.start[i] + W[i]->out;
-        m.y16[i] = y16 ? y16[i] : nullptr, m.y16s[i] = y16s ? y16s[i] : 0.f;
-    }
-    const int in = W[0]->in;
-    switch (rows) {
-    case 1: gemv_multi_rows<1>(m, in, xq, xd, stream); break;
-    case 2: gemv_multi_rows<2>(m, in, xq, xd, stream); break;
-    case 3: gemv_multi_rows<3>(m, in, xq, xd, stream); break;
-    case 4: gemv_multi_rows<4>(m, in, xq, xd, stream); break;
-    case 5: gemv_multi_rows<5>(m, in, xq, xd, stream); break;
-    case 6: gemv_multi_rows<6>(m, in, xq, xd, stream); break;
-    case 7: gemv_multi_rows<7>(m, in, xq, xd, stream); break;
-    case 8: gemv_multi_rows<8>(m, in, xq, xd, stream); break;
-    default: throw std::runtime_error("q8_gemv_multi_silu: rows must be 1.." + std::to_string(GEMV_ROWS));
     }
     TRUSS_CUDA(cudaGetLastError());
 }

@@ -27,12 +27,9 @@ void Hc::mix(const HcWeights & h, const float * res, int T, float * mixed, half 
 {
     Scratch & sc = *g_.sc;
     const size_t m = sc.mark();
-    // the silu fusion lives in both activation gemvs at decode rows (the fp16 one needs the mma gemv; the q8_1 one
-    // is the scalar gemv's own epilogue, q8_gemv_multi_silu); the collapse fusion is fp16-only - its kernel reads
-    // fp16 activations, and the q8_1 up projection re-quantizes its fp16 input first
-    const bool silu_q8 = lin_.act() == Activations::Q8_1 && T <= dense::GEMV_ROWS;
+    // both fusions live in the fp16-activation gemv at decode rows
     const bool gemv_ok = lin_.act() == Activations::FP16 && T <= dense::GEMV_ROWS && dense::mma_on();
-    const bool silu_epi = (gemv_ok || silu_q8) && hc_silu();
+    const bool silu_epi = gemv_ok && hc_silu();
     // the head's connection has its up matrix in the q8 table but not as an uploaded fp16 tensor: shapes from there
     const dense::Q8Matrix & wup = lin_.q8(h.up);
     const bool collapse_epi = gemv_ok && hc_collapse() && dense::up_collapse_ok(wup.in, wup.out, d_.hc, d_.d_model);
