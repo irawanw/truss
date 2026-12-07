@@ -107,6 +107,10 @@ void Drafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int)
     score_ = st.gpu().alloc<float>((size_t) B * 16 * 16);
     out_dev_ = st.gpu().alloc<int32_t>(B);
     made_dev_ = st.gpu().alloc<int32_t>(1);
+    tree_tok_dev_ = st.gpu().alloc<int32_t>(B);
+    tree_par_dev_ = st.gpu().alloc<int32_t>(B);
+    tree_dep_dev_ = st.gpu().alloc<int32_t>(B);
+    tree_made_dev_ = st.gpu().alloc<int32_t>(1);
     s_.assign(n_slots, Slot{});
     blocks::Linear & lin = st.lin();
     for (int l = 0; l < c_.n_layer; ++l) {
@@ -210,26 +214,52 @@ void Drafter::run_block(engine::Stage & st, int slot, int pos, const int32_t * i
     sc.release(mark);
 }
 
+void Drafter::run_lattice(engine::Stage & st, int slot, int32_t next, int pos, int B)
+{
+    ids_h_[0] = next;
+    for (int i = 1; i < B; ++i) ids_h_[i] = c_.mask_id;
+    run_block(st, slot, pos, ids_h_, B);
+    // the selector on the device: top-K the logits, map draft-vocab rows to token ids, score the predecessor/
+    // successor lattice over the uploaded Q8_0 codebooks
+    topk16_big(logits_, head_rows_, B, vals_, cand_, st.gpu().s);
+    if (vocab_ && !vocab_->empty()) map_ids(cand_, vocab_dev_, B * c_.selector_top_k, st.gpu().s);
+    dflash_lattice(cand_, vals_, gate_, c_.selector_rank, sel_next_dev_, sel_prev_dev_, (uint32_t) next, B,
+                   c_.selector_rank, score_, st.gpu().s);
+}
+
 int Drafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & s, int)
 {
     (void) s;
     if (n > c_.block_size - 1) n = c_.block_size - 1;
     if (n <= 0) return 0;
     const int B = c_.block_size;
-    ids_h_[0] = next;
-    for (int i = 1; i < B; ++i) ids_h_[i] = c_.mask_id;
-    run_block(st, slot, pos, ids_h_, B);
-    // the selector on the device: top-K the logits, map draft-vocab rows to token ids, score the predecessor/
-    // successor lattice over the uploaded Q8_0 codebooks, then walk it into draft tokens; only the tokens and their
-    // count cross back to the host
-    topk16_big(logits_, head_rows_, B, vals_, cand_, st.gpu().s);
-    if (vocab_ && !vocab_->empty()) map_ids(cand_, vocab_dev_, B * c_.selector_top_k, st.gpu().s);
-    dflash_lattice(cand_, vals_, gate_, c_.selector_rank, sel_next_dev_, sel_prev_dev_, (uint32_t) next, B,
-                   c_.selector_rank, score_, st.gpu().s);
+    run_lattice(st, slot, next, pos, B);
+    // walk the lattice into a greedy chain; only the tokens and their count cross back to the host
     dflash_chain(cand_, score_, n, out_dev_, made_dev_, min_p_, st.gpu().s);
     int32_t made = 0;
     TRUSS_CUDA(cudaMemcpyAsync(out, out_dev_, (size_t) n * sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
     TRUSS_CUDA(cudaMemcpyAsync(&made, made_dev_, sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
+    TRUSS_CUDA(cudaStreamSynchronize(st.gpu().s));
+    return made;
+}
+
+int Drafter::draft_tree(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * tok, int32_t * par,
+                        int32_t * dep, const Sampling & s, int)
+{
+    (void) s;
+    if (n > c_.block_size - 1) n = c_.block_size - 1;
+    if (n <= 0) return 0;
+    const int B = c_.block_size;
+    run_lattice(st, slot, next, pos, B);
+    // the greedy tree: the score rows are already log-scale (inv_temp 1), pruned by the drafter's min_p
+    dflash_tree(cand_, score_, (uint32_t) next, B, n, tree_tok_dev_, tree_par_dev_, tree_dep_dev_, tree_made_dev_, 1.f,
+                min_p_, st.gpu().s);
+    int32_t made = 0;
+    // the tree holds at most n + 1 nodes (the anchor + n drafts): copy them all; `made` says how many were written
+    TRUSS_CUDA(cudaMemcpyAsync(tok, tree_tok_dev_, (size_t) (n + 1) * sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
+    TRUSS_CUDA(cudaMemcpyAsync(par, tree_par_dev_, (size_t) (n + 1) * sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
+    TRUSS_CUDA(cudaMemcpyAsync(dep, tree_dep_dev_, (size_t) (n + 1) * sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
+    TRUSS_CUDA(cudaMemcpyAsync(&made, tree_made_dev_, sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
     TRUSS_CUDA(cudaStreamSynchronize(st.gpu().s));
     return made;
 }

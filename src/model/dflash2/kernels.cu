@@ -429,4 +429,56 @@ void dflash_chain(const uint32_t * idx, const float * score, int want, int32_t *
     if (want > 0) dflash_chain_kernel<<<1, 32, 0, s>>>(idx, score, want, tok, made, min_p);
 }
 
+// The best-first token tree over the lattice (one thread): a node is (depth d, candidate c, parent row); a child's
+// cumulative log-prob is its parent's plus the log-softmax of the parent's score row over the 16 candidates (depth 1
+// reads the anchor's row 0 — every row of position 1 shares the anchor as predecessor). The frontier takes the highest
+// cumulative log-prob first, so the tree covers the branching hypotheses the greedy chain misses. Writes the verify
+// block: tok[0] = anchor (par -1, dep 0), then up to budget nodes parent-before-child; a node whose cumulative
+// log-prob falls below log(min_prob) ends the tree (at least one draft is always written). `made` receives the node
+// count (the anchor counts). inv_temp scales the score row's softmax (1: the scores are already log-scale).
+__global__ void dflash_tree_kernel(const uint32_t * __restrict__ idx, const float * __restrict__ score, uint32_t anchor,
+                                   int B, int budget, int32_t * __restrict__ tok, int * __restrict__ par,
+                                   int * __restrict__ dep, int * __restrict__ made, float inv_temp, float min_prob)
+{
+    if (threadIdx.x || blockIdx.x) return;
+    constexpr int MAXN = 16, POOL = 256;
+    float nlp[MAXN], plp[POOL];
+    int ncand[MAXN], ndep[MAXN], pd[POOL], pc[POOL], pp[POOL], np = 0, n = 1;
+    tok[0] = (int32_t) anchor, par[0] = -1, dep[0] = 0, nlp[0] = 0.f, ncand[0] = 0, ndep[0] = 0;
+    for (int i = 1; i <= budget && i < MAXN; ++i) dep[i] = -1;
+    auto push = [&](int node) {
+        const int d = ndep[node] + 1;
+        if (d >= B) return;   // the tree is at most B deep (the block's rows)
+        const float * row = score + ((int64_t) d * 16 + (d == 1 ? 0 : ncand[node])) * 16;
+        float mx = row[0];
+        for (int k = 1; k < 16; ++k) mx = fmaxf(mx, row[k]);
+        float z = 0.f;
+        for (int k = 0; k < 16; ++k) z += expf((row[k] - mx) * inv_temp);
+        const float lz = logf(z);
+        for (int k = 0; k < 16 && np < POOL; ++k, ++np) {
+            plp[np] = nlp[node] + (row[k] - mx) * inv_temp - lz;
+            pd[np] = d, pc[np] = k, pp[np] = node;
+        }
+    };
+    push(0);
+    const float log_min = min_prob > 0.f ? logf(min_prob) : -1e30f;
+    while (n < budget + 1 && n < MAXN && np > 0) {
+        int b = -1;
+        for (int i = 0; i < np; ++i)
+            if (b < 0 || plp[i] > plp[b]) b = i;
+        if (n >= 2 && plp[b] < log_min) break;
+        tok[n] = (int32_t) idx[(int64_t) pd[b] * 16 + pc[b]], par[n] = pp[b], dep[n] = pd[b];
+        nlp[n] = plp[b], ncand[n] = pc[b], ndep[n] = pd[b];
+        --np, plp[b] = plp[np], pd[b] = pd[np], pc[b] = pc[np], pp[b] = pp[np];
+        push(n++);
+    }
+    *made = n;
+}
+
+void dflash_tree(const uint32_t * idx, const float * score, uint32_t anchor, int B, int budget, int32_t * tok, int * par,
+                 int * dep, int * made, float inv_temp, float min_prob, cudaStream_t s)
+{
+    dflash_tree_kernel<<<1, 32, 0, s>>>(idx, score, anchor, B, budget, tok, par, dep, made, inv_temp, min_prob);
+}
+
 }  // namespace truss::dflash2

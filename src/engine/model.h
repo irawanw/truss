@@ -75,6 +75,15 @@ public:
     // rope_delta: multimodal position offset of the drafts' rope (0 for text: rope position = pos + t)
     virtual int draft(Stage &, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & s,
                       int rope_delta = 0) = 0;
+    // the tree verify's draft side: up to n tree nodes after `next` (the token at position pos), parent-before-child:
+    // tok[i] the node's token, par[i] its parent's row (-1 at the root), dep[i] its depth (0 at the root); returns how
+    // many nodes were written (the root counts; tok/par/dep need n + 1 entries). The default: the drafter has no tree
+    // (0), and the caller drafts a chain with draft().
+    virtual int draft_tree(Stage &, int /*slot*/, int32_t /*next*/, int /*pos*/, int /*n*/, int32_t * /*tok*/,
+                           int32_t * /*par*/, int32_t * /*dep*/, const Sampling & /*s*/, int /*rope_delta*/ = 0)
+    {
+        return 0;
+    }
     // the model's per-draft confidence p_i (the acceptance probability of draft i, the DeepInfer recipe): the
     // varlen verify schedule uses them. nullptr: no confidence (the fixed-length schedule).
     virtual const float * draft_confidence(int * n) const { *n = 0; return nullptr; }

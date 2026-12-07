@@ -45,6 +45,10 @@ public:
     void unpark(engine::Stage &, int) override {}
     int draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & s,
               int rope_delta = 0) override;
+    // the tree verify's draft side: the best-first token tree over the lattice (tok[0] = the anchor, then up to
+    // n nodes parent-before-child with par[] / dep[]); returns the node count (the anchor counts, 0: no tree)
+    int draft_tree(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * tok, int32_t * par, int32_t * dep,
+                   const Sampling & s, int rope_delta = 0) override;
     engine::Stateful * state() override { return this; }
 
     // engine::Stateful
@@ -62,6 +66,8 @@ private:
     half * v_cache(int slot, int l) const;
     void encode(engine::Stage & st, int slot, int pos0, int T);
     void run_block(engine::Stage & st, int slot, int pos, const int32_t * ids, int B);
+    // the block forward + the device selector up to the lattice: top-16 per row, the draft-vocab map, the scores
+    void run_lattice(engine::Stage & st, int slot, int32_t next, int pos, int B);
 
     engine::Stage & st_;
     Target & target_;
@@ -111,6 +117,11 @@ private:
     float * score_ = nullptr;        // [B][16][16] lattice scores
     int32_t * out_dev_ = nullptr;    // [B] draft tokens
     int32_t * made_dev_ = nullptr;   // [1] the count written
+    // the tree verify's draft side: the best-first tree over the lattice (parent-before-child)
+    int32_t * tree_tok_dev_ = nullptr;   // [B] the tree's tokens (tok[0] = the anchor)
+    int32_t * tree_par_dev_ = nullptr;   // [B] each node's parent row (-1 at the root)
+    int32_t * tree_dep_dev_ = nullptr;   // [B] each node's depth (0 at the root)
+    int32_t * tree_made_dev_ = nullptr;  // [1] the node count written (the anchor counts)
 };
 
 }  // namespace truss::dflash2

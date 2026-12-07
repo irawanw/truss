@@ -45,5 +45,11 @@ void dflash_lattice(const uint32_t * cand, const float * unary, const float * ga
                     const uint8_t * prev, uint32_t anchor, int n, int rank, float * score, cudaStream_t s);
 void dflash_chain(const uint32_t * idx, const float * score, int want, int32_t * tok, int * made, float min_p,
                   cudaStream_t s);
+// The best-first token tree over the lattice (the tree verify's draft side): tok[0] = anchor, then up to `budget`
+// nodes parent-before-child (par[i] the parent's row, -1 at the root; dep[i] the depth, 0 at the root); a node below
+// min_prob's cumulative log-prob ends the tree (at least one draft). `made` receives the node count (the anchor
+// counts); tok/par/dep need budget + 1 entries, budget <= B - 1. inv_temp scales the score row's softmax (1: greedy).
+void dflash_tree(const uint32_t * idx, const float * score, uint32_t anchor, int B, int budget, int32_t * tok, int * par,
+                 int * dep, int * made, float inv_temp, float min_prob, cudaStream_t s);
 
 }  // namespace truss::dflash2

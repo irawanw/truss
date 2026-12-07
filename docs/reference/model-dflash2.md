@@ -19,8 +19,8 @@ Converted pack: `data/dflash2/qwen4-dflash2-q8.gguf` (0.43 GB) by `tools/tk-pack
 | `src/model/dflash2/config.cc` | `Config::from_gguf`: every hparam from the drafter file's `dflash2.*` keys, the vocab from `tokenizer.ggml.tokens`, the mask id from `tokenizer.ggml.mask_token_id`; all shape validations |
 | `src/model/dflash2/weights.h` | the weight views: `Layer` (14 tensors per drafter layer), `Weights` (fc, norms, selector, 5 layers) |
 | `src/model/dflash2/weights.cc` | `bind`: every tensor through `formats::Binder` (shape-checked, used exactly once); matrices must be F32 or Q8_0 |
-| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), the split-K causal block attention over the wrapping ring, add/cast |
-| `src/model/dflash2/drafter.h` / `drafter.cu` | the `engine::Drafter` + `engine::Stateful`: the encoder (taps → `fc` → per-layer K/V into the ring), the 8-row block forward, the host selector lattice walk, checkpoint/restore |
+| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), the split-K causal block attention over the wrapping ring, the device selector (top-16, draft-vocab map, lattice scores, the min-p chain, the best-first tree), add/cast |
+| `src/model/dflash2/drafter.h` / `drafter.cu` | the `engine::Drafter` + `engine::Stateful`: the encoder (taps → `fc` → per-layer K/V into the ring), the 8-row block forward, the device selector walk (`draft`: the greedy chain; `draft_tree`: the best-first tree), checkpoint/restore |
 | `tests/unit/dflash2_bind_test.cc` | host test: opens the converted pack, checks every hparam and the codebook row count, prints the catalog; `PASS` |
 
 ## The file
@@ -114,3 +114,11 @@ the anchor. The codebooks are uploaded to the device once (rows by token id) in 
 and their count cross back to the host. The target verifies the block, so a wrong drafter only lowers tokens/pass —
 the result is EXACT by construction. `tk-bench-spec` selects it with `TRUSS_DRAFTER=dflash2 TRUSS_DFLASH2=<gguf>`
 (window forced to anchor + 7).
+
+**`draft_tree`** (the tree verify's draft side): the same block forward and lattice (`run_lattice`, shared with
+`draft`), walked instead into the best-first token tree (`dflash_tree`): `tok[0]` = the anchor (`par -1`, `dep 0`),
+then up to `n` nodes parent-before-child; a node's cumulative log-prob is its parent's plus the log-softmax of its
+score row (depth 1 reads the anchor's row 0), the frontier takes the highest cumulative log-prob first, and a node
+below `min_p` ends the tree (at least one draft). The engine's verify path does not consume it yet: the target
+verifies a linear chain, and a tree needs tree-variant target kernels (the GDN state/conv, the DSA indexer/attention
+and the PLE conv all follow the window's row order, not a node's ancestor path) before tree nodes can be verified.
