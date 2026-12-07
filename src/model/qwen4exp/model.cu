@@ -127,7 +127,7 @@ template <class S> size_t StageModelT<S>::scratch_bytes(int T, bool) const
     const size_t ffn = blocks::MoeDims{ c_.d_model, c_.n_expert, c_.n_expert_used, c_.d_ff_shexp }.scratch_per_row();
     const size_t mtp = hcd * 2 + c_.hc * 4 + (size_t) c_.hc * 2 * dm * (2 + 1) + (size_t) c_.hc * 2 * dm / 16;
     const size_t q8_act = 2 * (hcd + hcd / 16);   // Q8_1: a shared quantized input + one per-call input
-    const size_t per_token = base + q8_act + std::max({ mix, ple, gdn, dsa, ffn }) + (fam_.has_drafter() ? mtp : 0);
+    const size_t per_token = base + q8_act + std::max({ mix, ple, gdn, dsa, ffn }) + (fam_.has_mtp() ? mtp : 0);
     const size_t fixed = blocks::Dsa<DsaShape>::scratch_fixed(T, n_ctx_) + (64ull << 20);   // + alignment slack
     const size_t dflash = dw_ ? dflash2::Drafter::scratch_bytes(T) : 0;   // the drafter's encoder tiles + block
     return (size_t) T * per_token + fixed + dflash;

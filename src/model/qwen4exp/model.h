@@ -39,7 +39,9 @@ public:
     int n_expert() const override { return c_.n_expert; }
     int res_width() const override { return c_.hc_dim(); }
     int chunk_align() const override { return DsaShape::RATIO; }
-    bool has_drafter() const override { return mtp_ != nullptr; }
+    // a drafter of either kind: the MTP head, or a DFlash2 block drafter (the C API opens its verify windows on this)
+    bool has_drafter() const override { return mtp_ != nullptr || dc_ != nullptr; }
+    bool has_mtp() const { return mtp_ != nullptr; }
     std::unique_ptr<engine::StageModel> stage(int lb, int le, int n_ctx) const override;
 
     const Config & config() const { return c_; }
