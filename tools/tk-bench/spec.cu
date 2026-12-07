@@ -173,10 +173,10 @@ int main(int argc, char ** argv)
         o.moe.doorbell = !(argc > 12 && std::string(argv[12]) == "sync");
         o.moe.cpu_dir = cpu_dir;
         engine::apply_env(o);   // TRUSS_CPU_*, TRUSS_PCIE_*, TRUSS_ADAPT_*, TRUSS_HINT_K, TRUSS_RING_GB, TRUSS_PREFILL_ROWS, TRUSS_DRAFTER
-        if (o.drafter == "dflash2") {   // the DFlash2 block drafter: its own file, window anchor + 7 (block_size 8)
+        if (o.drafter == "dflash2") {   // the DFlash2 block drafter: its own file, up to anchor + 7 (block_size 8)
             if (o.dflash2_path.empty()) throw std::runtime_error("TRUSS_DRAFTER=dflash2 needs TRUSS_DFLASH2=<path>");
             df.path = o.dflash2_path;
-            nd = 7;
+            nd = std::min(nd, 7);   // the drafts argument, as the server's --drafts (was forced to 7)
         }
         o.spec_rows = nd + 1;
         const auto fam = engine::open_family(*file, df);
