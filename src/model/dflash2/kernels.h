@@ -22,10 +22,16 @@ void conv_apply_h(const half * x, const float * dyn, const float * base, int sid
 void conv_apply_f(const float * x, const float * dyn, const float * base, int side, int T, int D, int K, int G,
                   float * out, cudaStream_t s);
 
+// the split-K attention's chunking: at least this many ring keys per chunk, at most this many chunks per (row, head)
+constexpr int kDfAttnChunk = 32;
+constexpr int kDfAttnSplits = 64;
+
 // Causal: q [nb][H*D] half at positions np..np+nb-1 attends the ring (np committed positions, wrapping over `ring`
-// slots, sliding window) and the block rows j <= its own row. k/v block [nb][HKV*D] half; out [nb][H*D] fp32.
+// slots, sliding window) and the block rows j <= its own row. k/v block [nb][HKV*D] half; out [nb][H*D] fp32; part
+// is the split-K partial workspace [nb*H][kDfAttnSplits][D+2] fp32, allocated by the caller (see Drafter).
 void attention_block(const half * q, const half * k_cache, const half * v_cache, int np, int ring, const half * k_blk,
-                     const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, cudaStream_t s);
+                     const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, float * part,
+                     cudaStream_t s);
 
 void add_inplace(float * x, const float * y, size_t n, cudaStream_t s);
 void cast_h(const float * x, half * y, size_t n, cudaStream_t s);

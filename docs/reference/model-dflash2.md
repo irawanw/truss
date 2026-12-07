@@ -19,7 +19,7 @@ Converted pack: `data/dflash2/qwen4-dflash2-q8.gguf` (0.43 GB) by `tools/tk-pack
 | `src/model/dflash2/config.cc` | `Config::from_gguf`: every hparam from the drafter file's `dflash2.*` keys, the vocab from `tokenizer.ggml.tokens`, the mask id from `tokenizer.ggml.mask_token_id`; all shape validations |
 | `src/model/dflash2/weights.h` | the weight views: `Layer` (14 tensors per drafter layer), `Weights` (fc, norms, selector, 5 layers) |
 | `src/model/dflash2/weights.cc` | `bind`: every tensor through `formats::Binder` (shape-checked, used exactly once); matrices must be F32 or Q8_0 |
-| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), causal block attention over the wrapping ring, add/cast |
+| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), the split-K causal block attention over the wrapping ring, add/cast |
 | `src/model/dflash2/drafter.h` / `drafter.cu` | the `engine::Drafter` + `engine::Stateful`: the encoder (taps → `fc` → per-layer K/V into the ring), the 8-row block forward, the host selector lattice walk, checkpoint/restore |
 | `tests/unit/dflash2_bind_test.cc` | host test: opens the converted pack, checks every hparam and the codebook row count, prints the catalog; `PASS` |
 
@@ -86,8 +86,12 @@ output projection on the already-normed block rows, scoring the draft-vocab subs
 not the context. Position `p` lives at index `p % ring`, so a rejected draft rolls the ring back by simply not
 advancing `len` (the committed-position count); nothing is copied. Attention for block row `i` (query position
 `np + i`, `np = len`) reads ring indices whose position `p(i) = i + ring·⌊(np−1−i)/ring⌋` is `< np` and within the
-window, plus the block's own K/V for rows `≤ i` (causal). The whole ring is `2·5·n_slots·2048·256·2 B ≈ 10.5 MB`
-per slot — the flat `[seq_ctx]` ring the reference uses would be 1.34 GB at a 262144 context.
+window, plus the block's own K/V for rows `≤ i` (causal). It runs **split-K**: the ring keys are cut into chunks of
+`kDfAttnChunk` (≤ `kDfAttnSplits` chunks per row/head), one warp per (row, head, chunk) reduces its chunk to an
+online-softmax partial `(acc, max, sum)` and a combine kernel merges the partials in chunk order — the causal block
+rows ride the last chunk, so the merge equals the old serial ring-then-block sweep up to float rounding. The whole
+ring is `2·5·n_slots·2048·256·2 B ≈ 10.5 MB` per slot — the flat `[seq_ctx]` ring the reference uses would be
+1.34 GB at a 262144 context.
 
 **Encoder** (`encode`, run from `on_commit` for a committed chunk and `on_accept` for the accepted window rows):
 per 256-row tile, gather the five taps (`[5][tap_rows][2048]` device buffer, fixed `tap_rows` stride — E3 wrote a
@@ -95,7 +99,7 @@ per 256-row tile, gather the five taps (`[5][tap_rows][2048]` device buffer, fix
 the absolute position. `len = pos0 + T` after.
 
 **Block forward** (`run_block`): embed the anchor + 7 MASK ids, then per layer `attn_norm` → conv side 0 →
-q/k/v (rope at `pos + i`, no ring write) → causal block attention over the ring → `wo` → conv side 1 → add;
+q/k/v (rope at `pos + i`, no ring write) → split-K causal block attention over the ring → `wo` → conv side 1 → add;
 `ffn_norm` → conv side 0 → dense FFN → conv side 1 → add. Then `output_norm`, `head_raw`, and `selector_hidden`
 (the gate). The conv base is read in torch order `[side, tap, channel]`; the dynamic conv row is
 `[T][side][tap][group]`, exactly basalt's `dyn_conv2`.

@@ -167,12 +167,19 @@ void conv_apply_f(const float * x, const float * dyn, const float * base, int si
     conv_kernel<float><<<dim3((D + 255) / 256, T), 256, 0, s>>>(x, dyn, base, side, T, D, K, G, out);
 }
 
-__global__ void attention_kernel(const half * __restrict__ q, const half * __restrict__ k_cache,
-                                 const half * __restrict__ v_cache, int np, int ring, const half * __restrict__ k_blk,
-                                 const half * __restrict__ v_blk, int nb, int H, int HKV, int D, int window,
-                                 float * __restrict__ out)
+// The block attention runs split-K over the ring keys: each CTA is one warp = one (row, query head, key chunk),
+// reduces its chunk to an online-softmax partial (acc[D], max, sum), and a combine kernel merges the chunks in order
+// (each rescaled by exp(max_chunk - max_all), summed, divided by the summed weights). The old serial per-warp loop
+// over up to `ring` keys cost 1.6 ms/call at 31K; the chunks are independent CTAs. Online softmax is associative, so
+// the merge equals the serial ring-then-block order up to float rounding — the causal block rows ride the LAST chunk
+// to keep that order. docs/reference/model-dflash2.md.
+__global__ void attention_split_kernel(const half * __restrict__ q, const half * __restrict__ k_cache,
+                                       const half * __restrict__ v_cache, int np, int ring,
+                                       const half * __restrict__ k_blk, const half * __restrict__ v_blk, int H, int HKV,
+                                       int D, int window, int per, float * __restrict__ part)
 {
-    const int row = blockIdx.x / H, h = blockIdx.x % H;   // one warp per (row, query head)
+    const int bx = blockIdx.x, split = blockIdx.y;
+    const int row = bx / H, h = bx % H;   // one warp per (row, query head, chunk)
     const int lane = threadIdx.x, hkv = h / (H / HKV);
     const int qpos = np + row;
     float qv[4];
@@ -195,24 +202,63 @@ __global__ void attention_kernel(const half * __restrict__ q, const half * __res
         const float e = expf(dot - m);
         for (int j = 0; j < 4; ++j) acc[j] += e * __half2float(vp[lane * 4 + j]);
     };
-    // the ring: slot i holds the largest committed position p < np with p % ring == i; the window drops the rest
+
+    // this chunk's ring range: slot i holds the largest committed position p < np with p % ring == i; the window drops
+    // the rest. A chunk is a range of slot indices (the ring wraps), not of positions.
     const int nring = np < ring ? np : ring;
-    for (int i = 0; i < nring; ++i) {
+    const int lo = split * per, hi = lo + per < nring ? lo + per : nring;
+    for (int i = lo; i < hi; ++i) {
         const int kpos = i + ring * ((np - 1 - i) / ring);
         if (window > 0 && kpos < qpos - window + 1) continue;
         attend(k_cache + ((size_t) i * HKV + hkv) * D, v_cache + ((size_t) i * HKV + hkv) * D);
     }
-    // the block: causal — this row attends the block rows up to and including its own
-    for (int i = 0; i <= row; ++i)
-        attend(k_blk + ((size_t) i * HKV + hkv) * D, v_blk + ((size_t) i * HKV + hkv) * D);
-    const float inv = l > 0.f ? 1.f / l : 0.f;
-    for (int j = 0; j < 4; ++j) out[((size_t) row * H + h) * D + lane * 4 + j] = acc[j] * inv;
+    // the block: causal — this row attends the block rows up to and including its own (last chunk only)
+    if (split == gridDim.y - 1) {
+        for (int i = 0; i <= row; ++i)
+            attend(k_blk + ((size_t) i * HKV + hkv) * D, v_blk + ((size_t) i * HKV + hkv) * D);
+    }
+
+    float * p = part + ((size_t) bx * gridDim.y + split) * (D + 2);
+    for (int j = 0; j < 4; ++j) p[lane * 4 + j] = acc[j];
+    if (lane == 0) { p[D] = m; p[D + 1] = l; }
+}
+
+// out[row][h][d] = the chunks' partials merged in chunk order, each rescaled by exp(max_chunk - max_all)
+__global__ void attention_combine_kernel(const float * __restrict__ part, int H, int D, int splits,
+                                         float * __restrict__ out)
+{
+    const int bx = blockIdx.x;
+    const int row = bx / H, h = bx % H;
+    const float * P0 = part + (size_t) bx * splits * (D + 2);
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float mm = -INFINITY;
+        for (int z = 0; z < splits; ++z) mm = fmaxf(mm, P0[(size_t) z * (D + 2) + D]);
+        float num = 0.f, den = 0.f;
+        for (int z = 0; z < splits; ++z) {
+            const float * P = P0 + (size_t) z * (D + 2);
+            const float mz = P[D];
+            if (mz == -INFINITY) continue;
+            const float w = expf(mz - mm);
+            num += P[d] * w;
+            den += P[D + 1] * w;
+        }
+        out[((size_t) row * H + h) * D + d] = den > 0.f ? num / den : 0.f;
+    }
 }
 
 void attention_block(const half * q, const half * k_cache, const half * v_cache, int np, int ring, const half * k_blk,
-                     const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, cudaStream_t s)
+                     const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, float * part,
+                     cudaStream_t s)
 {
-    attention_kernel<<<nb * H, 32, 0, s>>>(q, k_cache, v_cache, np, ring, k_blk, v_blk, nb, H, HKV, D, window, out);
+    if (nb <= 0 || H <= 0) return;
+    const int nring = np < ring ? np : ring;
+    int splits = nring / kDfAttnChunk;
+    if (splits < 1) splits = 1;
+    if (splits > kDfAttnSplits) splits = kDfAttnSplits;
+    const int per = (nring + splits - 1) / splits;
+    attention_split_kernel<<<dim3((unsigned) (nb * H), (unsigned) splits), 32, 0, s>>>(
+        q, k_cache, v_cache, np, ring, k_blk, v_blk, H, HKV, D, window, per, part);
+    attention_combine_kernel<<<(unsigned) (nb * H), 128, 0, s>>>(part, H, D, splits, out);
 }
 
 __global__ void add_kernel(float * x, const float * y, size_t n)

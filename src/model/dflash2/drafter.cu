@@ -84,6 +84,7 @@ void Drafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int)
     vb_ = st.gpu().alloc<half>((size_t) B * c_.kv_dim());
     attn16_ = st.gpu().alloc<half>((size_t) B * c_.q_dim());
     attn_ = st.gpu().alloc<float>((size_t) B * c_.q_dim());
+    attn_part_ = st.gpu().alloc<float>((size_t) B * c_.n_head * kDfAttnSplits * (c_.head_dim + 2));
     proj_ = st.gpu().alloc<float>((size_t) B * c_.d_model);
     conv_out_ = st.gpu().alloc<float>((size_t) B * c_.d_model);
     logits_ = st.gpu().alloc<float>((size_t) B * head_rows_);
@@ -191,7 +192,7 @@ void Drafter::run_block(engine::Stage & st, int slot, int pos, const int32_t * i
         qkv_prepare(q_, k_, v_, lin.f32(L.q_norm), lin.f32(L.k_norm), q16_, kb_, vb_, nullptr, nullptr, 0, ring_, B,
                     c_.n_head, c_.n_head_kv, c_.head_dim, c_.rope_dims, c_.rope_base, pos, c_.rms_eps, g.s);
         attention_block(q16_, k_cache(slot, l), v_cache(slot, l), s_[slot].len, ring_, kb_, vb_, B, c_.n_head,
-                        c_.n_head_kv, c_.head_dim, c_.sliding_window, attn_, g.s);
+                        c_.n_head_kv, c_.head_dim, c_.sliding_window, attn_, attn_part_, g.s);
         cast_h(attn_, attn16_, (size_t) B * qd, g.s);
         lin.lin(L.wo, attn16_, B, proj_);
         conv_apply_f(proj_, dyn_, lin.f32(L.attn_conv_base), 1, B, d, c_.conv_kernel, c_.groups(), conv_out_, g.s);

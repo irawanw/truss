@@ -95,6 +95,7 @@ private:
     float * q_ = nullptr, * k_ = nullptr, * v_ = nullptr;   // [B][q_dim] / [B][kv_dim]
     half * q16_ = nullptr, * kb_ = nullptr, * vb_ = nullptr, * attn16_ = nullptr;
     float * attn_ = nullptr;      // [B][q_dim]
+    float * attn_part_ = nullptr;   // split-K attention partials [B][n_head][kDfAttnSplits][head_dim+2]
     float * proj_ = nullptr, * conv_out_ = nullptr;   // [B][d]
     float * logits_ = nullptr;    // [B][head_rows]
     half * normed16_ = nullptr;   // [B][d]
