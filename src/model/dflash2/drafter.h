@@ -1,7 +1,7 @@
 // DFlash2's 5-layer block-diffusion drafter as an engine::Drafter on the target's last stage. It shares the target's
 // token embedding and lm head, injects K/V from 5 target hidden taps through its encoder, then runs the 8-row noise
 // block CAUSALLY over a wrapping ring of `sliding_window` positions per layer and walks the selector lattice on the
-// host. docs/reference/model-dflash2.md.
+// device. docs/reference/model-dflash2.md.
 #pragma once
 #include "blocks/ffn_dense.h"
 #include "blocks/linear.h"
@@ -62,7 +62,6 @@ private:
     half * v_cache(int slot, int l) const;
     void encode(engine::Stage & st, int slot, int pos0, int T);
     void run_block(engine::Stage & st, int slot, int pos, const int32_t * ids, int B);
-    int selector(int B, int anchor, int32_t * out, int n, float min_p);
 
     engine::Stage & st_;
     Target & target_;
@@ -100,8 +99,17 @@ private:
     float * logits_ = nullptr;    // [B][head_rows]
     half * normed16_ = nullptr;   // [B][d]
     float * gate_ = nullptr;      // [B][rank]
-    float * logits_h_ = nullptr, * gate_h_ = nullptr;
     int32_t * ids_h_ = nullptr;
+
+    // the device selector: the Q8_0 codebooks uploaded once (rows by token id), the draft-vocab map, and the lattice
+    // scratch. The logits/gate stay on the device; only the draft tokens and their count cross back.
+    uint8_t * sel_prev_dev_ = nullptr, * sel_next_dev_ = nullptr;
+    uint32_t * vocab_dev_ = nullptr;
+    uint32_t * cand_ = nullptr;      // [B][top_k] candidate token ids
+    float * vals_ = nullptr;         // [B][top_k] their logits
+    float * score_ = nullptr;        // [B][16][16] lattice scores
+    int32_t * out_dev_ = nullptr;    // [B] draft tokens
+    int32_t * made_dev_ = nullptr;   // [1] the count written
 };
 
 }  // namespace truss::dflash2

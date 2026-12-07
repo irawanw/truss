@@ -100,12 +100,13 @@ q/k/v (rope at `pos + i`, no ring write) → causal block attention over the rin
 (the gate). The conv base is read in torch order `[side, tap, channel]`; the dynamic conv row is
 `[T][side][tap][group]`, exactly basalt's `dyn_conv2`.
 
-**Selector** (`selector`, host): for rows `1..B−1` take the top-16 logits, map each row through the draft vocab to
-a token id, dequantize the Q8_0 predecessor/successor codebook rows (272 B = 8 blocks of 32) for that id, score
-`succ·(pred ⊙ gate) + unary`, and stop on the min-p rule. Row 1's predecessor is the anchor. The codebooks are
-never uploaded — read a row at a time on the host, as the reference's `ggml_get_rows` does.
+**Selector** (device): for rows `1..B−1` take the top-16 logits (`topk16_big`, ties to the smaller index), map each
+row through the draft vocab to a token id (`map_ids`), score the predecessor/successor lattice (`dflash_lattice`:
+`succ·(pred ⊙ gate) + unary` over the Q8_0 codebook rows, 272 B = 8 blocks of 32, decoded by `sel_at_q8` exactly as
+the host's `q8_row` did), and walk it into draft tokens with the min-p rule (`dflash_chain`). Row 1's predecessor is
+the anchor. The codebooks are uploaded to the device once (rows by token id) in `alloc_slots`.
 
-**`draft`**: ids `[next, MASK×7]`, `run_block`, copy logits+gate to pinned host, sync, walk the selector for up to
-`n` tokens. The target verifies the block, so a wrong drafter only lowers tokens/pass — the result is EXACT by
-construction. `tk-bench-spec` selects it with `TRUSS_DRAFTER=dflash2 TRUSS_DFLASH2=<gguf>` (window forced to
-anchor + 7).
+**`draft`**: ids `[next, MASK×7]`, `run_block`, then the device selector for up to `n` tokens — only the draft tokens
+and their count cross back to the host. The target verifies the block, so a wrong drafter only lowers tokens/pass —
+the result is EXACT by construction. `tk-bench-spec` selects it with `TRUSS_DRAFTER=dflash2 TRUSS_DFLASH2=<gguf>`
+(window forced to anchor + 7).

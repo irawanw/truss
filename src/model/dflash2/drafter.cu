@@ -26,21 +26,6 @@ __global__ void gather_taps_kernel(const float * __restrict__ taps, half * __res
 
 }  // namespace
 
-// One Q8_0 row of a [256, n_vocab] table (8 blocks of 32 weights), the reference's ggml_get_rows on the host.
-static void q8_row(const uint8_t * b, float * out)
-{
-    for (int blk = 0; blk < 8; ++blk) {
-        const uint8_t * p = b + blk * 34;
-        uint16_t u;
-        std::memcpy(&u, p, 2);
-        __half h;
-        std::memcpy(&h, &u, 2);
-        const float d = __half2float(h);
-        const int8_t * qs = (const int8_t *) (p + 2);
-        for (int j = 0; j < 32; ++j) out[blk * 32 + j] = d * (float) qs[j];
-    }
-}
-
 Drafter::Drafter(engine::Stage & st, Target & target, const Config & c, const Weights & w, const float * taps,
                  int tap_rows, float min_p, const std::vector<int32_t> * vocab)
     : st_(st), target_(target), c_(c), w_(w), taps_(taps), tap_rows_(tap_rows), vocab_(vocab), min_p_(min_p)
@@ -49,7 +34,7 @@ Drafter::Drafter(engine::Stage & st, Target & target, const Config & c, const We
 
 Drafter::~Drafter()
 {
-    cudaFreeHost(logits_h_), cudaFreeHost(gate_h_), cudaFreeHost(ids_h_);
+    cudaFreeHost(ids_h_);
 }
 
 void Drafter::add_tensors(engine::Stage & st, const Weights & w)
@@ -104,9 +89,23 @@ void Drafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int)
     logits_ = st.gpu().alloc<float>((size_t) B * head_rows_);
     normed16_ = st.gpu().alloc<half>((size_t) B * c_.d_model);
     gate_ = st.gpu().alloc<float>((size_t) B * c_.selector_rank);
-    TRUSS_CUDA(cudaMallocHost(&logits_h_, (size_t) B * head_rows_ * sizeof(float)));
-    TRUSS_CUDA(cudaMallocHost(&gate_h_, (size_t) B * c_.selector_rank * sizeof(float)));
     TRUSS_CUDA(cudaMallocHost(&ids_h_, (size_t) B * sizeof(int32_t)));
+    // the selector runs on the device: the Q8_0 codebooks are uploaded once (rows by token id) plus the lattice
+    // scratch; the logits/gate never leave the device
+    sel_prev_dev_ = st.gpu().alloc<uint8_t>(w_.selector_prev->bytes);
+    sel_next_dev_ = st.gpu().alloc<uint8_t>(w_.selector_next->bytes);
+    TRUSS_CUDA(cudaMemcpy(sel_prev_dev_, w_.selector_prev->data, w_.selector_prev->bytes, cudaMemcpyHostToDevice));
+    TRUSS_CUDA(cudaMemcpy(sel_next_dev_, w_.selector_next->data, w_.selector_next->bytes, cudaMemcpyHostToDevice));
+    if (vocab_ && !vocab_->empty()) {
+        vocab_dev_ = st.gpu().alloc<uint32_t>(head_rows_);
+        TRUSS_CUDA(cudaMemcpy(vocab_dev_, vocab_->data(), (size_t) head_rows_ * sizeof(int32_t),
+                              cudaMemcpyHostToDevice));
+    }
+    cand_ = st.gpu().alloc<uint32_t>((size_t) B * c_.selector_top_k);
+    vals_ = st.gpu().alloc<float>((size_t) B * c_.selector_top_k);
+    score_ = st.gpu().alloc<float>((size_t) B * 16 * 16);
+    out_dev_ = st.gpu().alloc<int32_t>(B);
+    made_dev_ = st.gpu().alloc<int32_t>(1);
     s_.assign(n_slots, Slot{});
     blocks::Linear & lin = st.lin();
     for (int l = 0; l < c_.n_layer; ++l) {
@@ -210,53 +209,6 @@ void Drafter::run_block(engine::Stage & st, int slot, int pos, const int32_t * i
     sc.release(mark);
 }
 
-int Drafter::selector(int B, int anchor, int32_t * out, int n, float min_p)
-{
-    const int V = head_rows_, K = c_.selector_top_k, R = c_.selector_rank;
-    const bool sub = vocab_ && !vocab_->empty();   // the head scored draft-vocab rows: they map through the vocab list
-    std::vector<int> cand(K), prev_cand(K);
-    std::vector<float> unary(K), prev(R), succ(R), score(K);
-    int prev_choice = 0, made = 0;
-    for (int i = 1; i < B && made < n; ++i) {
-        const float * row = logits_h_ + (size_t) i * V;
-        std::vector<int> idx(V);
-        std::iota(idx.begin(), idx.end(), 0);
-        std::partial_sort(idx.begin(), idx.begin() + K, idx.end(), [&](int a, int b) {
-            if (row[a] != row[b]) return row[a] > row[b];
-            return a < b;
-        });
-        for (int k = 0; k < K; ++k) {
-            cand[k] = idx[k];
-            unary[k] = row[idx[k]];
-        }
-        const auto tok = [&](int r) { return sub ? (*vocab_)[r] : r; };
-        const int pred_id = i == 1 ? anchor : tok(prev_cand[prev_choice]);
-        q8_row((const uint8_t *) w_.selector_prev->data + (size_t) pred_id * w_.selector_prev->bytes / c_.n_vocab,
-               prev.data());
-        for (int r = 0; r < R; ++r) prev[r] *= gate_h_[(size_t) i * R + r];
-        float best = -INFINITY;
-        int best_k = 0;
-        for (int k = 0; k < K; ++k) {
-            q8_row((const uint8_t *) w_.selector_next->data +
-                       (size_t) tok(cand[k]) * w_.selector_next->bytes / c_.n_vocab,
-                   succ.data());
-            float dot = 0.f;
-            for (int r = 0; r < R; ++r) dot += succ[r] * prev[r];
-            score[k] = dot + unary[k];
-            if (score[k] > best) best = score[k], best_k = k;
-        }
-        if (min_p > 0.f) {
-            float sum = 0.f;
-            for (int k = 0; k < K; ++k) sum += std::exp(score[k] - best);
-            if (1.f / sum < min_p) break;
-        }
-        out[made++] = tok(cand[best_k]);
-        prev_cand = cand;
-        prev_choice = best_k;
-    }
-    return made;
-}
-
 int Drafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & s, int)
 {
     (void) s;
@@ -266,12 +218,19 @@ int Drafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int n, i
     ids_h_[0] = next;
     for (int i = 1; i < B; ++i) ids_h_[i] = c_.mask_id;
     run_block(st, slot, pos, ids_h_, B);
-    TRUSS_CUDA(cudaMemcpyAsync(logits_h_, logits_, (size_t) B * head_rows_ * sizeof(float), cudaMemcpyDeviceToHost,
-                               st.gpu().s));
-    TRUSS_CUDA(cudaMemcpyAsync(gate_h_, gate_, (size_t) B * c_.selector_rank * sizeof(float), cudaMemcpyDeviceToHost,
-                               st.gpu().s));
+    // the selector on the device: top-K the logits, map draft-vocab rows to token ids, score the predecessor/
+    // successor lattice over the uploaded Q8_0 codebooks, then walk it into draft tokens; only the tokens and their
+    // count cross back to the host
+    topk16_big(logits_, head_rows_, B, vals_, cand_, st.gpu().s);
+    if (vocab_ && !vocab_->empty()) map_ids(cand_, vocab_dev_, B * c_.selector_top_k, st.gpu().s);
+    dflash_lattice(cand_, vals_, gate_, c_.selector_rank, sel_next_dev_, sel_prev_dev_, (uint32_t) next, B,
+                   c_.selector_rank, score_, st.gpu().s);
+    dflash_chain(cand_, score_, n, out_dev_, made_dev_, min_p_, st.gpu().s);
+    int32_t made = 0;
+    TRUSS_CUDA(cudaMemcpyAsync(out, out_dev_, (size_t) n * sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
+    TRUSS_CUDA(cudaMemcpyAsync(&made, made_dev_, sizeof(int32_t), cudaMemcpyDeviceToHost, st.gpu().s));
     TRUSS_CUDA(cudaStreamSynchronize(st.gpu().s));
-    return selector(B, next, out, n, min_p_);
+    return made;
 }
 
 void Drafter::ck_buffers(int slot, std::vector<std::pair<float *, size_t>> & out)

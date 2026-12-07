@@ -237,4 +237,150 @@ void cast_h(const float * x, half * y, size_t n, cudaStream_t s)
     cast_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(x, y, n);
 }
 
+// Element r of vocabulary row `row` of a [n_vocab][rank] Q8_0 selector table: 34-byte blocks of 32 weights (a 2-byte
+// half scale then 32 int8), decoded as scale * weight exactly as the host's q8_row did.
+__device__ __forceinline__ float sel_at_q8(const uint8_t * t, uint32_t row, int rank, int r)
+{
+    const int row_bytes = (rank / 32) * 34;
+    const uint8_t * b = t + (int64_t) row * row_bytes + (r / 32) * 34;
+    const float d = __half2float(__ushort_as_half(*reinterpret_cast<const uint16_t *>(b)));
+    const int8_t q = *reinterpret_cast<const int8_t *>(b + 2 + (r % 32));
+    return d * (float) q;
+}
+
+// One block per row; 16 selection rounds, each an argmax over the values after the previous pick in (value desc,
+// index asc) order, so the result matches the host's partial_sort with ties to the smaller index.
+__global__ void topk16_big_kernel(const float * __restrict__ x, int len, float * __restrict__ vals,
+                                  uint32_t * __restrict__ idx)
+{
+    __shared__ float sv[8];
+    __shared__ uint32_t si[8];
+    __shared__ float last_v;
+    __shared__ uint32_t last_i;
+    const float * xr = x + (int64_t) blockIdx.x * len;
+    if (threadIdx.x == 0) {
+        last_v = INFINITY;
+        last_i = 0xffffffffu;
+    }
+    __syncthreads();
+    for (int r = 0; r < 16; ++r) {
+        float bv = -INFINITY;
+        uint32_t bi = 0xffffffffu;
+        const float lv = last_v;
+        const uint32_t li = last_i;
+        for (int i = threadIdx.x; i < len; i += blockDim.x) {
+            const float v = xr[i];
+            const bool below = v < lv || (v == lv && (uint32_t) i > li);
+            if (below && (v > bv || (v == bv && (uint32_t) i < bi))) {
+                bv = v;
+                bi = i;
+            }
+        }
+        for (int o = 16; o; o >>= 1) {
+            const float ov = __shfl_xor_sync(0xffffffffu, bv, o);
+            const uint32_t oi = __shfl_xor_sync(0xffffffffu, bi, o);
+            if (ov > bv || (ov == bv && oi < bi)) {
+                bv = ov;
+                bi = oi;
+            }
+        }
+        if (threadIdx.x % 32 == 0) {
+            sv[threadIdx.x / 32] = bv;
+            si[threadIdx.x / 32] = bi;
+        }
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            for (int w = 1; w < 8; ++w)
+                if (sv[w] > bv || (sv[w] == bv && si[w] < bi)) {
+                    bv = sv[w];
+                    bi = si[w];
+                }
+            vals[blockIdx.x * 16 + r] = bv;
+            idx[blockIdx.x * 16 + r] = bi;
+            last_v = bv;
+            last_i = bi;
+        }
+        __syncthreads();
+    }
+}
+
+void topk16_big(const float * x, int len, int rows, float * vals, uint32_t * idx, cudaStream_t s)
+{
+    if (rows > 0) topk16_big_kernel<<<(unsigned) rows, 256, 0, s>>>(x, len, vals, idx);
+}
+
+__global__ void map_ids_kernel(uint32_t * idx, const uint32_t * ids, int n)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) idx[i] = ids[idx[i]];
+}
+
+void map_ids(uint32_t * idx, const uint32_t * ids, int n, cudaStream_t s)
+{
+    if (n > 0) map_ids_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(idx, ids, n);
+}
+
+// grid (n-1 positions, 16 predecessors), block = rank threads. score[i][j][k] is the successor row of candidate k at
+// position i dotted with the gated predecessor row of candidate j at position i-1, plus the candidate's logit.
+__global__ void dflash_lattice_kernel(const uint32_t * __restrict__ cand, const float * __restrict__ unary,
+                                      const float * __restrict__ gate, int gs, const uint8_t * __restrict__ next,
+                                      const uint8_t * __restrict__ prev, uint32_t anchor, int rank,
+                                      float * __restrict__ score)
+{
+    __shared__ float red[32];
+    const int i = blockIdx.x + 1, j = blockIdx.y, r = threadIdx.x;
+    const uint32_t p = i == 1 ? anchor : cand[(i - 1) * 16 + j];
+    const float cond = sel_at_q8(prev, p, rank, r) * gate[(int64_t) i * gs + r];
+    for (int k = 0; k < 16; ++k) {
+        float v = sel_at_q8(next, cand[i * 16 + k], rank, r) * cond;
+        for (int o = 16; o; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+        if (r % 32 == 0) red[r / 32] = v;
+        __syncthreads();
+        if (r == 0) {
+            float t = 0.f;
+            for (int w = 0; w < rank / 32; ++w) t += red[w];
+            score[((int64_t) i * 16 + j) * 16 + k] = t + unary[i * 16 + k];
+        }
+        __syncthreads();
+    }
+}
+
+void dflash_lattice(const uint32_t * cand, const float * unary, const float * gate, int gs, const uint8_t * next,
+                    const uint8_t * prev, uint32_t anchor, int n, int rank, float * score, cudaStream_t s)
+{
+    if (n > 1)
+        dflash_lattice_kernel<<<dim3((unsigned) (n - 1), 16), (unsigned) rank, 0, s>>>(cand, unary, gate, gs, next,
+                                                                                        prev, anchor, rank, score);
+}
+
+// Greedy chain through the lattice (thread 0): tok[i-1], i = 1..want, is the first highest-scoring candidate in the
+// row of the previous pick, stopping early on the min-p rule.
+__global__ void dflash_chain_kernel(const uint32_t * __restrict__ idx, const float * __restrict__ score, int want,
+                                    int32_t * __restrict__ tok, int * __restrict__ made, float min_p)
+{
+    if (threadIdx.x || blockIdx.x) return;
+    int pred = 0, n = 0;
+    for (int i = 1; i <= want; ++i) {
+        const float * row = score + ((int64_t) i * 16 + pred) * 16;
+        int b = 0;
+        for (int k = 1; k < 16; ++k)
+            if (row[b] < row[k]) b = k;
+        if (min_p > 0.f) {
+            const float best = row[b];
+            float sum = 0.f;
+            for (int k = 0; k < 16; ++k) sum += expf(row[k] - best);
+            if (1.f / sum < min_p) break;
+        }
+        pred = b;
+        tok[n++] = (int32_t) idx[(int64_t) i * 16 + b];
+    }
+    *made = n;
+}
+
+void dflash_chain(const uint32_t * idx, const float * score, int want, int32_t * tok, int * made, float min_p,
+                  cudaStream_t s)
+{
+    if (want > 0) dflash_chain_kernel<<<1, 32, 0, s>>>(idx, score, want, tok, made, min_p);
+}
+
 }  // namespace truss::dflash2

@@ -1,5 +1,6 @@
 // The DFlash2 drafter's weight views: its own file, every matrix through blocks::Linear (Q8_0 as stored, or plain
-// fp32), the two selector codebooks left as the file's Q8_0 rows (read a row at a time on the host, dequantized).
+// fp32), the two selector codebooks left as the file's Q8_0 rows (uploaded to the device as whole tables, decoded by
+// token id).
 #pragma once
 #include "formats/gguf.h"
 #include "model/dflash2/config.h"
@@ -19,7 +20,7 @@ struct Layer {
 struct Weights {
     const gguf::Tensor * fc = nullptr, * enc_norm = nullptr, * out_norm = nullptr;
     const gguf::Tensor * selector_hidden = nullptr;
-    const gguf::Tensor * selector_prev = nullptr, * selector_next = nullptr;   // host rows by token id
+    const gguf::Tensor * selector_prev = nullptr, * selector_next = nullptr;   // device rows by token id
     std::vector<Layer> layers;
 };
 

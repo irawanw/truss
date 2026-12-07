@@ -5,6 +5,8 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <cstdint>
+
 namespace truss::dflash2 {
 
 // q [T][H*D], k/v [T][HKV*D] (fp32 projections) -> q16 [T][H*D], k16/v16 [T][HKV*D] and/or the K/V ring rows at
@@ -27,5 +29,15 @@ void attention_block(const half * q, const half * k_cache, const half * v_cache,
 
 void add_inplace(float * x, const float * y, size_t n, cudaStream_t s);
 void cast_h(const float * x, half * y, size_t n, cudaStream_t s);
+
+// The draft selector, on the device (docs/reference/model-dflash2.md): per row the top-`topk` logits with ties to the
+// smaller index, the draft-vocab -> token-id map, the predecessor/successor lattice scores over the Q8_0 codebooks,
+// and the min-p chain that walks the lattice into draft tokens.
+void topk16_big(const float * x, int len, int rows, float * vals, uint32_t * idx, cudaStream_t s);
+void map_ids(uint32_t * idx, const uint32_t * ids, int n, cudaStream_t s);
+void dflash_lattice(const uint32_t * cand, const float * unary, const float * gate, int gs, const uint8_t * next,
+                    const uint8_t * prev, uint32_t anchor, int n, int rank, float * score, cudaStream_t s);
+void dflash_chain(const uint32_t * idx, const float * score, int want, int32_t * tok, int * made, float min_p,
+                  cudaStream_t s);
 
 }  // namespace truss::dflash2
