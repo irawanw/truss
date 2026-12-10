@@ -306,9 +306,11 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
     const Codec codec(lane);
     const bool lane_loads = codec.loads(lane);
 
-    const uint32_t * bp = B32 + (size_t) (k_off + ks0) * slice_stride + group * WNT * Codec::TILE_WORDS + lane;
-    auto ld_b = [&] (int i, int l) -> uint32_t {
-        return lane_loads ? __ldcs(bp + (size_t) i * slice_stride + l * Codec::VEC_WORDS) : 0u;
+    using Word = typename Codec::Word;
+    const uint32_t * bp = B32 + (size_t) (k_off + ks0) * slice_stride + group * WNT * Codec::TILE_WORDS
+                        + lane * Codec::LANE_WORDS;
+    auto ld_b = [&] (int i, int l) -> Word {
+        return lane_loads ? codec_ldcs<Codec>(bp + (size_t) i * slice_stride + l * Codec::VEC_WORDS) : Word{};
     };
     // activations were written by other blocks in this launch: read through L2 (L1 is not coherent). They ride in
     // the same ring as the trellis words.
@@ -319,7 +321,7 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
         lo = *(const half2 *) &vlo;
         hi = *(const half2 *) &vhi;
     };
-    uint32_t pf[PF][LOADS];
+    Word pf[PF][LOADS];
     half2 pa[PF][2];
     #pragma unroll
     for (int d = 0; d < PF; ++d)
@@ -345,7 +347,7 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
         for (int d = 0; d < PF; ++d) {
             const int i = ib + d;
             if (i >= myn) break;
-            uint32_t bw[LOADS];
+            Word bw[LOADS];
             #pragma unroll
             for (int l = 0; l < LOADS; ++l) bw[l] = pf[d][l];
             const half2 act_lo = pa[d][0], act_hi = pa[d][1];
@@ -411,6 +413,10 @@ __device__ __forceinline__ void gemv_dispatch(int2 meta, const ProjView & P, con
         case 2: gemv_item<Mul1<2>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 3: gemv_item<Mul1<3>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 4: gemv_item<Mul1<4>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 5: gemv_item<Mul1Wide<5>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 6: gemv_item<Mul1Wide<6>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 7: gemv_item<Mul1Wide<7>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 8: gemv_item<Mul1Wide<8>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 25: gemv_item<Mul1Frac<2>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 35: gemv_item<Mul1Frac<3>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         default: break;   // unsupported rate: the pack loader rejects it before a kernel runs

@@ -234,6 +234,8 @@ target_link_libraries(dsa_prefill_test PRIVATE truss_kernels truss_reference)
 
 add_executable(frac_decode_test tests/unit/frac_decode_test.cu)
 target_link_libraries(frac_decode_test PRIVATE truss_kernels truss_reference)
+add_executable(wide_decode_test tests/unit/wide_decode_test.cu)
+target_link_libraries(wide_decode_test PRIVATE truss_kernels truss_reference)
 add_executable(trellis_dense_test tests/unit/trellis_dense_test.cu)
 target_link_libraries(trellis_dense_test PRIVATE truss_engine truss_kernels truss_reference truss_core)
 

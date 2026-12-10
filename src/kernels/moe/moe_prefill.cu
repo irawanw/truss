@@ -169,12 +169,13 @@ __device__ __forceinline__ void mma_chunk(const half * __restrict__ As, int n_rg
     const Codec codec(lane);
     const bool lane_loads = codec.loads(lane);
     // all words of the chunk first: KS slices x LOADS in flight
-    uint32_t w[KS][LOADS];
+    using Word = typename Codec::Word;
+    Word w[KS][LOADS];
 #pragma unroll
     for (int ks = 0; ks < KS; ++ks) {
-        const uint32_t * b = B32 + ((size_t) (kc * KS + ks) * ntiles + nt0) * Codec::TILE_WORDS + lane;
+        const uint32_t * b = B32 + ((size_t) (kc * KS + ks) * ntiles + nt0) * Codec::TILE_WORDS + lane * Codec::LANE_WORDS;
 #pragma unroll
-        for (int l = 0; l < LOADS; ++l) w[ks][l] = lane_loads ? __ldg(b + l * Codec::VEC_WORDS) : 0u;
+        for (int l = 0; l < LOADS; ++l) w[ks][l] = lane_loads ? codec_ldg<Codec>(b + l * Codec::VEC_WORDS) : Word{};
     }
     const int r = lane >> 2, q2 = 2 * (lane & 3);
 #pragma unroll
@@ -201,6 +202,10 @@ __device__ __forceinline__ void mma_chunk_k(int K, const half * As, int n_rg, co
         case 2: mma_chunk<Mul1<2>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
         case 3: mma_chunk<Mul1<3>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
         case 4: mma_chunk<Mul1<4>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
+        case 5: mma_chunk<Mul1Wide<5>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
+        case 6: mma_chunk<Mul1Wide<6>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
+        case 7: mma_chunk<Mul1Wide<7>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
+        case 8: mma_chunk<Mul1Wide<8>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
         case 25: mma_chunk<Mul1Frac<2>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
         case 35: mma_chunk<Mul1Frac<3>>(As, n_rg, B32, kc, nt0, ntiles, acc); break;
         default: break;   // unsupported rate: the pack loader rejects it before a kernel runs
