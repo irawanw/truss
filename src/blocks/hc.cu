@@ -20,6 +20,11 @@ bool hc_collapse()
     static const bool v = [] { const char * e = std::getenv("TRUSS_HC_COLLAPSE"); return e && std::atoi(e); }();
     return v;
 }
+bool hc_upmix()   // X3.2: prefill up projection + collapse in one kernel (hc::up_mix)
+{
+    static const bool v = [] { const char * e = std::getenv("TRUSS_HC_UPMIX"); return e && std::atoi(e); }();
+    return v;
+}
 }  // namespace
 
 void Hc::mix(const HcWeights & h, const float * res, int T, float * mixed, half * mixed16, float * inject,
@@ -36,7 +41,9 @@ void Hc::mix(const HcWeights & h, const float * res, int T, float * mixed, half 
     float * rstd = sc.alloc((size_t) T * d_.hc);
     float * lo = silu_epi ? nullptr : sc.alloc((size_t) T * d_.hc_rank);   // the epilogue makes it dead
     half * lo16 = sc.alloc<half>((size_t) T * d_.hc_rank);
-    float * gate = collapse_epi ? nullptr : sc.alloc((size_t) T * d_.hc_dim());
+    const bool upmix = !collapse_epi && lin_.act() == Activations::FP16 && T > dense::GEMV_ROWS && hc_upmix() &&
+                       hc::up_mix_ok(wup.in, wup.out, d_.hc, d_.d_model);
+    float * gate = collapse_epi || upmix ? nullptr : sc.alloc((size_t) T * d_.hc_dim());
     Linear::Act xa;
     if (lin_.act() == Activations::Q8_1) {
         xa.q = sc.alloc<int8_t>((size_t) T * d_.hc_dim());
@@ -63,6 +70,9 @@ void Hc::mix(const HcWeights & h, const float * res, int T, float * mixed, half 
     }
     if (collapse_epi)   // gate stays in the CTA that computed it; mixed and mixed16 come out of the gemv
         dense::q8_gemv_a16_up_collapse(wup, lo16, T, res, rstd, lin_.f32(h.norm), mixed, mixed16, d_.hc, d_.d_model, g_.s);
+    else if (upmix)   // gate stays in registers; mixed / mixed16 as collapse() writes them
+        hc::up_mix(wup.q, wup.d, wup.in, wup.out, lo16, T, res, rstd, lin_.f32(h.norm), d_.hc, d_.d_model, mixed,
+                   mixed16, g_.s);
     else {
         lin_.lin(h.up, lo16, T, gate);
         hc::collapse(res, rstd, lin_.f32(h.norm), gate, T, d_.hc, d_.d_model, mixed, mixed16, g_.s);

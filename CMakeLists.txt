@@ -155,6 +155,7 @@ add_library(truss_kernels STATIC
   src/kernels/dsa/dsa_prepare.cu
   src/kernels/gdn/gdn_prepare.cu
   src/kernels/hc/hc_prefill.cu
+  src/kernels/hc/hc_upmix.cu
   src/kernels/hc/hc_sinkhorn.cu
   src/kernels/ds41/attn_ops.cu
   src/kernels/ds41/indexer.cu
@@ -223,6 +224,8 @@ add_executable(ds41_ops_test tests/unit/ds41_ops_test.cu)
 target_link_libraries(ds41_ops_test PRIVATE truss_kernels)
 add_executable(hc_fuse_test tests/unit/hc_fuse_test.cu)
 target_link_libraries(hc_fuse_test PRIVATE truss_kernels)
+add_executable(hc_upmix_test tests/unit/hc_upmix_test.cu)   # X3.2 TRUSS_HC_UPMIX
+target_link_libraries(hc_upmix_test PRIVATE truss_kernels)
 
 add_executable(route_publish_test tests/unit/route_publish_test.cu)
 target_link_libraries(route_publish_test PRIVATE truss_engine)

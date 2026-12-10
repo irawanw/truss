@@ -40,4 +40,10 @@ void combine_norm(float * res, const float * out, const float * inject, const fl
 void combine_norm_q8(float * res, const float * out, const float * inject, const float * gamma, int T, int hc, int d,
                      float eps, float * rstd, int8_t * q, half * dsc, cudaStream_t stream);
 
+// X3.2 (TRUSS_HC_UPMIX): the up projection (q8 W [hc d][256], fp16 lo16 [T][256], fp32 accumulate) and collapse
+// in one kernel: mixed (and mixed16) as collapse() writes them, gate never stored. up_mix_ok: the shapes it takes.
+bool up_mix_ok(int in, int out, int hc, int d);
+void up_mix(const int8_t * wq, const half * wd, int in, int out, const half * lo16, int T, const float * res,
+            const float * rstd, const float * gamma, int hc, int d, float * mixed, half * mixed16, cudaStream_t stream);
+
 }  // namespace truss::hc
