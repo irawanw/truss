@@ -76,7 +76,8 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
     dsa::prepare_qkv<S>(qfull, k, v, lin_.f32(w_.q_norm), lin_.f32(w_.k_norm), cs, pos0, T, d_.eps, q16, gate, L.kv, g.s);
     dsa::prepare_index<S>(iq, ik, lin_.f32(w_.idx_q_norm), lin_.f32(w_.idx_k_norm), cs, d_.rope_base, pos0, T, d_.eps,
                           L.idx_partial, iq16, L.idx_k, rp, g.s);
-    const size_t ws_bytes = dsa::select_workspace_bytes<S>(T, pos0 + T);
+    const int ceil_pos = T == 1 ? dsa::decode_ceiling() : 0;   // graph decode: the workspace of the ceiling (X3.2)
+    const size_t ws_bytes = dsa::select_workspace_bytes<S>(T, (ceil_pos > pos0 ? ceil_pos : pos0) + T);
     void * ws = sc.alloc<unsigned char>(ws_bytes);
     dsa::select<S>(iq16, L.idx_k, pos0, T, blocks, n_blocks, ws, ws_bytes, g.s);
     const size_t aws_bytes = dsa::attention_workspace_bytes<S>(T);

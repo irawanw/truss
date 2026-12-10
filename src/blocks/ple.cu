@@ -26,8 +26,30 @@ PleTable::~PleTable()
     if (copied_) cudaEventDestroy(copied_);
 }
 
+void PleTable::graph_prepare(int slot, int32_t tok)
+{
+    engine::require(reader_ != nullptr, "PLE graph decode needs the direct reader (TRUSS_PLE_DIRECT)");
+    const int H = d_.heads();
+    std::vector<int32_t> seq(tail_[slot]);
+    seq.push_back(tok);
+    std::vector<int32_t> rows(seq.size() * H);
+    ple_rows(d_, seq.data(), (int) seq.size(), rows.data());
+    tk_valid_ = false;
+    const int tk = reader_->issue(rows.data() + (seq.size() - 1) * H, (size_t) H, true);
+    TRUSS_CUDA(cudaEventSynchronize(copied_));   // the last replay's copy out of the stage
+    reader_->collect(tk, stage_);
+    ++calls_, rows_n_ += H;
+    const size_t keep = std::min<size_t>(seq.size(), d_.ngram - 1);   // commit(tok): this step's token is in
+    tail_[slot].assign(seq.end() - keep, seq.end());
+}
+
 void PleTable::gather(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, half * e16)
 {
+    if (graph_capture_) {   // X3.2 graph decode: the replayed copy; graph_prepare() fills the stage per step
+        engine::require(reader_ != nullptr && T == 1, "PLE graph capture needs the direct reader and T = 1");
+        TRUSS_CUDA(cudaMemcpyAsync(e16, stage_, (size_t) d_.heads() * d_.head_dim * 2, cudaMemcpyHostToDevice, g.s));
+        return;
+    }
     // n-gram window across chunks: hash [tail | chunk] and keep the chunk's rows
     const auto th0 = std::chrono::steady_clock::now();
     const std::vector<int32_t> & tail = tail_[slot];
@@ -97,6 +119,7 @@ void PleTable::reset(engine::Stage &, int slot)
 
 void PleTable::commit(engine::Stage &, int slot, const int32_t * tokens, int n)   // the window's predecessors
 {
+    if (graph_capture_) return;   // a captured step commits nothing: graph_prepare() commits each replayed token
     std::vector<int32_t> seq(tail_[slot]);
     seq.insert(seq.end(), tokens, tokens + n);
     const size_t keep = std::min<size_t>(seq.size(), d_.ngram - 1);

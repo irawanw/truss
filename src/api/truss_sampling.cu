@@ -108,6 +108,46 @@ using namespace truss::api;
 
 extern "C" {
 
+int truss_eval_begin_s(truss_model * m, int slot, int32_t tok, const truss_sampling * sp)
+{
+    return guarded(
+        [&] {
+            if (m->begin_slot >= 0) throw std::logic_error("truss_eval_begin: the previous begin has no wait yet");
+            if (!m->begin_host) TRUSS_CUDA(cudaMallocHost(&m->begin_host, sizeof(int)));
+            const sampling::SampleParams p = sp ? params_of(sp) : sampling::SampleParams{};
+            eval(*m, slot, &tok, 1, [&] {
+                if (sp) {
+                    penalize_rows(*m, *sp, nullptr, 0, 1);
+                    ban_rows(*m, *sp, &tok, 1, 1);
+                    word_rows(*m, *sp, &tok, 1, 1);
+                    sampling::sample(m->logits, m->n_vocab, 1, p, m->counter[slot]++, m->next, m->fwd->stream());
+                } else {
+                    sampling::argmax(m->logits, m->n_vocab, m->next, m->fwd->stream());
+                }
+                TRUSS_CUDA(cudaMemcpyAsync(m->begin_host, m->next, sizeof(int), cudaMemcpyDeviceToHost, m->fwd->stream()));
+            });
+            m->begin_slot = slot;
+            return 0;
+        },
+        -1);
+}
+
+int truss_eval_wait_s(truss_model * m, int slot, int32_t * next)
+{
+    return guarded(
+        [&] {
+            if (m->begin_slot != slot) throw std::logic_error("truss_eval_wait: no begin on this slot");
+            m->begin_slot = -1;
+            sync(*m);
+            *next = *m->begin_host;
+            return 0;
+        },
+        -1);
+}
+
+int truss_eval_begin(truss_model * m, int32_t tok, const truss_sampling * sp) { return truss_eval_begin_s(m, m->cur, tok, sp); }
+int truss_eval_wait(truss_model * m, int32_t * next) { return truss_eval_wait_s(m, m->cur, next); }
+
 int truss_eval_sample_s(truss_model * m, int slot, const int32_t * tokens, int n, const truss_sampling * sp,
                         int32_t * next)
 {

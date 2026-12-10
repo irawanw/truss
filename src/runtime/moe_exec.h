@@ -273,6 +273,10 @@ private:
     std::vector<float> admit_u_;                // [n_store][E] decayed (idle-link admission, driver thread)
     long long split_host_bytes_ = 0, split_cpu_experts_ = 0, split_gpu_experts_ = 0;
     std::vector<std::pair<int, size_t>> kv_seg_;   // E6: (ring segment, bytes per position)
+    // X3.2 TRUSS_SHARED_SIDE=1: all resident, T = 1: the shared expert on a side stream beside the window kernel
+    // (FITQ hides its shared expert under the routed experts the same way); made on first use
+    cudaStream_t side_ = nullptr;
+    cudaEvent_t side_fork_ = nullptr, side_join_ = nullptr;
     int kv_reserved_ = 0;
 };
 

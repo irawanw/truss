@@ -301,6 +301,31 @@ template <class S> engine::Drafter * StageModelT<S>::drafter()
     return dflash_ ? static_cast<engine::Drafter *>(dflash_.get()) : nullptr;   // the DFlash2 block drafter
 }
 
+// X3.2 graph decode: the DSA kernels that take pos0, re-captured per 1,024 positions and at the select form's
+// switches (scores from block 513, the multi-CTA select past 8 x TOP_BLOCKS blocks); while capturing, the DSA
+// launchers size grids / workspace / splits for the epoch's last position, and PLE records only its stage copy
+template <class S> engine::StageModel::GraphInfo StageModelT<S>::graph_info() const
+{
+    using D = DsaShape;
+    GraphInfo gi;
+    dsa::PosKernel pk[16];
+    int n = 0;
+    dsa::prepare_pos_kernels<D>(pk, n);
+    dsa::select_pos_kernels<D>(pk, n);
+    dsa::attention_pos_kernels<D>(pk, n);
+    for (int i = 0; i < n; ++i) gi.pos_funcs.push_back({ pk[i].func, pk[i].arg, pk[i].nargs });
+    constexpr int SPAN = 1024, SCORE_FROM = (D::TOP_BLOCKS + 1) * D::RATIO - 1, MULTI_FROM = (8 * D::TOP_BLOCKS + 1) * D::RATIO - 1;
+    gi.epoch = [](int pos) { return (int64_t) (pos / SPAN) * 4 + (pos >= SCORE_FROM ? 1 : 0) + (pos >= MULTI_FROM ? 2 : 0); };
+    blocks::PleTable * pt = ple_table_.get();
+    const int n_ctx = n_ctx_;
+    gi.capture = [pt, n_ctx](int pos, bool on) {
+        dsa::set_decode_ceiling(on ? std::min(n_ctx - 1, (pos / SPAN + 1) * SPAN - 1) : 0);
+        if (pt) pt->set_graph_capture(on);
+    };
+    if (pt) gi.before = [pt](int slot, int32_t tok) { pt->graph_prepare(slot, tok); };
+    return gi;
+}
+
 template <class S> std::vector<engine::Stateful *> StageModelT<S>::states()
 {
     std::vector<engine::Stateful *> out;

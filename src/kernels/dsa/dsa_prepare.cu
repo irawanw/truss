@@ -226,6 +226,16 @@ template <class Shape> void carry_partial(const float * idx_k, int pos0, int T, 
 }
 
 template void carry_partial<FlashNext>(const float *, int, int, float *, cudaStream_t);
+template <class Shape> void prepare_pos_kernels(PosKernel * out, int & n)
+{
+    out[n++] = { (void *) rope_table_kernel<Shape>, 0, 9 };
+    out[n++] = { (void *) qkv_kernel<Shape>, 6, 12 };
+    out[n++] = { (void *) index_kernel<Shape>, 6, 16 };
+    out[n++] = { (void *) partial_kernel<Shape>, 1, 4 };
+}
+template void prepare_pos_kernels<FlashNext>(PosKernel *, int &);
+template void prepare_pos_kernels<Q4Lite>(PosKernel *, int &);
+
 template void rope_table<FlashNext>(int, int, float, float2 *, const RopePos &, cudaStream_t);
 template void prepare_qkv<FlashNext>(const float *, const float *, const float *, const float *, const float *,
                                      const float2 *, int, int, float, half *, float *, half *, half *, cudaStream_t);

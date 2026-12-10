@@ -89,6 +89,7 @@ public:
     int head_rows() const override;
     engine::Drafter * drafter() override;
     std::vector<engine::Stateful *> states() override;
+    GraphInfo graph_info() const override;   // X3.2 graph decode (TRUSS_DECODE_GRAPH)
     void table_stats(double & ms, long & calls, long & rows, bool reset, double * wait_ms, double * phase_ms) override
     {
         if (ple_table_) ple_table_->stats(ms, calls, rows, reset, wait_ms, phase_ms);

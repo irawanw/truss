@@ -28,6 +28,10 @@ public:
     // the rows of tokens [T] at pos0 of `slot`, fp16 [T][heads * head_dim], copied into e16 (device) on g's stream
     void gather(engine::Gpu & g, int slot, const int32_t * tokens, int T, int pos0, half * e16);
     bool direct() const { return reader_ != nullptr; }
+    // X3.2 graph decode: while capturing, gather() records only the pinned stage -> e16 copy of a T = 1 step;
+    // graph_prepare() reads the rows of (tail + tok) into the stage on the host before every replay
+    void set_graph_capture(bool on) { graph_capture_ = on; }
+    void graph_prepare(int slot, int32_t tok);
     void stats(double & ms, long & calls, long & rows, bool reset, double * wait_ms, double * phase_ms);
 
     void alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int spec_rows) override;
@@ -47,6 +51,7 @@ private:
     const int32_t * next_ = nullptr;
     int next_T_ = 0;
     bool tk_valid_ = false;
+    bool graph_capture_ = false;
     int tk_ = -1, tk_pos0_ = -1, tk_slot_ = -1;
     double host_ms_ = 0;
     long calls_ = 0, rows_n_ = 0;

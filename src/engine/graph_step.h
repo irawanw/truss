@@ -30,6 +30,9 @@ public:
     GraphStep & operator=(const GraphStep &) = delete;
     // one decode step at pos with token tok; logits/next_d are device buffers, same addresses every call
     int32_t step(int pos, int32_t tok, float * logits, int * next_d);
+    // X3.2 served form: the step's run + head into logits (same address every call), launched, not synced (the
+    // caller samples on the stream and syncs); the host cursor moves to pos + 1. Do not mix with step().
+    void launch(int pos, int32_t tok, float * logits);
     int captures() const { return captures_; }   // capture count, re-captures included (diagnostics)
 
 private:
@@ -37,7 +40,7 @@ private:
         cudaGraphNode_t node = nullptr;
         int arg = -1, nargs = 0;
         cudaKernelNodeParams kp{};
-        void * args[12] = {};
+        void * args[20] = {};
         int pos_store = 0;
     };
     void capture(int pos, float * logits, int * next_d);
@@ -52,6 +55,10 @@ private:
     std::vector<PosNode> nodes_;
     int64_t epoch_ = -1;
     int captures_ = 0;
+    // TRUSS_GRAPH_TIMING=1: host time per step in before() / the param refresh / the launch call (stderr, at exit)
+    bool timing_ = false;
+    double t_before_ = 0, t_params_ = 0, t_launch_ = 0;
+    long t_n_ = 0;
 };
 
 }  // namespace truss::engine

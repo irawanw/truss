@@ -114,4 +114,7 @@ void q8_gather(const Q8Matrix & W, const int * ids, int n, int8_t * q, half * d,
 // out fp32 [n][W.in] = rows ids[0 .. n) of W (q * d), e.g. the token embedding
 void q8_rows(const Q8Matrix & W, const int * ids, int n, float * out, cudaStream_t stream);
 
+// X3.2: make the stream's split-GEMV workspace now, outside any CUDA-graph capture (q8_gemv.cu)
+void reserve_split_ws(cudaStream_t stream);
+
 }  // namespace truss::dense

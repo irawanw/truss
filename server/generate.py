@@ -16,6 +16,7 @@ from server import vision_ds41
 # tables repeat legitimately more often; the guard then ends the reply).
 import os
 LOOP_GUARD = os.environ.get("TRUSS_LOOP_GUARD", "1") != "0"
+SERVE_OVERLAP = os.environ.get("TRUSS_SERVE_OVERLAP", "0") == "1"   # X3.2: begin/wait plain decode (off by default)
 LOOP_EVERY, LOOP_MIN_PERIOD, LOOP_MAX_PERIOD, LOOP_COPIES, LOOP_COPIES_ANSWER = 64, 64, 1024, 3, 5
 CK_BACK = 4   # the prompt-end checkpoint sits this many tokens before the last turn marker
 LOOP_LONG_PERIOD = 200   # in the reasoning, 2 copies of a block this long count too
@@ -248,6 +249,23 @@ class EngineGenerate:
             out_ids, in_think, guard_at, closed = [], think_open, LOOP_EVERY, False   # the loop guard's state
             think_from = 0   # where the reasoning started in out_ids (the variety window stays inside it)
             close_id = getattr(self, "think_close", None)   # None in the host tests' bare engines
+            # X3.2 TRUSS_SERVE_OVERLAP=1: plain decode feeds each token (truss_eval_begin) right after its stop / ban
+            # checks, so detokenizing and streaming it run while the engine computes the next one (eval_wait)
+            overlap = (not spec and SERVE_OVERLAP and getattr(self.model, "has_begin", False)
+                       and getattr(self.model, "slots", 1) == 1)
+            inflight = [False]
+
+            def begin(t):
+                slot.cached.append(t)
+                if sp is not None and sp.penalized:
+                    sp.set_history(counted())   # as step(): the fed token is in the history
+                self.call(slot, self.model.eval_begin, t, sp)
+                inflight[0] = True
+
+            def wait():
+                inflight[0] = False
+                return self.call(slot, self.model.eval_wait)
+
             try:
                 while n_gen < max_tokens:
                     if LOOP_GUARD and not pending and n_gen >= guard_at:   # at a round boundary: nxt not fed yet
@@ -304,6 +322,8 @@ class EngineGenerate:
                         finish = "stop"
                         self.log_stop(slot, tok, n_prompt, n_gen, rounds)
                         break
+                    if overlap and n_gen < max_tokens and slot.pos < self.model.n_ctx:
+                        begin(nxt)   # nxt == tok: the engine computes the next token while this one streams
                     delta = detok.push(tok)
                     text += delta
                     hit = next((s for s in stop_strings if s and s in text), None)
@@ -320,12 +340,20 @@ class EngineGenerate:
                         self.progress(f"{self.log_tag}: slot {slot.idx} decode {n_gen} tokens, "
                                       f"{n_gen / max(now - t1, 1e-9):.1f} tok/s (now {rate_now:.1f}), "
                                       f"drafts accepted {accepted} of {drafted}")
-                    if not spec and n_gen < max_tokens and slot.pos < self.model.n_ctx:
+                    if inflight[0]:
+                        nxt = wait()
+                    elif not spec and not overlap and n_gen < max_tokens and slot.pos < self.model.n_ctx:
                         nxt = step([nxt])
             except TrussError:
+                inflight[0] = False   # a failed begin / wait: the engine has no pending step to collect
                 slot.cached = []
                 raise
             finally:
+                if inflight[0]:   # a stop string or a closed stream after the begin: collect it (the engine holds it)
+                    try:
+                        wait()
+                    except TrussError:
+                        slot.cached = []
                 t2 = time.time()
                 read, gen_s = t1 - t0, t2 - t1
                 self.last_rounds = n_rounds

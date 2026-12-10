@@ -9,6 +9,7 @@
 #include "kernels/sampling/penalty.cuh"
 #include "kernels/sampling/sample.cuh"
 #include "kernels/sampling/spec.cuh"
+#include "engine/graph_step.h"
 #include "engine/model.h"
 #include "engine/options.h"
 #include "engine/pipeline.h"
@@ -57,10 +58,18 @@ struct truss_model {
     std::vector<int> word_cls_host;
     std::vector<std::vector<int>> filler_seqs;   // truss_set_filler_seqs
     std::unique_ptr<engine::Pipeline> fwd;         // last: its expert budget takes the memory left
+    // X3.2 TRUSS_DECODE_GRAPH=1: lone-token evals replay a captured run + head (one slot, no drafts, all experts
+    // resident, no layer split); graph_state 0 = not tried, 1 = on, -1 = unsupported here (eager)
+    std::unique_ptr<engine::GraphStep> gstep;
+    int graph_state = 0;
+    int * begin_host = nullptr;              // pinned: truss_eval_begin_s's next token (copied there, read by wait)
+    int begin_slot = -1;                     // the slot of the begin still waiting, -1: none
 
     ~truss_model()
     {
+        gstep.reset();
         fwd.reset();
+        if (begin_host) cudaFreeHost(begin_host);
         cudaFree(logits);
         cudaFree(next);
         cudaFree(spec_next);
@@ -102,6 +111,30 @@ inline void check_slot(const truss_model & m, int slot)
 
 // append tokens in chunks; the last chunk's last row feeds the head (m.logits), then after() runs while the engine
 // still holds the last stage for this slot (it reads m.logits)
+// X3.2: whether this lone-token eval replays the decode graph (built on first use; unsupported: eager, said once)
+inline bool graph_decode(truss_model & m, int slot)
+{
+    if (m.graph_state < 0) return false;
+    if (m.graph_state == 0) {
+        static const bool want = [] { const char * e = std::getenv("TRUSS_DECODE_GRAPH"); return e && std::atoi(e) > 0; }();
+        if (!want) return (m.graph_state = -1), false;
+        const char * why = m.fwd->slots() != 1 ? "more than one slot" : m.drafts > 0 ? "a drafter" :
+                           m.fwd->split() ? "a layer split" : !m.fwd->all_resident() ? "experts not all resident" : nullptr;
+        if (!why) {
+            try {
+                m.gstep = std::make_unique<engine::GraphStep>(*m.fwd, m.n_vocab);
+            } catch (const std::exception & e) {
+                why = "GraphStep refused";
+                std::fprintf(stderr, "truss: decode graph: %s\n", e.what());
+            }
+        }
+        std::fprintf(stderr, "truss: decode graph %s%s\n", why ? "off: " : "on", why ? why : "");
+        m.graph_state = why ? -1 : 1;
+        if (why) return false;
+    }
+    return slot == m.fwd->slot();
+}
+
 inline void eval(truss_model & m, int slot, const int32_t * tokens, int n, const std::function<void()> & after,
                  int step_max = 0, const engine::ImageIn * img = nullptr, int n_img = 1)
 {
@@ -116,6 +149,12 @@ inline void eval(truss_model & m, int slot, const int32_t * tokens, int n, const
     int step = n <= fetch_max ? std::min(m.max_chunk, engine::Pipeline::fetch_rows()) : m.max_chunk;
     if (step_max > 0) step = std::min(step, std::max(4, step_max / 4 * 4));   // a smaller chunk (truss_eval_step_s)
     m.prog_done[slot] = 0, m.prog_total[slot] = n;
+    if (n == 1 && !img && graph_decode(m, slot)) {   // X3.2: the captured step, then after() on the same stream
+        m.gstep->launch(m.fwd->position(slot), tokens[0], m.logits);
+        after();
+        m.prog_done[slot] = 1;
+        return;
+    }
     // in chunks with the PLE lookahead (the next chunk's trigram rows are read while this chunk computes); a layer
     // split runs its stages a chunk apart (Pipeline::prompt)
     m.fwd->prompt(slot, tokens, n, step, m.logits, after, [&](int done) { m.prog_done[slot] = done; }, img, n_img);

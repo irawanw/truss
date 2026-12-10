@@ -100,6 +100,10 @@ public:
         struct PosFunc { void * func; int arg, nargs; };   // a kernel taking pos0 by value (arg-th of nargs args)
         std::vector<PosFunc> pos_funcs;
         std::function<int64_t(int pos)> epoch;   // re-capture when epoch(pos) changes (nullptr: capture once)
+        // X3.2: around a capture (on = true before it, false after), and the host work before every launch (a
+        // per-token table read into a pinned stage the graph copies from); nullptr: none
+        std::function<void(int pos, bool on)> capture;
+        std::function<void(int slot, int32_t tok)> before;
     };
     virtual GraphInfo graph_info() const { return {}; }
     // tensors to upload (stage.lin().add) and the ones linear's a16 scratch is not sized for; host_rows: a table kept

@@ -629,7 +629,8 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
     if (T <= SPLIT_ROWS) {
         if (ws_bytes < attention_workspace_bytes<Shape>(T))
             throw std::invalid_argument("dsa::attention: split workspace too small");
-        const int max_cells = max_query_cells<Shape>(pos0, T), S = split_count(max_cells);
+        const int ceil_pos = T == 1 ? decode_ceiling() : 0;   // graph decode: splits that cover the ceiling's cells
+        const int max_cells = max_query_cells<Shape>(ceil_pos > pos0 ? ceil_pos : pos0, T), S = split_count(max_cells);
         const int per = ((max_cells + S - 1) / S + TILE - 1) / TILE * TILE;   // whole tiles per split
         auto * part = static_cast<float *>(ws);
         attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
@@ -651,6 +652,13 @@ void attention(const half * q, const float * gate, const KvCache & kc, const int
     TRUSS_CUDA(cudaGetLastError());
 }
 
+
+template <class Shape> void attention_pos_kernels(PosKernel * out, int & n)
+{
+    out[n++] = { (void *) attn_kernel<Shape, true>, 5, 9 };
+}
+template void attention_pos_kernels<FlashNext>(PosKernel *, int &);
+template void attention_pos_kernels<Q4Lite>(PosKernel *, int &);
 
 template size_t attention_workspace_bytes<FlashNext>(int);
 template void attention<FlashNext>(const half *, const float *, const half *, const half *, const int *, const int *,

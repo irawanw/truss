@@ -202,6 +202,14 @@ int truss_eval_sample(truss_model * m, const int32_t * tokens, int n, const trus
    `history` is what counts before `next`; verify row t also counts `next` and drafts 1..t (Strata's per-row rule). */
 int truss_spec_step_sampled(truss_model * m, int32_t next, const truss_sampling * sp, int32_t * emitted,
                             int * n_emitted, int32_t * new_next);
+/* X3.2: one token of plain decode in two calls, so the caller's per-token work (detokenize, stream) runs while the
+   step computes: begin feeds tok and queues the head's argmax (sp NULL) or sample, without waiting; wait returns the
+   next token. One begin at a time per model; every begin needs its wait before any other call on the model. */
+int truss_eval_begin_s(truss_model * m, int slot, int32_t tok, const truss_sampling * sp);
+int truss_eval_wait_s(truss_model * m, int slot, int32_t * next);
+int truss_eval_begin(truss_model * m, int32_t tok, const truss_sampling * sp);   /* the selected slot */
+int truss_eval_wait(truss_model * m, int32_t * next);
+
 int truss_eval_sample_s(truss_model * m, int slot, const int32_t * tokens, int n, const truss_sampling * sp,
                         int32_t * next);
 int truss_eval_img_sample_s(truss_model * m, int slot, const int32_t * tokens, int n, const float * embeds,

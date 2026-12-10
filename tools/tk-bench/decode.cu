@@ -68,6 +68,7 @@ int main(int argc, char ** argv)
         const bool use_graph = std::getenv("TRUSS_DECODE_GRAPH") && std::atoi(std::getenv("TRUSS_DECODE_GRAPH"));
         std::unique_ptr<engine::GraphStep> gs;
         if (use_graph) gs = std::make_unique<engine::GraphStep>(f, fam->n_vocab());
+        FILE * dump = std::getenv("TRUSS_DECODE_DUMP") ? std::fopen(std::getenv("TRUSS_DECODE_DUMP"), "w") : nullptr;
         for (int pass = 0; pass < 2; ++pass) {
             f.reset();
             const auto p0 = std::chrono::steady_clock::now();
@@ -99,6 +100,16 @@ int main(int argc, char ** argv)
                     TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
                 }
                 ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                if (dump && pass) {   // X3.2: tokens + the step's logits (exactness of graph vs eager)
+                    std::vector<float> lh(fam->n_vocab());
+                    TRUSS_CUDA(cudaMemcpy(lh.data(), logits, sizeof(float) * lh.size(), cudaMemcpyDeviceToHost));
+                    uint64_t h = 1469598103934665603ull;   // FNV-1a over the logits' bytes
+                    const unsigned char * bp = reinterpret_cast<const unsigned char *>(lh.data());
+                    for (size_t j = 0; j < lh.size() * 4; ++j) h = (h ^ bp[j]) * 1099511628211ull;
+                    double mx = -1e30, sm = 0;
+                    for (float v : lh) mx = std::max(mx, (double) v), sm += v;
+                    std::fprintf(dump, "%d %d %016llx %.9g %.9g\n", n + i, *next_h, (unsigned long long) h, mx, sm);
+                }
             }
             std::vector<double> sorted = ms;
             std::sort(sorted.begin(), sorted.end());
@@ -117,6 +128,7 @@ int main(int argc, char ** argv)
                         (double) (f.experts()->cpu_experts() - cpu0) / steps);
             std::printf("  %s\n", f.experts()->adapt_reuse_report().c_str());
         }
+        if (dump) std::fclose(dump);
         return 0;
     } catch (const std::exception & e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

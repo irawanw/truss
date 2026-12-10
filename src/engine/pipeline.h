@@ -44,6 +44,8 @@ public:
     // B1: re-align the host cursor with the device state (graph mode runs no host code per step, so the cursor
     // goes stale; the next capture must bake the device's position). Only between steps, never in a verify window.
     void set_position(int pos) { seq_pos_[active_] = pos; }
+    // X3.2: the KV reservation of every stage up to `upto` positions (graph mode reserves ahead, outside a capture)
+    void reserve_kv(int upto);
 
     // ---- slot calls (different slots may run on different threads at once)
     // prompt(): tokens [0, n) appended to `slot` in chunks of `step`; with logits, the last row's logits go there and

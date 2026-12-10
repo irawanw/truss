@@ -194,6 +194,16 @@ class Model:
         self.drafts = lib.truss_drafts(self._m)
         self.slots = lib.truss_slots(self._m)   # TRUSS_SLOTS; n_ctx above is per slot
         self._emitted = (ctypes.c_int32 * 8)()
+        # X3.2 overlapped decode (truss_eval_begin/wait): optional, an older library has neither
+        self.has_begin = hasattr(lib, "truss_eval_begin_s")
+        if self.has_begin:
+            sp_p = ctypes.POINTER(Sampling)
+            for name, args in (("truss_eval_begin_s", [ctypes.c_void_p, ctypes.c_int, ctypes.c_int32, sp_p]),
+                               ("truss_eval_wait_s", [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int32)]),
+                               ("truss_eval_begin", [ctypes.c_void_p, ctypes.c_int32, sp_p]),
+                               ("truss_eval_wait", [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32)])):
+                f = getattr(lib, name)
+                f.restype, f.argtypes = ctypes.c_int, args
         self._cur = 0
         # vision bindings are optional (a text-only build still serves); eval_img* raise if they are missing
         self.vision_ok = all(hasattr(lib, k) for k in
@@ -365,6 +375,23 @@ class Model:
         n, new = ctypes.c_int(), ctypes.c_int32()
         self._check(self._lib.truss_spec_step(self._m, nxt, self._emitted, ctypes.byref(n), ctypes.byref(new)))
         return list(self._emitted[:n.value]), new.value
+
+    def eval_begin(self, tok: int, sp=None):
+        """Feed one token and queue its argmax (sp None) or sample; eval_wait() returns it (X3.2 overlap)."""
+        self._check(self._lib.truss_eval_begin(self._m, tok, ctypes.byref(sp) if sp is not None else None))
+
+    def eval_wait(self) -> int:
+        out = ctypes.c_int32()
+        self._check(self._lib.truss_eval_wait(self._m, ctypes.byref(out)))
+        return out.value
+
+    def eval_begin_s(self, slot: int, tok: int, sp=None):
+        self._check(self._lib.truss_eval_begin_s(self._m, slot, tok, ctypes.byref(sp) if sp is not None else None))
+
+    def eval_wait_s(self, slot: int) -> int:
+        out = ctypes.c_int32()
+        self._check(self._lib.truss_eval_wait_s(self._m, slot, ctypes.byref(out)))
+        return out.value
 
     def eval_sample(self, tokens, sp: Sampling) -> int:
         """Append tokens; returns a sample (on the device) of the next token."""

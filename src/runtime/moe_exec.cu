@@ -3,6 +3,7 @@
 #include "runtime/moe_exec_state.h"
 
 #include "engine/limits.h"
+#include "kernels/dense/q8_gemm.cuh"
 #include "kernels/ffn/ffn_ops.cuh"
 #include "runtime/doorbell.cuh"
 
@@ -25,6 +26,12 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     window_ws_ = g_.alloc<unsigned char>(k_.window_ws());
     route_arrive_ = g_.alloc<unsigned>(1);   // B2: the fused lone-router kernel's self-resetting CTA counter (zeroed)
     k_.window_init(window_ws_, g_.s);
+    if (const char * e = std::getenv("TRUSS_SHARED_SIDE"); e && std::atoi(e)) {   // X3.2: before any capture
+        TRUSS_CUDA(cudaStreamCreateWithFlags(&side_, cudaStreamNonBlocking));
+        TRUSS_CUDA(cudaEventCreateWithFlags(&side_fork_, cudaEventDisableTiming));
+        TRUSS_CUDA(cudaEventCreateWithFlags(&side_join_, cudaEventDisableTiming));
+        dense::reserve_split_ws(side_);
+    }
     TRUSS_CUDA(cudaMallocHost(&ids_host_, sizeof(int) * 2 * std::max(engine::FETCH_ROWS, o_.split_rows) * K_));
     std::vector<ExpertLayer> tables;
     for (const MoeLayer & L : layers_) tables.push_back(L.tables);
@@ -32,7 +39,9 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     if (!budget) {
         size_t free_b, total_b;
         TRUSS_CUDA(cudaMemGetInfo(&free_b, &total_b));
-        constexpr size_t MARGIN = 768ull << 20;   // cuBLAS workspaces, the CUDA context's growth
+        size_t MARGIN = 768ull << 20;   // cuBLAS workspaces, the CUDA context's growth
+        if (const char * e = std::getenv("TRUSS_VRAM_MARGIN_MB"); e && std::atoi(e) > 0)   // X3.2 opt-in
+            MARGIN = (size_t) std::atoi(e) << 20;
         require(free_b > MARGIN, "no device memory left for the routed experts");
         budget = (size_t) ((double) (free_b - MARGIN) * std::min(1.0, std::max(0.05, o_.budget_frac)));
         const double gb = 1073741824.0;
@@ -94,6 +103,9 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
 MoeExec::~MoeExec()
 {
     if (g_.device >= 0) cudaSetDevice(g_.device);
+    if (side_) cudaStreamSynchronize(side_), cudaStreamDestroy(side_);
+    if (side_fork_) cudaEventDestroy(side_fork_);
+    if (side_join_) cudaEventDestroy(side_join_);
     if (route_trace_) std::fclose(route_trace_);
     if (store_ && store_->has_far()) std::fprintf(stderr, "%s\n", store_->far_report().c_str());
     if (driver_.joinable()) {
@@ -185,7 +197,25 @@ void MoeExec::run(const Call & c)
     };
     const int ml = layers_[l].model_layer;
     engine::Profile * const pf = layers_[l].profiled ? prof_ : nullptr;
-    if (resident) {
+    // (window-kernel-first launch order measured the same: 131.2 vs 131.0 tok/s, 12-10)
+    static const int shared_side = [] { const char * e = std::getenv("TRUSS_SHARED_SIDE"); return e ? std::atoi(e) : 0; }();
+    if (resident && shared_side && side_ && c.shared && T == 1 && !(pf && pf->on())) {   // X3.2: fork / join around the window
+        TRUSS_CUDA(cudaEventRecord(side_fork_, g_.s));
+        TRUSS_CUDA(cudaStreamWaitEvent(side_, side_fork_, 0));
+        const cudaStream_t main = g_.s;
+        g_.s = side_;   // the shared expert's launches (Linear and the ffn ops read g.s per call) go to the side stream
+        try {
+            c.shared();
+        } catch (...) {
+            g_.s = main;
+            throw;
+        }
+        g_.s = main;
+        TRUSS_CUDA(cudaEventRecord(side_join_, side_));
+        k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);   // no scratch alloc here
+        TRUSS_CUDA(cudaStreamWaitEvent(g_.s, side_join_, 0));
+        shared_done = true;
+    } else if (resident) {
         k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);
     } else if (door) {
         run_doorbell(c, cpu_on, fused, hint);

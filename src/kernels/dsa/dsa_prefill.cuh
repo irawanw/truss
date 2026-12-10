@@ -76,4 +76,16 @@ template <class Shape>
 void attention(const half * q, const float * gate, const KvCache & kv, const int * blocks, const int * n_blocks,
                int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream);
 
+// X3.2 graph decode (12-10): a T = 1 step is captured once and replayed for positions up to a ceiling. With a ceiling
+// set (> pos0), select sizes its score grid / row stride and Dsa its workspace for the ceiling (every count is derived
+// from pos0 inside the kernels: identical values), and attention cuts its splits for the ceiling's cells (the split
+// boundaries move below 2,051 cells: fp32 reassociation only; at and above, the same splits). 0 = off (default path).
+void set_decode_ceiling(int pos_max);
+int decode_ceiling();
+// the kernels of the T = 1 decode path that take pos0 by value: { function, pos0's argument index, argument count }
+struct PosKernel { void * func; int arg, nargs; };
+template <class Shape> void prepare_pos_kernels(PosKernel * out, int & n);   // rope_table, qkv, index, partial
+template <class Shape> void select_pos_kernels(PosKernel * out, int & n);    // score (FEW), select multi/few/full
+template <class Shape> void attention_pos_kernels(PosKernel * out, int & n); // split attention
+
 }  // namespace truss::dsa

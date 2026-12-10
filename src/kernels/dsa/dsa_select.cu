@@ -428,6 +428,12 @@ bool sel_multi_ok(int n_q)
 
 }  // namespace
 
+namespace {
+std::atomic<int> g_ceiling{ 0 };
+}
+void set_decode_ceiling(int pos_max) { g_ceiling.store(pos_max, std::memory_order_relaxed); }
+int decode_ceiling() { return g_ceiling.load(std::memory_order_relaxed); }
+
 template <class Shape> size_t select_workspace_bytes(int max_queries, int n_ctx)
 {
     const int rows = std::min(max_queries, 1024);
@@ -438,7 +444,9 @@ template <class Shape>
 void select(const half * idx_q, const half * idx_k, int pos0, int T, int * blocks, int * n_blocks, void * ws,
             size_t ws_bytes, cudaStream_t stream, bool rowwise)
 {
-    const int ld = (pos0 + T) / Shape::RATIO;   // blocks the last query can see
+    // graph decode: a T = 1 step sized for the ceiling (row stride and score grid; counts stay pos0's, in-kernel)
+    const int ceil_pos = T == 1 ? decode_ceiling() : 0, size_pos = ceil_pos > pos0 ? ceil_pos : pos0;
+    const int ld = (size_pos + T) / Shape::RATIO;   // blocks the last query can see (at the ceiling in graph mode)
     if (T <= 0 || pos0 < 0) throw std::invalid_argument("dsa::select: bad chunk");
     const int rows = ld > 0 ? (int) std::min<size_t>(T, ws_bytes / ((size_t) ld * sizeof(float))) : T;
     if (rows < std::min(T, SQ))
@@ -448,8 +456,9 @@ void select(const half * idx_q, const half * idx_k, int pos0, int T, int * block
     for (int q0 = 0; q0 < T; q0 += rows) {
         const int n_q = std::min(rows, T - q0);
         const int last_seen = (pos0 + q0 + n_q) / Shape::RATIO;
+        const int grid_seen = (size_pos + q0 + n_q) / Shape::RATIO;   // = last_seen unless graph mode
         if (last_seen > Shape::TOP_BLOCKS && n_q <= 16)   // some query needs scores
-            score_kernel<Shape, true><<<dim3(1, (last_seen + 255) / 256), 256, 0, stream>>>(idx_q, idx_k, pos0, q0, n_q,
+            score_kernel<Shape, true><<<dim3(1, (grid_seen + 255) / 256), 256, 0, stream>>>(idx_q, idx_k, pos0, q0, n_q,
                                                                                           scores, ld);
         else if (last_seen > Shape::TOP_BLOCKS)
             score_kernel<Shape><<<dim3((n_q + SQ - 1) / SQ, (last_seen + SB - 1) / SB), 256, 0, stream>>>(
@@ -464,6 +473,16 @@ void select(const half * idx_q, const half * idx_k, int pos0, int T, int * block
     TRUSS_CUDA(cudaGetLastError());
 }
 
+
+template <class Shape> void select_pos_kernels(PosKernel * out, int & n)
+{
+    out[n++] = { (void *) score_kernel<Shape, true>, 2, 7 };
+    out[n++] = { (void *) select_multi_kernel<Shape>, 2, 6 };
+    out[n++] = { (void *) select_few_kernel<Shape>, 2, 6 };
+    out[n++] = { (void *) select_kernel<Shape>, 2, 6 };
+}
+template void select_pos_kernels<FlashNext>(PosKernel *, int &);
+template void select_pos_kernels<Q4Lite>(PosKernel *, int &);
 
 template size_t select_workspace_bytes<FlashNext>(int, int);
 template void select<FlashNext>(const half *, const half *, int, int, int *, int *, void *, size_t, cudaStream_t, bool);
