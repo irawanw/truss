@@ -24,8 +24,10 @@ class Hc {
 public:
     Hc(engine::Gpu & g, Linear & lin, const HcDims & d) : g_(g), lin_(lin), d_(d) {}
     void add_tensors(const HcWeights & h) { lin_.add(h.norm), lin_.add(h.down), lin_.add(h.up), lin_.add(h.inject); }
+    // prod_isign (X3.2 S4d): the following block's plain8 in-proj signs, or nullptr; with
+    // TRUSS_TF_DEC_PROD_FUSE=1 at T==1 the collapse also emits that projection's producer codes.
     void mix(const HcWeights & h, const float * res, int T, float * mixed, half * mixed16, float * inject,
-             const float * cout = nullptr, const float * cinj = nullptr);
+             const float * cout = nullptr, const float * cinj = nullptr, const uint32_t * prod_isign = nullptr);
     void combine(float * res, const float * out, const float * inject, int T);
     void expand(const float * emb, int T, float * res);
     const HcDims & dims() const { return d_; }

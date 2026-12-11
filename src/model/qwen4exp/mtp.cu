@@ -19,7 +19,7 @@ template <class S> MtpDrafterT<S>::MtpDrafterT(engine::Stage & st, StageModelT<S
 {
     engine::Gpu & g = st.gpu();
     dsa_ = std::make_unique<blocks::Dsa<DsaShape>>(st.lin(), m_.layer.dsa, blocks::DsaDims{ c_.d_model, c_.rope_base, c_.rms_eps },
-                                                   st.opts().kv_int8);
+                                                   st.opts().kv_int8, st.opts().tf_kv8);
     partial_snap_ = g.alloc<float>(blocks::Dsa<DsaShape>::partial_floats());
     logits_ = g.alloc<float>(c_.n_vocab);
     draft_ids_ = g.alloc<int>(W);

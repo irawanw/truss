@@ -95,6 +95,28 @@ __global__ void qkv_kernel(const float * qfull, const float * k, const float * v
     for (int j = 0; j < E; ++j) x[j] = src[32 * j + lane];
     if (!is_v) norm_rope<E, Shape::ROPE_DIMS>(x, k_norm, cs + t * HALF, eps);
     const int64_t cell_row = (int64_t) pos0 * HKV + row;   // (cell, kv head)
+    if (kv.kv8()) {
+        // X3.2 S7: TensorFold Row8 (fn_attn_prep8 / kv8::store): lane holds dims 32 j + lane, so group j (32 dims)
+        // is one warp absmax; quantize the storage-rounded value (TF: the bf16-rounded out; here: the fp16 value
+        // the fp16 cache would hold) with scale = fp16(absmax / 127), code = clamp(round(x / scale), -127, 127).
+        static_assert(KV8_GROUP == 32 && E == D / 32, "one group per lane stride");
+        constexpr int RB = HKV * D + HKV * (D / KV8_GROUP) * 2;
+        uint8_t * base = (is_v ? kv.v8 : kv.k8) + (int64_t) (pos0 + t) * RB;
+        uint8_t * code = base + (row % HKV) * D;
+        half * scale = reinterpret_cast<half *>(base + HKV * D) + (row % HKV) * (D / KV8_GROUP);
+#pragma unroll
+        for (int j = 0; j < E; ++j) {
+            const float xv = __half2float(__float2half(x[j]));
+            float m = fabsf(xv);
+            for (int o = 16; o; o /= 2) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
+            const half sh = __float2half(__fdiv_rn(m, 127.0f));
+            const float sc = __half2float(sh);
+            const int q = sc > 0.0f ? max(-127, min(127, __float2int_rn(__fdiv_rn(xv, sc)))) : 0;
+            code[32 * j + lane] = static_cast<uint8_t>(static_cast<int8_t>(q));
+            if (lane == 0) scale[j] = sh;
+        }
+        return;
+    }
     if (!kv.int8()) {
         half * dst = (is_v ? kv.v16 : kv.k16) + cell_row * D;
 #pragma unroll

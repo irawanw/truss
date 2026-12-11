@@ -61,6 +61,7 @@ template <class S> StageModelT<S>::StageModelT(const FamilyT<S> & fam, int lb, i
 template <class S> StageModelT<S>::~StageModelT()
 {
     if (rope_sec_) cudaFree(rope_sec_);
+    if (rope_cs1_) cudaFree(rope_cs1_);
     if (pos3_dev_) cudaFree(pos3_dev_);
     if (tap_dev_) cudaFree(tap_dev_);
 }
@@ -154,11 +155,13 @@ template <class S> void StageModelT<S>::build(engine::Stage & st)
                 sec[k] = dim;
     TRUSS_CUDA(cudaMalloc(&rope_sec_, sizeof(sec)));
     TRUSS_CUDA(cudaMemcpy(rope_sec_, sec, sizeof(sec), cudaMemcpyHostToDevice));
+    TRUSS_CUDA(cudaMalloc(&rope_cs1_, sizeof(float2) * (DsaShape::ROPE_DIMS / 2)));   // X3.2 S11: build-time, never in capture
     const blocks::DsaDims dd{ c_.d_model, c_.rope_base, c_.rms_eps, rope_sec_ };
     for (int l = lb_; l < le_; ++l) {
         const Layer & L = w_.layers[l];
         gdn_.push_back(L.mixer == Mixer::GDN ? std::make_unique<blocks::Gdn>(lin, L.gdn, gd) : nullptr);
-        dsa_.push_back(L.mixer == Mixer::DSA ? std::make_unique<blocks::Dsa<DsaShape>>(lin, L.dsa, dd, st.opts().kv_int8)
+        dsa_.push_back(L.mixer == Mixer::DSA ? std::make_unique<blocks::Dsa<DsaShape>>(lin, L.dsa, dd, st.opts().kv_int8,
+                                                                                         st.opts().tf_kv8)
                                              : nullptr);
         ple_.push_back(c_.is_ple(l) ? std::make_unique<blocks::Ple>(lin, L.ple, *ple_table_) : nullptr);
     }
@@ -226,6 +229,10 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
     // a layer's closing combine is folded into the next layer's first norm: out and inject sit at the same scratch
     // offsets every layer and are read by that first kernel before anything rewrites them
     bool pend_combine = false;
+    // X3.2 S11 (TRUSS_TF_ROPE_ONCE=1): at T==1 the rope table is built once per u token here and shared
+    // by every DSA layer (same pos0/base/sec/pos3 for all -- built from the model-wide values in build()).
+    static const bool rope_once = [] { const char * e = std::getenv("TRUSS_TF_ROPE_ONCE"); return e && std::atoi(e); }();
+    bool rope1_done = false;
     for (int l = lb_; l < le_; ++l) {
         sc.release(base);
         const Layer & L = w_.layers[l];
@@ -235,7 +242,17 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
         half * mixed16 = sc.alloc<half>((size_t) T * c_.d_model);
         st.prof().record(l, 0, g.s);
         if (ple_[i]) ple_[i]->forward(g, c.slot, c.tokens, T, c.pos0, res, c.tentative);
-        hc_->mix(L.hc_attn, res, T, mixed, mixed16, inject, pend_combine ? out : nullptr, pend_combine ? inject : nullptr);
+        // X3.2 S4d: at T==1 with TRUSS_TF_DEC_PROD_FUSE=1, the attn_hc collapse also emits the block's
+        // in-proj producer codes (consumer = the plain8 in-proj lin_multi of the gdn/dsa block below).
+        static const bool dec_prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_DEC_PROD_FUSE"); return e && std::atoi(e); }();
+        const uint32_t * prod_isign = nullptr;
+        if (dec_prod_fuse && T == 1) {
+            const auto ct = gdn_[i] ? L.gdn.qkv : L.dsa.q;
+            if (ct && st.lin().has_plain8(ct) && st.lin().plain8_mat(ct).in == c_.d_model)
+                prod_isign = st.lin().plain8_signs(ct);
+        }
+        hc_->mix(L.hc_attn, res, T, mixed, mixed16, inject, pend_combine ? out : nullptr,
+                 pend_combine ? inject : nullptr, prod_isign);
         pend_combine = false;
         st.prof().record(l, 1, g.s);
         if (tap_dev_) {   // the block input of a tapped layer, before the layer's second mix rewrites `mixed`
@@ -245,8 +262,19 @@ template <class S> void StageModelT<S>::layers(engine::Stage & st, const engine:
                                            sizeof(float) * (size_t) T * c_.d_model, cudaMemcpyDeviceToDevice, g.s));
         }
         if (gdn_[i]) gdn_[i]->forward(g, c.slot, mixed16, T, out, c.tentative);
-        else dsa_[i]->forward(g, c.slot, mixed16, c.pos0, T, out, c.tentative,
-                              dsa::RopePos{ pos3, nullptr, p3_stride, p3_row0, c.x.rope_delta });
+        else {
+            const float2 * cs_pre = nullptr;   // X3.2 S11
+            if (rope_once && T == 1 && rope_cs1_) {
+                if (!rope1_done) {
+                    dsa::RopePos rp1{ pos3, rope_sec_, p3_stride, p3_row0, c.x.rope_delta };
+                    dsa::rope_table<DsaShape>(c.pos0, 1, c_.rope_base, rope_cs1_, rp1, g.s);
+                    rope1_done = true;
+                }
+                cs_pre = rope_cs1_;
+            }
+            dsa_[i]->forward(g, c.slot, mixed16, c.pos0, T, out, c.tentative,
+                             dsa::RopePos{ pos3, nullptr, p3_stride, p3_row0, c.x.rope_delta }, cs_pre);
+        }
         st.prof().record(l, 2, g.s);
         hc_->mix(L.hc_ffn, res, T, mixed, mixed16, inject, out, inject);   // combine #1 fused into the norm (L3)
         moe_[i]->forward(g, mixed, mixed16, T, out, c.stream, st.moe_ws(), st.moe_rows());

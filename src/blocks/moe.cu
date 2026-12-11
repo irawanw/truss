@@ -9,7 +9,10 @@ namespace truss::blocks {
 
 void route_softmax(const float * logits, const float *, int T, int E, int K, int * ids, float * wts, cudaStream_t s)
 {
-    ffn::route(logits, T, E, K, ids, wts, s);
+    // X3.2 S3: TensorFold topk port behind TRUSS_TF_ROUTE=1 (default: unchanged ffn::route).
+    static const bool tf_route = [] { const char * e = std::getenv("TRUSS_TF_ROUTE"); return e && std::atoi(e); }();
+    if (tf_route) ffn::route_tf(logits, T, E, K, ids, wts, s);
+    else ffn::route(logits, T, E, K, ids, wts, s);
 }
 
 void route_sigmoid_bias(const float * logits, const float * bias, int T, int E, int K, int * ids, float * wts,
@@ -49,8 +52,19 @@ void Moe::forward(engine::Gpu & g, const float * in, const half * in16, int T, f
         const size_t m2 = sc.mark();
         const Linear::Act ia = lin_.quant(in16, T, dm);
         lin_.lin_multi({ { w_.shexp_gate, gu }, { w_.shexp_up, uu } }, ia, T);
-        ffn::swiglu(gu, uu, T * F, mid16, g.s, d_.swiglu_limit);
-        lin_.lin(w_.shexp_down, mid16, T, y);
+        // X3.2 S4c: at T==1 with a plain8 down (and no swiglu clamp), swiglu also emits the down producer's
+        // codes (bit-identical to swiglu + plain8_produce); the down GEMV consumes them directly.
+        static const bool prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_PROD_FUSE"); return e && std::atoi(e); }();
+        if (prod_fuse && T == 1 && F == 512 && d_.swiglu_limit == 0.f && lin_.has_plain8(w_.shexp_down)) {
+            int8_t * xq = sc.alloc<int8_t>((size_t) F);
+            float * xamax = sc.alloc<float>(1);
+            int * xsum = sc.alloc<int>(1);
+            dense::plain8_swiglu_produce(gu, uu, 1, lin_.plain8_signs(w_.shexp_down), mid16, xq, xamax, xsum, g.s);
+            lin_.lin_p8_preprod(w_.shexp_down, xq, xamax, xsum, y);
+        } else {
+            ffn::swiglu(gu, uu, T * F, mid16, g.s, d_.swiglu_limit);
+            lin_.lin(w_.shexp_down, mid16, T, y);
+        }
         sc.release(m2);
     };
     // the router, the next layer's router on this input (pre-gating hint) and the shared-expert gate read the same

@@ -100,6 +100,31 @@ indexer returned a mask where the attention expects key indices, leaving all 10 
 keys 2..T (fixed 12-05 03:39; see `TRACKER.md` row K1). The packs were fitted on that stream's layer outputs and still
 match an independent Q4 build, which is why PPL is quoted against UD-Q4_K_M.
 
+## Faster single-GPU config (X3.2 engine flags)
+
+All flags are opt-in; with none set the engine takes its earlier paths. Measured 12-11 on one RTX 3090 with the K4fit
+overlay, 262,144 context, every expert on the GPU, plain decode (no drafter), median of 3 runs after a warm-up:
+
+| | tok/s |
+|---|---|
+| decode, 512 tokens | 125.3 |
+| decode after a 16K prompt | 120.3 |
+| prefill, 4K prompt | 7,178 |
+
+```sh
+TRUSS_RING_GB=0.85 TRUSS_VRAM_MARGIN_MB=256 TRUSS_DECODE_GRAPH=1 TRUSS_SHARED_SIDE=1 TRUSS_SERVE_OVERLAP=1 \
+TRUSS_HC_UPMIX=1 TRUSS_GDN_TPR=1 TRUSS_TF_GDN_FRONT=1 TRUSS_TF_ROUTE=1 TRUSS_TF_HCUPMIX=1 TRUSS_TF_PROD_FUSE=1 \
+TRUSS_TRUNK_PLAIN8=1 TRUSS_PLAIN8_FILE=<trunk.p8t> TRUSS_TF_DEC_U1=1 TRUSS_TF_KV8=1 TRUSS_MOE_EXPERT_GROUPS=1 \
+TRUSS_MOE_PIECE_ROWS=4096 TRUSS_TF_DEC_STREAMS=1 TRUSS_TF_ROPE_ONCE=1   # and --chunk 4096
+```
+
+- `TRUSS_TRUNK_PLAIN8` and `TRUSS_TF_KV8` change number formats (8-bit rotated trunk, 8-bit KV). Free-running KL on the
+  code set goes from 0.0281 to 0.0289 with each alone; the other flags keep the same math up to rounding.
+- The plain8 file holds the trunk in a second format and has to be made for the pack; without it leave
+  `TRUSS_TRUNK_PLAIN8` unset.
+- Off by default because they measured slower or are not finished: `TRUSS_TF_DEC_PROD_FUSE`, `TRUSS_TF_KV8_DIRECT`,
+  `TRUSS_TF_GDN_ROWS8`, `TRUSS_MOE_W3`, `TRUSS_TF_GDN_FRONT1`.
+
 ## Known limits of this pack
 
 - **Decode is slower than Strata's** (84.6 vs 142 tok/s) even though prefill is faster. That is the TRUSS Q4Lite path,

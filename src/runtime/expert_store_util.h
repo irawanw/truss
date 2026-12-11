@@ -1,6 +1,7 @@
 // ExpertStore internals shared by its implementation files (expert_store*.cu): sizes, offsets, page release.
 #pragma once
 #include "core/cuda_check.h"
+#include "engine/util.h"   // alloc_log (X3.2 E0.1 audit)
 #include "formats/gguf.h"
 #include "runtime/expert_store.h"
 
@@ -59,6 +60,7 @@ inline void * device_alloc(size_t bytes, std::vector<void *> & owned)
     void * p = nullptr;
     if (bytes) {
         TRUSS_CUDA(cudaMalloc(&p, bytes));
+        engine::alloc_log("expert-store", bytes, engine::alloc_label_tls());
         owned.push_back(p);
     }
     return p;

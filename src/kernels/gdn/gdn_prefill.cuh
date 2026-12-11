@@ -17,4 +17,13 @@ void delta_rule(const float * q, const float * k, const float * v, const float *
 void delta_rule(const float * q, const float * k, const float * v, const float * g, const float * beta,
                 const float * state_in, float * state_out, float * out, int T, int Hk, int Hv, cudaStream_t stream);
 
+// X3.2 port (TensorFold flashnext_gdn_tpr.cuh chain, Apache-2.0): gb[i] = {expf(g[i]), beta[i]} pairs [T][Hv][2],
+// and the TPR chain rule consuming them (q unscaled here; the 1/sqrt(S) scale is applied to out, as delta_rule does).
+void make_gb(const float * g, const float * beta, float * gb, int n, cudaStream_t stream);
+// X3.2 S12: rows8 chain at T==1 (TensorFold flashnext_gdn_rows8.cuh core; fp32, our state layout).
+void delta_rule_rows8(const float * q, const float * k, const float * v, const float * g, const float * beta,
+                      const float * state_in, float * state_out, float * out, int Hk, int Hv, cudaStream_t stream);
+void delta_rule_gb(const float * q, const float * k, const float * v, const float * gb, const float * state_in,
+                   float * state_out, float * out, int T, int Hk, int Hv, cudaStream_t stream);
+
 }  // namespace truss::gdn

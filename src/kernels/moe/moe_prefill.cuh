@@ -20,4 +20,10 @@ template <class Shape>
 void prefill(const Weights & W, const float * x, const int * ids, const float * wts, int n_tokens, float * out,
              void * ws, int max_tokens, cudaStream_t stream);
 
+// X3.2 S3: TensorFold plan_rank/plan_offsets/plan_scatter port (route_plan.cu, Apache-2.0) producing the same
+// e_off/rb_off/pair_tok/pair_w/pair_pos layout as route_count+route_scan+route_place (stable counting sort).
+// hist needs ceil(pairs/1024)*E ints; rank needs pairs ints.
+void route_plan_tf(const int * ids, const float * wts, int pairs, int E, int topk, int * hist, int * rank,
+                   int * e_off, int * rb_off, int * pair_tok, float * pair_w, int * pair_pos, cudaStream_t stream);
+
 }  // namespace truss::moe

@@ -15,6 +15,7 @@
 #include "engine/gpu.h"
 #include "formats/gguf.h"
 #include "kernels/dense/q8_gemm.cuh"
+#include "kernels/dense/plain8_gemm.cuh"
 #include "kernels/trellis/dense/trellis_dense.h"
 
 #include <cuda_fp16.h>
@@ -54,6 +55,13 @@ public:
 
     void lin(T t, const half * x, int rows, float * y);    // y [rows][out] = W x
     void lin(T t, const Act & a, int rows, float * y);
+    // X3.2 S4c: plain8 GEMV (TF u1) from activations a preceding producer-fused kernel already quantized
+    // (rows == 1; the xq/xamax/xsum must be plain8_produce's output for this matrix's input)
+    void lin_p8_preprod(T t, const int8_t * xq, const float * xamax, const int * xsum, float * y);
+    // X3.2 S4d (TRUSS_TF_DEC_PROD_FUSE): persistent producer buffers a fused feeder kernel fills for the
+    // next plain8 lin/lin_multi at rows==1 (same isign+in); that call skips its own producer launch.
+    void p8_prod_arm(const uint32_t * isign, int in, int8_t *& xq, float *& amax, int *& xsum);
+    bool p8_prod_take(const uint32_t * isign, int in, int8_t *& xq, float *& amax, int *& xsum);
     void lin32(T t, const float * x, int rows, float * y);   // fp32 weights and activations
     // several projections of the same input: one launch at decode rows (dense::q8_gemv_multi, TRACKER #83), each
     // result bit-identical to its own lin() at those rows
@@ -71,6 +79,12 @@ public:
     const float * f32(T t) const { return d(t).as<float>(); }
     const dense::Q8Matrix & q8(T t) const { return q8_.at(t); }
     bool has_q8(T t) const { return q8_.count(t) != 0; }
+
+    // X3.2 E4c: plain8 trunk matrices (TRUSS_TRUNK_PLAIN8=1 + TRUSS_PLAIN8_FILE): prefill = rot producer +
+    // plain8 IMMA GEMM, decode = rotated-fp16 plain8 gemv, in place of the Q8_0 a16 paths for these tensors.
+    bool has_plain8(T t) const { return plain8_.count(t) != 0; }
+    const dense::Plain8Matrix & plain8_mat(T t) const { return plain8_.at(t).M; }   // X3.2 S4b.2 (hc up-mix)
+    const uint32_t * plain8_signs(T t) const { return plain8_.at(t).isign; }
     Activations act() const { return act_; }
     half * w16() const { return w16_; }        // q8_gemm_a16's dequantized-weight scratch
     size_t w16_elems() const { return w16_elems_; }
@@ -90,8 +104,25 @@ private:
     void lin_trellis_multi(const std::vector<Proj> & ps, const Act & a, int rows);
     std::unique_ptr<DeviceTensors> dev_;                 // every non-Q8_0 tensor, as stored
     std::unordered_map<T, dense::Q8Matrix> q8_;          // Q8_0 matrices, repacked
+    struct Plain8Entry {
+        dense::Plain8Matrix M;
+        const uint32_t * isign = nullptr;   // sign bits for block_of(M.in), device
+    };
+    std::unordered_map<T, Plain8Entry> plain8_;
+    std::unordered_map<int, const uint32_t *> p8_signs_;   // rotation block -> sign bits (device)
+    std::vector<void *> plain8_bufs_;                    // owned device buffers (packed, srow, signs)
+    void upload_plain8();                                // X3.2 E4c: parse TRUSS_PLAIN8_FILE if enabled
+    void lin_plain8(const Plain8Entry & e, const half * x, int rows, float * y,
+                    int8_t * xq, float * xamax, int * xsum, half * xrot);   // producer buffers pre-made (multi)
     half * w16_ = nullptr;
     size_t w16_elems_ = 0;
+    int8_t * p8xq_ = nullptr;              // S4d: armed producer buffers (owned, grow-only)
+    float * p8amax_ = nullptr;
+    int * p8xsum_ = nullptr;
+    size_t p8buf_cap_ = 0;
+    bool p8_ready_ = false;
+    const uint32_t * p8_isign_ = nullptr;
+    int p8_in_ = 0;
     int8_t * host_q_ = nullptr;                          // pinned: the host-resident table (upload's host_rows)
     half * host_d_ = nullptr;
 };

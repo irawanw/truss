@@ -146,10 +146,16 @@ add_library(truss_kernels STATIC
   src/kernels/moe/moe_window.cu
   src/kernels/trellis/dense/gemv_window.cu
   src/kernels/trellis/dense/reconstruct.cu
-  src/kernels/moe/moe_prefill.cu
+  src/kernels/moe/inst/moe_prefill_flashnext.cu
+  src/kernels/moe/inst/moe_prefill_lfm2.cu
+  src/kernels/moe/inst/moe_prefill_dsv41.cu
+  src/kernels/moe/inst/moe_prefill_dspark.cu
+  src/kernels/moe/inst/moe_prefill_q4lite.cu   # X3.2 build split: one shape instantiation per TU (see moe_prefill.cu bottom)
   src/kernels/dense/q8_gemm.cu
+  src/kernels/dense/plain8_gemm.cu   # X3.2 E4c: TF plain8 trunk GEMM + rot producer
   src/kernels/dense/q8_gemv.cu
   src/kernels/gdn/gdn_prefill.cu
+  src/kernels/gdn/gdn_front.cu   # X3.2 S2: TF GDN front + gated norm port (TRUSS_TF_GDN_FRONT)
   src/kernels/dsa/dsa_prefill.cu
   src/kernels/dsa/dsa_select.cu
   src/kernels/dsa/dsa_prepare.cu
@@ -166,6 +172,9 @@ add_library(truss_kernels STATIC
   src/kernels/ds41/sparse_attn_tc_16w.cu
   src/kernels/ds41/engram.cu
   src/kernels/ffn/ffn_ops.cu
+  src/kernels/ffn/route_tf.cu   # X3.2 S3: TF tf_route_topk_warp port (TRUSS_TF_ROUTE)
+  src/kernels/ffn/route_logits_tf.cu   # X3.2 S3b: TF tf_route_logits_wide tiling, tf32x3 (TRUSS_TF_ROUTER)
+  src/kernels/moe/route_plan.cu   # X3.2 S3: TF plan_rank/offsets/scatter port (TRUSS_TF_ROUTE)
   src/kernels/ffn/route_sigmoid.cu
   src/kernels/norm/rms_norm.cu
   src/kernels/conv/short_conv.cu
@@ -226,12 +235,24 @@ add_executable(hc_fuse_test tests/unit/hc_fuse_test.cu)
 target_link_libraries(hc_fuse_test PRIVATE truss_kernels)
 add_executable(hc_upmix_test tests/unit/hc_upmix_test.cu)   # X3.2 TRUSS_HC_UPMIX
 target_link_libraries(hc_upmix_test PRIVATE truss_kernels)
+add_executable(hc_inject_test tests/unit/hc_inject_test.cu)   # X3.2 E5c TRUSS_HC_INJECT
+target_link_libraries(hc_inject_test PRIVATE truss_kernels)
+add_executable(plain8_gemm_test tests/unit/plain8_gemm_test.cu)   # X3.2 E4c.3 plain8 producer/GEMM/gemv
+target_link_libraries(plain8_gemm_test PRIVATE truss_kernels)
 
 add_executable(route_publish_test tests/unit/route_publish_test.cu)
 target_link_libraries(route_publish_test PRIVATE truss_engine)
 
 add_executable(gdn_prefill_test tests/unit/gdn_prefill_test.cu)
 target_link_libraries(gdn_prefill_test PRIVATE truss_kernels truss_reference)
+add_executable(gdn_front_test tests/unit/gdn_front_test.cu)   # X3.2 S2: TF GDN front/norm port vs old path
+target_link_libraries(gdn_front_test PRIVATE truss_kernels)
+add_executable(route_tf_test tests/unit/route_tf_test.cu)   # X3.2 S3: TF topk + plan ports vs old path
+target_link_libraries(route_tf_test PRIVATE truss_kernels)
+add_executable(route_logits_test tests/unit/route_logits_test.cu)   # X3.2 S3b: TF wide router logits, tf32x3 vs sgemm/fp64
+target_link_libraries(route_logits_test PRIVATE truss_kernels)
+add_executable(plain8_file_test tests/unit/plain8_file_test.cu)   # X3.2 S4: engine kernels on real .p8t data
+target_link_libraries(plain8_file_test PRIVATE truss_kernels)
 add_executable(dsa_prefill_test tests/unit/dsa_prefill_test.cu)
 target_link_libraries(dsa_prefill_test PRIVATE truss_kernels truss_reference)
 
@@ -270,8 +291,20 @@ add_executable(tk-bench-ceiling tools/tk-bench/ceiling.cu)
 target_include_directories(tk-bench-ceiling PRIVATE src)
 add_executable(tk-bench-gemv-split tools/tk-bench/gemv_split_bench.cu)
 target_link_libraries(tk-bench-gemv-split PRIVATE truss_kernels)
+add_executable(tk-bench-q8-prefill tools/tk-bench/q8_prefill_bench.cu)   # X3.2 AR11/E4.1
+target_link_libraries(tk-bench-q8-prefill PRIVATE truss_kernels truss_reference)
 add_executable(tk-bench-hc tools/tk-bench/hc_bench.cu)
 target_link_libraries(tk-bench-hc PRIVATE truss_kernels)
+add_executable(tk-bench-hc-wbn tools/tk-bench/hc_wbn_bench.cu)   # X3.2 P-C: hc wbn prototype measurement
+target_link_libraries(tk-bench-hc-wbn PRIVATE truss_kernels)
+add_executable(tk-bench-plain8 tools/tk-bench/plain8_bench.cu)   # X3.2 E4c.1: TF plain8 prompt GEMM + producer vs a16
+target_link_libraries(tk-bench-plain8 PRIVATE truss_kernels)
+add_executable(tk-bench-plain8-gemv tools/tk-bench/plain8_gemv_bench.cu)   # X3.2 S4: decode gemv per shape vs q8_gemv_a16
+target_link_libraries(tk-bench-plain8-gemv PRIVATE truss_kernels)
+add_executable(tk-bench-plain8-dec tools/tk-bench/plain8_dec_bench.cu)   # X3.2 S4b.1: TF t8_u1 decode port bench
+target_link_libraries(tk-bench-plain8-dec PRIVATE truss_kernels)
+add_executable(tk-bench-mul1-i8 tools/tk-bench/mul1_i8_bench.cu)   # X3.2 S6.1: mul1 int8-MMA expert microbench (TF gpre8 port)
+target_link_libraries(tk-bench-mul1-i8 PRIVATE truss_kernels)
 add_executable(tk-bench-gemv-pattern tools/tk-bench/gemv_pattern_bench.cu)
 target_link_libraries(tk-bench-gemv-pattern PRIVATE truss_kernels)
 add_executable(tk-bench-router tools/tk-bench/router_bench.cu)
@@ -334,3 +367,7 @@ add_executable(gqa_attn_test tests/unit/gqa_attn_test.cu)
 target_link_libraries(gqa_attn_test PRIVATE truss_kernels truss_core)
 add_executable(lfm_small_ops_test tests/unit/lfm_small_ops_test.cu)
 target_link_libraries(lfm_small_ops_test PRIVATE truss_kernels truss_core)
+add_executable(tk-bench-moe-subbatch tools/tk-bench/moe_subbatch_bench.cu)   # X3.2 S6-diag: 1 launch vs sub-batches at real routing
+target_link_libraries(tk-bench-moe-subbatch PRIVATE truss_kernels)
+add_executable(tk-bench-expert-ceiling tools/tk-bench/expert_ceiling_bench.cu)   # X3.2 S6.4: expert ceiling arms a-d
+target_link_libraries(tk-bench-expert-ceiling PRIVATE truss_kernels)

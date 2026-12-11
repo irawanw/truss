@@ -9,6 +9,8 @@
 #include <cuda_runtime.h>
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 
@@ -37,10 +39,34 @@ bool robust_on();
 // reached after the spec was set. Read on every call: the test arms and clears it between phases.
 void inject_fault(const char * site, int slot);
 
+// X3.2 E0.1 VRAM audit: TRUSS_ALLOC_LOG=1 prints every device allocation >= 8 MiB (label set by AllocLabel).
+inline const char * & alloc_label_tls()
+{
+    thread_local const char * s = "?";
+    return s;
+}
+struct AllocLabel {
+    const char * prev;
+    explicit AllocLabel(const char * s) : prev(alloc_label_tls()) { alloc_label_tls() = s; }
+    ~AllocLabel() { alloc_label_tls() = prev; }
+};
+inline bool alloc_log_on()
+{
+    static const bool v = [] { const char * e = std::getenv("TRUSS_ALLOC_LOG"); return e && std::atoi(e); }();
+    return v;
+}
+inline void alloc_log(const char * where, size_t bytes, const char * label)
+{
+    if (alloc_log_on() && bytes >= 8ull * 1024 * 1024)
+        std::fprintf(stderr, "[ALLOC_LOG] %s label=%s bytes=%zu (%.1f MiB)\n", where, label, bytes,
+                     (double) bytes / 1048576.0);
+}
+
 template <class X> X * dmalloc(size_t n, bool zero = true)
 {
     X * p;
     TRUSS_CUDA(cudaMalloc(&p, n * sizeof(X)));
+    alloc_log("dmalloc", n * sizeof(X), alloc_label_tls());
     if (zero) TRUSS_CUDA(cudaMemset(p, 0, n * sizeof(X)));
     return p;
 }

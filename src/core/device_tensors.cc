@@ -1,6 +1,7 @@
 #include "core/device_tensors.h"
 
 #include "core/cuda_check.h"
+#include "engine/util.h"   // alloc_log (X3.2 E0.1 audit)
 
 #include <stdexcept>
 #include <unordered_set>
@@ -22,6 +23,7 @@ DeviceTensors::DeviceTensors(const std::vector<const gguf::Tensor *> & tensors)
             bytes_ += align_up(t->bytes);
         }
     TRUSS_CUDA(cudaMalloc(&base_, bytes_ ? bytes_ : ALIGN));
+    engine::alloc_log("device-tensors", bytes_, engine::alloc_label_tls());
     auto * p = static_cast<char *>(base_);
     for (const auto * t : unique) {
         TRUSS_CUDA(cudaMemcpy(p, t->data, t->bytes, cudaMemcpyHostToDevice));

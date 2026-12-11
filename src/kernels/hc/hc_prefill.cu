@@ -121,6 +121,67 @@ __global__ void __launch_bounds__(THREADS) combine_norm_kernel(float * res, cons
     if (threadIdx.x == 0) rstd[r] = inv;
 }
 
+// combine_norm_kernel + per-stream inject partials (hc = 4): each block's xn16 row (one stream of one token)
+// contributes sum_i xn16[i] * Winj[co][c*d + i] to partials[t][co][c], Winj dequantized with dequant_kernel's
+// single fp16 rounding. res/xn16/rstd writes are identical to combine_norm_kernel.
+__global__ void __launch_bounds__(THREADS) combine_norm_inject_kernel(float * __restrict__ res,
+                                                                     const float * __restrict__ out,
+                                                                     const float * __restrict__ inject,
+                                                                     const float * __restrict__ gamma, int hc, int d,
+                                                                     float eps, half * __restrict__ xn16,
+                                                                     float * __restrict__ rstd,
+                                                                     const int8_t * __restrict__ wq,
+                                                                     const half * __restrict__ wd,
+                                                                     float * __restrict__ partials)
+{
+    __shared__ float part[THREADS / 32];
+    const size_t r = blockIdx.x;
+    const size_t t = r / hc;
+    const int c = (int) (r % hc);
+    const float sig = sigmoid(inject[t * hc + c] / hc);
+    float * xr = res + r * d;
+    const float * o = out + t * d;
+    float acc = 0.f;
+    for (int i = threadIdx.x; i < d; i += THREADS) {
+        const float v = xr[i] + (o[i] * 2.f) * sig;
+        xr[i] = v;
+        acc += v * v;
+    }
+    const float inv = rsqrtf(block_sum(acc, part) / d + eps);
+    const float * g = gamma + (size_t) c * d;
+    float p[4] = {};
+    const int in_dim = hc * d;
+    for (int i = threadIdx.x; i < d; i += THREADS) {
+        const half hv = __float2half(xr[i] * inv * g[i]);
+        xn16[r * d + i] = hv;
+        const float xv = __half2float(hv);
+        const int gi = c * d + i;
+#pragma unroll
+        for (int co = 0; co < 4; ++co) {
+            const float w = __half2float(__float2half((float) wq[(size_t) co * in_dim + gi] *
+                                                      __half2float(wd[(size_t) co * (in_dim / 32) + gi / 32])));
+            p[co] += xv * w;
+        }
+    }
+#pragma unroll
+    for (int co = 0; co < 4; ++co) {
+        const float s = block_sum(p[co], part);
+        if (threadIdx.x == 0) partials[(t * hc + co) * hc + c] = s;
+    }
+    if (threadIdx.x == 0) rstd[r] = inv;
+}
+
+// fixed-order sum over the hc input-stream splits: ((p0 + p1) + p2) + p3 for hc = 4
+__global__ void inject_reduce_kernel(const float * __restrict__ partials, float * __restrict__ inject, int T, int hc)
+{
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t) T * hc) return;
+    const float * p = partials + (size_t) i * hc;
+    float s = p[0];
+    for (int c = 1; c < hc; ++c) s += p[c];
+    inject[i] = s;
+}
+
 __global__ void collapse_kernel(const float * res, const float * rstd, const float * gamma, const float * gate, int T,
                                 int hc, int d, float * mixed, half * mixed16)
 {
@@ -204,6 +265,21 @@ void combine_norm(float * res, const float * out, const float * inject, const fl
                   float eps, half * xn16, float * rstd, cudaStream_t stream)
 {
     combine_norm_kernel<<<T * hc, THREADS, 0, stream>>>(res, out, inject, gamma, hc, d, eps, xn16, rstd);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+void combine_norm_inject(float * res, const float * out, const float * inject, const float * gamma, int T, int hc,
+                         int d, float eps, half * xn16, float * rstd, const int8_t * wq, const half * wd,
+                         float * partials, cudaStream_t stream)
+{
+    combine_norm_inject_kernel<<<T * hc, THREADS, 0, stream>>>(res, out, inject, gamma, hc, d, eps, xn16, rstd, wq,
+                                                              wd, partials);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+void inject_reduce(const float * partials, float * inject, int T, int hc, cudaStream_t stream)
+{
+    inject_reduce_kernel<<<grid((int64_t) T * hc), THREADS, 0, stream>>>(partials, inject, T, hc);
     TRUSS_CUDA(cudaGetLastError());
 }
 

@@ -26,7 +26,8 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     window_ws_ = g_.alloc<unsigned char>(k_.window_ws());
     route_arrive_ = g_.alloc<unsigned>(1);   // B2: the fused lone-router kernel's self-resetting CTA counter (zeroed)
     k_.window_init(window_ws_, g_.s);
-    if (const char * e = std::getenv("TRUSS_SHARED_SIDE"); e && std::atoi(e)) {   // X3.2: before any capture
+    const auto side_env_on = [](const char * n) { const char * e = std::getenv(n); return e && std::atoi(e); };
+    if (side_env_on("TRUSS_SHARED_SIDE") || side_env_on("TRUSS_TF_DEC_STREAMS")) {   // X3.2: before any capture
         TRUSS_CUDA(cudaStreamCreateWithFlags(&side_, cudaStreamNonBlocking));
         TRUSS_CUDA(cudaEventCreateWithFlags(&side_fork_, cudaEventDisableTiming));
         TRUSS_CUDA(cudaEventCreateWithFlags(&side_join_, cudaEventDisableTiming));
@@ -178,6 +179,29 @@ void MoeExec::run(const Call & c)
     // the next experts instead
     const bool far_chunk = (c.stream || o_.far_drop) && !far_.empty() && !far_[l].empty();
     const float * bias = far_chunk ? far_masked_bias(l, c.bias) : c.bias;
+    // S10c (TRUSS_TF_DEC_STREAMS=1): FITQ fork points moved before the router -- the producer-early fork
+    // (cuda_batch_blocks.zig:271-272, joined :317) over the shared-expert fork (cuda_batch_side.zig:156-159,
+    // cuda_moe_native.zig:52/68-69): the shared expert's input (c.x) and gate (computed with the router
+    // projection in moe.cu) are ready before route_softmax, so it runs on the side stream beside the router
+    // and the window kernel; the join is waited after the window, as in the default TRUSS_SHARED_SIDE path.
+    static const int dec_streams = [] { const char * e = std::getenv("TRUSS_TF_DEC_STREAMS"); return e ? std::atoi(e) : 0; }();
+    static const int shared_side_pre = [] { const char * e = std::getenv("TRUSS_SHARED_SIDE"); return e ? std::atoi(e) : 0; }();
+    const bool early_fork = dec_streams && resident && shared_side_pre && side_ && c.shared && T == 1 && !fused &&
+                            !c.pre_routed && !far_chunk && c.n_vl == 0 && !(layers_[l].profiled && prof_ && prof_->on());
+    if (early_fork) {
+        TRUSS_CUDA(cudaEventRecord(side_fork_, g_.s));
+        TRUSS_CUDA(cudaStreamWaitEvent(side_, side_fork_, 0));
+        const cudaStream_t main = g_.s;
+        g_.s = side_;
+        try {
+            c.shared();
+        } catch (...) {
+            g_.s = main;
+            throw;
+        }
+        g_.s = main;
+        TRUSS_CUDA(cudaEventRecord(side_join_, side_));
+    }
     if (!fused && !c.pre_routed) c.route(c.logits, bias, T, E_, K_, c.ids, c.wts, g_.s);   // fused launches do it
     if (far_chunk && (c.pre_routed || !bias)) mask_far_ids(c.ids, T * K_, far_dev_[l], g_.s);   // no bias to mask
     if (c.n_vl > 0) {   // image rows: the same rule over their rows with the image bias
@@ -190,7 +214,7 @@ void MoeExec::run(const Call & c)
         }
     }
     if (route_counts_) ffn::count(c.ids, T * K_, route_counts_ + (size_t) l * E_, g_.s);
-    bool shared_done = false;
+    bool shared_done = early_fork;
     auto shared = [&] {
         if (c.shared) c.shared();
         shared_done = true;
@@ -199,7 +223,11 @@ void MoeExec::run(const Call & c)
     engine::Profile * const pf = layers_[l].profiled ? prof_ : nullptr;
     // (window-kernel-first launch order measured the same: 131.2 vs 131.0 tok/s, 12-10)
     static const int shared_side = [] { const char * e = std::getenv("TRUSS_SHARED_SIDE"); return e ? std::atoi(e) : 0; }();
-    if (resident && shared_side && side_ && c.shared && T == 1 && !(pf && pf->on())) {   // X3.2: fork / join around the window
+    if (early_fork) {   // S10c: window on main beside the already-forked shared expert; join waited after it
+        k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);
+        TRUSS_CUDA(cudaStreamWaitEvent(g_.s, side_join_, 0));
+        shared_done = true;
+    } else if (resident && shared_side && side_ && c.shared && T == 1 && !(pf && pf->on())) {   // X3.2: fork / join around the window
         TRUSS_CUDA(cudaEventRecord(side_fork_, g_.s));
         TRUSS_CUDA(cudaStreamWaitEvent(side_, side_fork_, 0));
         const cudaStream_t main = g_.s;

@@ -46,6 +46,8 @@ void apply_env(Options & o)
     f("TRUSS_KV_LEND", o.kv_lend);             // E6
     f("TRUSS_PREFILL_ROWS", o.prefill_rows);
     f("TRUSS_KV_INT8", o.kv_int8);             // Strata's int8 KV
+    f("TRUSS_TF_KV8", o.tf_kv8);               // X3.2 S7: TensorFold Row8 kv8 cache
+    if (const char * e = std::getenv("TRUSS_TF_KV8_FUSE"); e && !std::atoi(e)) o.tf_kv8_fuse = false;   // S7: legacy-kernel kv8 reader
     if (const char * e = std::getenv("TRUSS_ACT"))   // dense activations: fp16 (W8A16, KL 0.040) or else q8_1 (0.065)
         o.act = std::string(e) == "fp16" ? blocks::Activations::FP16 : blocks::Activations::Q8_1;
     f("TRUSS_LAYER_SPLIT", o.layer_split);             // two devices: layers [0, N) on TRUSS_LAYER_SPLIT_DEVICE

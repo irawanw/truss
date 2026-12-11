@@ -22,8 +22,25 @@ void prepare(const Dims & d, const float * qkv, const float * conv_w, float * co
              const float * beta_raw, const float * dt_bias, const float * a, int T, float eps, float * q, float * k,
              float * v, float * g, float * beta, cudaStream_t stream);
 
+// X3.2 S12: merged front at T==1 (TensorFold fn_gdn_front structure; replaces conv+l2+gates, keeps
+// the state shift). Requires S == 128, K == 4.
+void prepare_front1(const Dims & d, const float * qkv, const float * conv_w, float * conv_state, const float * alpha,
+                    const float * beta_raw, const float * dt_bias, const float * a, float eps, float * q, float * k,
+                    float * v, float * g, float * beta, cudaStream_t stream);
+
 // core [T][Hv][S], z [T][Hv][S], gamma [S] -> out16 [T][Hv][S]
 void output_norm(const Dims & d, const float * core, const float * z, const float * gamma, int T, float eps,
                  half * out16, cudaStream_t stream);
+
+// X3.2 S2 (PLAYBOOK 11.3): TensorFold GDN front + gated norm port (flashnext_gdn_opt_front.cuh
+// fn_gdn_front_q4_bf16v / fn_gdn_norm_q4_bf16, Apache-2.0; adaptations in gdn_front.cu). Only (16,32,128,k4).
+// front_tf replaces prepare's conv+l2+gates and writes gb [T][Hv][2] = {expf(g), beta} directly for
+// delta_rule_gb; the conv-state shift stays conv_shift (prepare's state_kernel, exposed for the TF path).
+void conv_shift(const Dims & d, const float * qkv, float * conv_state, int T, cudaStream_t stream);
+void front_tf(const Dims & d, const float * qkv, const float * conv_state, const float * conv_w, const float * alpha,
+              const float * beta_raw, const float * dt_bias, const float * a, int T, float eps, float * q, float * k,
+              float * v, float * gb, cudaStream_t stream);
+void output_norm_tf(const Dims & d, const float * core, const float * z, const float * gamma, int T, float eps,
+                    half * out16, cudaStream_t stream);
 
 }  // namespace truss::gdn

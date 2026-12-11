@@ -26,6 +26,8 @@ struct Options {
     // region, so rows past the prompt's real length evict cached experts for the whole run (TRACKER #70)
     int prefill_rows = 0;
     bool kv_int8 = false;             // attention K/V as int8 + fp16 scale per 64 (Strata's KV, TRACKER #87)
+    bool tf_kv8 = false;              // X3.2 S7: TensorFold Row8 kv8 cache (TRUSS_TF_KV8; fused8 readers, TRUSS_TF_KV8_FUSE=0 = legacy kernels)
+    bool tf_kv8_fuse = true;          // S7 fused8 pipe/rows2/pairs8 readers (only with tf_kv8)
     bool direct_tables = true;        // per-token tables (PLE) read with O_DIRECT, not page faults (TRACKER #88)
     // E6 (TRACKER #114): the K/V caches' unused tail lent to the expert ring (one slot only)
     bool kv_lend = false;

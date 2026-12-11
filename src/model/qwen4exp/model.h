@@ -111,6 +111,7 @@ private:
     const int lb_, le_, n_ctx_;
     std::unique_ptr<blocks::Hc> hc_;
     int * rope_sec_ = nullptr;   // device [ROPE_DIMS/2]: mrope pair -> axis (all 0: text)
+    float2 * rope_cs1_ = nullptr;   // X3.2 S11: shared T=1 rope table [ROPE_DIMS/2] (allocated at build)
     int * pos3_dev_ = nullptr;   // device [3][max_rows]: the staged mrope positions of one chunk (image prompts)
     std::unique_ptr<blocks::PleTable> ple_table_;
     std::vector<std::unique_ptr<blocks::Gdn>> gdn_;               // [l - lb] (null on DSA layers)

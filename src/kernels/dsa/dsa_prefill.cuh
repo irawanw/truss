@@ -27,11 +27,18 @@ namespace truss::dsa {
 // A layer's K/V cache [n_ctx][HKV][D]: fp16 (k16, v16), or int8 codes (kq, vq) with an fp16 scale per 64 values
 // (ks, vs [n_ctx][HKV][D / 64]; value = code * scale, scale = max |x| / 127 of the group): Strata's int8 KV format,
 // 1,056 B per cell per layer instead of 2,048 (TRACKER #87). int8 when kq is set.
+// X3.2 S7 (TRUSS_TF_KV8): TensorFold Row8 kv8 (flashnext_attn_kv8.cuh): per position, HKV heads of D int8 codes
+// then the fp16 scales (absmax / 127 per 32 values, fp16-rounded): one row of HKV * D + HKV * (D / 32) * 2 bytes
+// (544 B at HKV = 2, D = 256, vs 2,048 B fp16). k8 / v8 point at [n_ctx] such rows; kv8 when k8 is set.
+constexpr int KV8_GROUP = 32;
 struct KvCache {
     half * k16 = nullptr, * v16 = nullptr;
     int8_t * kq = nullptr, * vq = nullptr;
     half * ks = nullptr, * vs = nullptr;
+    uint8_t * k8 = nullptr, * v8 = nullptr;   // Row8 rows (S7)
     __host__ __device__ bool int8() const { return kq != nullptr; }
+    __host__ __device__ bool kv8() const { return k8 != nullptr; }
+    static constexpr int kv8_row_bytes(int hkv, int d) { return hkv * d + hkv * (d / KV8_GROUP) * 2; }
 };
 constexpr int KV_GROUP = 64;
 
@@ -72,9 +79,13 @@ template <class Shape>
 void attention(const half * q, const float * gate, const half * k, const half * v, const int * blocks,
                const int * n_blocks, int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream);
 // the same over either cache format (int8: the gather dequantizes into the fp16 tile; the math after it is unchanged)
+// X3.2 S4d: prod_* (all-or-none): at T==1 the split combine also emits the out-proj plain8 producer codes
+// into prod_xq/prod_amax/prod_xsum (isign = that projection's signs); nullptr keeps the plain combine.
 template <class Shape>
 void attention(const half * q, const float * gate, const KvCache & kv, const int * blocks, const int * n_blocks,
-               int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream);
+               int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream,
+               const uint32_t * prod_isign = nullptr, int8_t * prod_xq = nullptr, float * prod_amax = nullptr,
+               int * prod_xsum = nullptr);
 
 // X3.2 graph decode (12-10): a T = 1 step is captured once and replayed for positions up to a ceiling. With a ceiling
 // set (> pos0), select sizes its score grid / row stride and Dsa its workspace for the ceiling (every count is derived

@@ -4,7 +4,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <stdexcept>
+#include <string>
 #include <sys/mman.h>
 #include <thread>
 #include <unistd.h>
@@ -59,6 +63,171 @@ Linear::~Linear()
 {
     if (host_q_) cudaFreeHost(host_q_);
     if (host_d_) cudaFreeHost(host_d_);
+    for (void * p : plain8_bufs_) cudaFree(p);
+}
+
+namespace {
+
+int p8_block_of(int n)
+{
+    int b = 1;
+    while (n % (b * 2) == 0 && b * 2 <= 4096) b *= 2;
+    return b;
+}
+
+bool env_on(const char * n)
+{
+    const char * e = std::getenv(n);
+    return e && e[0] == '1';
+}
+
+// X3.2 S4b.1: TF plain8 1-row decode (t8_u1_body port) behind TRUSS_TF_DEC_U1=1 (default: AR32 rot16+gemv).
+bool tf_dec_u1_on()
+{
+    static const bool v = env_on("TRUSS_TF_DEC_U1");
+    return v;
+}
+
+
+}  // namespace
+
+// X3.2 E4c: parse TRUSS_PLAIN8_FILE (see scripts/qwen4_x32_trunk_plain8.py for the format) and upload the
+// matrices the stage actually added, matched by gguf tensor name with shape checks. Plain8 tensors are
+// skipped by the Q8_0 repack in upload() (their q8_ entry never exists; lin() routes them to plain8).
+void Linear::upload_plain8()
+{
+    if (!env_on("TRUSS_TRUNK_PLAIN8")) return;
+    const char * path = std::getenv("TRUSS_PLAIN8_FILE");
+    if (!path || !*path) throw std::runtime_error("TRUSS_TRUNK_PLAIN8=1 but TRUSS_PLAIN8_FILE is unset");
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error(std::string("plain8: cannot open ") + path);
+    char magic[4];
+    in.read(magic, 4);
+    if (!in || std::string(magic, 4) != "P8T1") throw std::runtime_error(std::string("plain8: bad magic in ") + path);
+    uint32_t count = 0;
+    in.read(reinterpret_cast<char *>(&count), 4);
+    std::unordered_map<std::string, T> by_name;
+    for (T t : q8_list_)
+        if (t) by_name[t->name] = t;
+    std::vector<std::pair<int, std::vector<uint8_t>>> signs_host;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint16_t nl = 0;
+        in.read(reinterpret_cast<char *>(&nl), 2);
+        std::string name(nl, '\0');
+        in.read(name.data(), nl);
+        uint32_t inn = 0, out = 0;
+        uint64_t plen = 0, slen = 0;
+        in.read(reinterpret_cast<char *>(&inn), 4);
+        in.read(reinterpret_cast<char *>(&out), 4);
+        in.read(reinterpret_cast<char *>(&plen), 8);
+        in.read(reinterpret_cast<char *>(&slen), 8);
+        if (!in) throw std::runtime_error("plain8: truncated entry header");
+        const auto it = by_name.find(name);
+        const bool use = act_ == Activations::FP16 && it != by_name.end() && it->second->shape.size() >= 1 &&
+                         (int) it->second->shape[0] == (int) inn &&
+                         (int) (it->second->elements() / (uint64_t) inn) == (int) out;
+        if (plen != (uint64_t) (out / 128) * (inn / 64) * 8192 || slen != (uint64_t) out * 2)
+            throw std::runtime_error("plain8: entry sizes disagree with in/out for " + name);
+        if (!use) {
+            in.ignore((std::streamsize) (plen + slen));
+            if (!in) throw std::runtime_error("plain8: truncated entry data");
+            continue;
+        }
+        std::vector<uint8_t> packed(plen);
+        in.read(reinterpret_cast<char *>(packed.data()), (std::streamsize) plen);
+        std::vector<uint8_t> srow(slen);
+        in.read(reinterpret_cast<char *>(srow.data()), (std::streamsize) slen);
+        if (!in) throw std::runtime_error("plain8: truncated entry data");
+        uint8_t * dw = g_.alloc<uint8_t>(packed.size());
+        half * ds = g_.alloc<half>(srow.size() / 2);
+        TRUSS_CUDA(cudaMemcpy(dw, packed.data(), packed.size(), cudaMemcpyHostToDevice));
+        TRUSS_CUDA(cudaMemcpy(ds, srow.data(), srow.size(), cudaMemcpyHostToDevice));
+        plain8_bufs_.push_back(dw);
+        plain8_bufs_.push_back(ds);
+        plain8_[it->second] = { { dw, ds, (int) inn, (int) out }, nullptr };
+    }
+    uint32_t nsigns = 0;
+    in.read(reinterpret_cast<char *>(&nsigns), 4);
+    for (uint32_t i = 0; i < nsigns; ++i) {
+        uint32_t b = 0, len = 0;
+        in.read(reinterpret_cast<char *>(&b), 4);
+        in.read(reinterpret_cast<char *>(&len), 4);
+        std::vector<uint8_t> by(len);
+        in.read(reinterpret_cast<char *>(by.data()), (std::streamsize) len);
+        if (!in) throw std::runtime_error("plain8: truncated signs");
+        uint32_t * d = g_.alloc<uint32_t>((len + 3) / 4);
+        TRUSS_CUDA(cudaMemset(d, 0, ((len + 3) / 4) * 4));
+        TRUSS_CUDA(cudaMemcpy(d, by.data(), len, cudaMemcpyHostToDevice));
+        plain8_bufs_.push_back(d);
+        p8_signs_[(int) b] = d;
+    }
+    for (auto & kv : plain8_) {
+        const int b = p8_block_of(kv.second.M.in);
+        const auto it = p8_signs_.find(b);
+        if (it == p8_signs_.end()) throw std::runtime_error("plain8: no sign vector for block size");
+        kv.second.isign = it->second;
+    }
+    std::fprintf(stderr, "plain8: %zu matrices from %s\n", plain8_.size(), path);
+    // X3.2 S4d: preallocate the armed producer buffers now (upload time), never inside a graph capture.
+    {
+        size_t mx = 0;
+        for (auto & kv : plain8_) mx = std::max(mx, (size_t) kv.second.M.in);
+        if (mx) {
+            p8xq_ = g_.alloc<int8_t>(mx), plain8_bufs_.push_back(p8xq_);
+            p8amax_ = g_.alloc<float>(1), plain8_bufs_.push_back(p8amax_);
+            p8xsum_ = g_.alloc<int>(1), plain8_bufs_.push_back(p8xsum_);
+            p8buf_cap_ = mx;
+        }
+    }
+}
+
+void Linear::lin_plain8(const Plain8Entry & e, const half * x, int rows, float * y, int8_t * xq, float * xamax,
+                        int * xsum, half * xrot)
+{
+    if (rows > dense::GEMV_ROWS) {
+        dense::plain8_produce(x, rows, e.M.in, e.isign, xq, xamax, xsum, g_.s);
+        dense::plain8_gemm(e.M, xq, xamax, xsum, rows, y, g_.s);
+    } else if (rows == 1 && tf_dec_u1_on()) {   // X3.2 S4b.1: TF t8_u1 decode from int8-produced activations
+        int8_t * fxq;
+        float * famax;
+        int * fxsum;
+        if (p8_prod_take(e.isign, e.M.in, fxq, famax, fxsum))   // X3.2 S4d: fused feeder already produced
+            dense::plain8_gemv_u1(e.M, fxq, famax, fxsum, y, g_.s);
+        else {
+            dense::plain8_produce(x, rows, e.M.in, e.isign, xq, xamax, xsum, g_.s);
+            dense::plain8_gemv_u1(e.M, xq, xamax, xsum, y, g_.s);
+        }
+    } else {
+        dense::plain8_rot16(x, rows, e.M.in, e.isign, xrot, g_.s);
+        dense::plain8_gemv(e.M, xrot, rows, y, g_.s);
+    }
+}
+
+void Linear::lin_p8_preprod(T t, const int8_t * xq, const float * xamax, const int * xsum, float * y)
+{
+    dense::plain8_gemv_u1(plain8_.at(t).M, xq, xamax, xsum, y, g_.s);   // X3.2 S4c (rows==1; caller gates)
+}
+
+// X3.2 S4d: arm the persistent producer buffers for a fused feeder kernel about to fill them.
+void Linear::p8_prod_arm(const uint32_t * isign, int in, int8_t *& xq, float *& amax, int *& xsum)
+{
+    if (in > (int) p8buf_cap_) {
+        p8xq_ = g_.alloc<int8_t>((size_t) in), plain8_bufs_.push_back(p8xq_);
+        p8amax_ = g_.alloc<float>(1), plain8_bufs_.push_back(p8amax_);
+        p8xsum_ = g_.alloc<int>(1), plain8_bufs_.push_back(p8xsum_);
+        p8buf_cap_ = (size_t) in;
+    }
+    p8_isign_ = isign, p8_in_ = in, p8_ready_ = true;
+    xq = p8xq_, amax = p8amax_, xsum = p8xsum_;
+}
+
+bool Linear::p8_prod_take(const uint32_t * isign, int in, int8_t *& xq, float *& amax, int *& xsum)
+{
+    if (!p8_ready_) return false;
+    p8_ready_ = false;
+    if (p8_isign_ != isign || p8_in_ != in) return false;   // stale arm: never skip a producer on a mismatch
+    xq = p8xq_, amax = p8amax_, xsum = p8xsum_;
+    return true;
 }
 
 void Linear::add(T t)
@@ -127,6 +296,7 @@ void Linear::upload_trellis()
 
 void Linear::upload(T host_rows, const std::vector<T> & no_w16)
 {
+    upload_plain8();   // X3.2 E4c: plain8 matrices are claimed here and skipped by the Q8_0 repack below
     prefault(plain_, q8_list_, trellis_list_);
     engine::load_mark("dense weights: file pages faulted in");
     dev_ = std::make_unique<DeviceTensors>(plain_);
@@ -135,7 +305,7 @@ void Linear::upload(T host_rows, const std::vector<T> & no_w16)
     size_t biggest = 0, total_q = 0, total_d = 0;
     for (T t : q8_list_) {
         biggest = std::max<size_t>(biggest, t->bytes);
-        if (t == host_rows) continue;
+        if (t == host_rows || plain8_.count(t)) continue;   // X3.2 E4c: claimed tensors reserve no Q8_0 space
         total_q += (size_t) t->elements();
         total_d += (size_t) t->elements() / 32;
     }
@@ -144,7 +314,7 @@ void Linear::upload(T host_rows, const std::vector<T> & no_w16)
     void * stage = engine::dmalloc<unsigned char>(biggest, false);
     size_t max_w = 0;
     for (T t : q8_list_) {
-        if (q8_.count(t) || t == host_rows) continue;
+        if (q8_.count(t) || t == host_rows || plain8_.count(t)) continue;
         const int in = (int) t->shape[0], out = (int) t->elements() / in;
         TRUSS_CUDA(cudaMemcpy(stage, t->data, t->bytes, cudaMemcpyHostToDevice));
         release_tensor(t);
@@ -193,7 +363,7 @@ Linear::Act Linear::quant(const half * x, int rows, int in)
 void Linear::lin(T t, const half * x, int rows, float * y)
 {
     const size_t m = g_.sc->mark();
-    const int in = trellis_.count(t) ? trellis_.at(t).in : q8_.at(t).in;
+    const int in = trellis_.count(t) ? trellis_.at(t).in : (plain8_.count(t) ? plain8_.at(t).M.in : q8_.at(t).in);
     lin(t, quant(x, rows, in), rows, y);
     g_.sc->release(m);
 }
@@ -261,6 +431,25 @@ void Linear::lin_trellis_multi(const std::vector<Proj> & ps, const Act & a, int 
 
 void Linear::lin(T t, const Act & a, int rows, float * y)
 {
+    if (act_ == Activations::FP16) {
+        if (const auto it = plain8_.find(t); it != plain8_.end()) {
+            const size_t m = g_.sc->mark();
+            int8_t * xq = nullptr;
+            float * xamax = nullptr;
+            int * xsum = nullptr;
+            half * xrot = nullptr;
+            if (rows > dense::GEMV_ROWS || (rows == 1 && tf_dec_u1_on())) {
+                xq = g_.sc->alloc<int8_t>((size_t) rows * it->second.M.in);
+                xamax = g_.sc->alloc<float>(rows);
+                xsum = g_.sc->alloc<int>(rows);
+            } else {
+                xrot = g_.sc->alloc<half>((size_t) rows * it->second.M.in);
+            }
+            lin_plain8(it->second, a.x, rows, y, xq, xamax, xsum, xrot);
+            g_.sc->release(m);
+            return;
+        }
+    }
     if (const auto it = trellis_.find(t); it != trellis_.end()) {
         lin_trellis(it->second, a, rows, y);
         return;
@@ -289,10 +478,47 @@ void Linear::lin32(T t, const float * x, int rows, float * y)
 void Linear::lin_multi(const std::vector<Proj> & ps, const Act & a, int rows)
 {
     lin_trellis_multi(ps, a, rows);
-    // the Q8 path: the projections that are not trellis-coded
+    // X3.2 E4c: plain8 projections of this input share one producer pass (the input is produced once).
+    if (act_ == Activations::FP16 && !plain8_.empty()) {
+        std::vector<Proj> p8ps;
+        for (const Proj & p : ps)
+            if (plain8_.count(p.first)) p8ps.push_back(p);
+        if (!p8ps.empty()) {
+            const Plain8Entry & e0 = plain8_.at(p8ps[0].first);
+            const size_t m = g_.sc->mark();
+            int8_t * xq = nullptr;
+            float * xamax = nullptr;
+            int * xsum = nullptr;
+            half * xrot = nullptr;
+            if (rows > dense::GEMV_ROWS || (rows == 1 && tf_dec_u1_on())) {
+                int8_t * fxq;
+                float * famax;
+                int * fxsum;
+                if (rows == 1 && p8_prod_take(e0.isign, e0.M.in, fxq, famax, fxsum)) {   // X3.2 S4d
+                    xq = fxq, xamax = famax, xsum = fxsum;
+                } else {
+                    xq = g_.sc->alloc<int8_t>((size_t) rows * e0.M.in);
+                    xamax = g_.sc->alloc<float>(rows);
+                    xsum = g_.sc->alloc<int>(rows);
+                    dense::plain8_produce(a.x, rows, e0.M.in, e0.isign, xq, xamax, xsum, g_.s);
+                }
+            } else {
+                xrot = g_.sc->alloc<half>((size_t) rows * e0.M.in);
+                dense::plain8_rot16(a.x, rows, e0.M.in, e0.isign, xrot, g_.s);
+            }
+            for (const Proj & p : p8ps) {
+                const Plain8Entry & e = plain8_.at(p.first);
+                if (rows > dense::GEMV_ROWS) dense::plain8_gemm(e.M, xq, xamax, xsum, rows, p.second, g_.s);
+                else if (rows == 1 && tf_dec_u1_on()) dense::plain8_gemv_u1(e.M, xq, xamax, xsum, p.second, g_.s);
+                else dense::plain8_gemv(e.M, xrot, rows, p.second, g_.s);
+            }
+            g_.sc->release(m);
+        }
+    }
+    // the Q8 path: the projections that are not trellis-coded (nor plain8)
     std::vector<Proj> q8ps;
     for (const Proj & p : ps)
-        if (!trellis_.count(p.first)) q8ps.push_back(p);
+        if (!trellis_.count(p.first) && !(act_ == Activations::FP16 && plain8_.count(p.first))) q8ps.push_back(p);
     if (q8ps.empty()) return;
     if (rows <= dense::GEMV_ROWS && q8ps.size() > 1 && q8ps.size() <= (size_t) dense::MULTI_MAX) {
         const dense::Q8Matrix * W[dense::MULTI_MAX];

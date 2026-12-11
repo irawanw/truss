@@ -2,6 +2,7 @@
 
 #include "core/cuda_check.h"
 
+#include <cstdlib>
 #include <stdexcept>
 
 namespace truss::gdn {
@@ -87,11 +88,81 @@ __global__ void output_norm_kernel(const float * core, const float * z, const fl
 
 }  // namespace
 
+// X3.2 S12: TensorFold fn_gdn_front structure (flashnext_batch.cu:86-132) merged conv+l2+gates at T=1.
+// Adaptations: fp32 throughout (their bf16 conv_act round dropped), our l2 inv formula kept for q and k
+// (their q-only extra 1/sqrt(DK) is folded into our delta_rule out scale instead), gates in our log-decay
+// format. conv_act sums taps in the same order as conv_kernel; the norm uses l2_kernel's exact strided
+// grouping (S12b) so every output is byte-identical to prepare's separate launches.
+__device__ __forceinline__ float conv_act1(const float * qkv, const float * w, const float * state, int C, int K,
+                                           int c)
+{
+    float acc = 0.f;
+#pragma unroll
+    for (int j = 0; j < K; ++j) {
+        const int src = j - (K - 1);   // T == 1: row src of [state (K-1 rows); qkv row]
+        acc += w[(size_t) c * K + j] * (src < 0 ? state[(size_t) (K - 1 + src) * C + c] : qkv[(size_t) src * C + c]);
+    }
+    return acc * sigmoid(acc);
+}
+
+__global__ void __launch_bounds__(256) front_fused_kernel(Dims d, const float * qkv, const float * w,
+                                                          const float * state, const float * alpha,
+                                                          const float * beta_raw, const float * dt_bias,
+                                                          const float * a, float eps, float * q, float * k,
+                                                          float * v, float * g, float * beta)
+{
+    const int C = d.channels(), S = d.S;
+    const int u = blockIdx.y, t = threadIdx.x, warp = t >> 5, lane = t & 31;
+    if (u < d.Hk) {
+        __shared__ float x[2][128];
+        if (t < S) x[0][t] = conv_act1(qkv, w, state, C, d.K, u * S + t);
+        else x[1][t - S] = conv_act1(qkv, w, state, C, d.K, d.Hk * S + u * S + (t - S));
+        __syncthreads();
+        if (warp < 2) {   // X3.2 S12b: l2_kernel's exact grouping (strided lanes, same shfl order) -> byte-identical
+            float v4[4], ss = 0.f;
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                v4[i] = x[warp][lane + 32 * i];
+                ss += v4[i] * v4[i];
+            }
+            for (int o = 16; o; o /= 2) ss += __shfl_xor_sync(0xffffffffu, ss, o);
+            const float inv = rsqrtf(ss / S + eps / S) * rsqrtf((float) S);
+            float * dst = (warp == 0 ? q : k) + (size_t) u * S;
+#pragma unroll
+            for (int i = 0; i < 4; ++i) dst[lane + 32 * i] = v4[i] * inv;
+        }
+    } else {
+        const int hv = u - d.Hk;
+        if (t < S) v[(size_t) hv * S + t] = conv_act1(qkv, w, state, C, d.K, 2 * d.Hk * S + hv * S + t);
+        else if (t == S) {
+            const float xv = alpha[hv] + dt_bias[hv];
+            g[hv] = (xv > 20.f ? xv : log1pf(expf(xv))) * a[hv];
+            beta[hv] = sigmoid(beta_raw[hv]);
+        }
+    }
+}
+
+void prepare_front1(const Dims & d, const float * qkv, const float * conv_w, float * conv_state,
+                    const float * alpha, const float * beta_raw, const float * dt_bias, const float * a, float eps,
+                    float * q, float * k, float * v, float * g, float * beta, cudaStream_t stream)
+{
+    front_fused_kernel<<<dim3(1, d.Hk + d.Hv), THREADS, 0, stream>>>(d, qkv, conv_w, conv_state, alpha, beta_raw,
+                                                                       dt_bias, a, eps, q, k, v, g, beta);
+    state_kernel<<<grid(d.channels()), THREADS, 0, stream>>>(d, qkv, conv_state, 1);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
 void prepare(const Dims & d, const float * qkv, const float * conv_w, float * conv_state, const float * alpha,
              const float * beta_raw, const float * dt_bias, const float * a, int T, float eps, float * q, float * k,
              float * v, float * g, float * beta, cudaStream_t stream)
 {
     if (d.K < 2 || d.K > 9) throw std::invalid_argument("gdn::prepare: conv kernel size out of range");
+    // X3.2 S12: merged front at T==1 (TRUSS_TF_GDN_FRONT1=1; S=128/K=4 geometry only)
+    static const bool front1 = [] { const char * e = std::getenv("TRUSS_TF_GDN_FRONT1"); return e && std::atoi(e); }();
+    if (front1 && T == 1 && d.S == 128 && d.K == 4) {
+        prepare_front1(d, qkv, conv_w, conv_state, alpha, beta_raw, dt_bias, a, eps, q, k, v, g, beta, stream);
+        return;
+    }
     conv_kernel<<<grid((int64_t) T * d.channels()), THREADS, 0, stream>>>(d, qkv, conv_w, conv_state, T, q, k, v);
     state_kernel<<<grid(d.channels()), THREADS, 0, stream>>>(d, qkv, conv_state, T);
     l2_kernel<<<grid((int64_t) 2 * T * d.Hk * 32), THREADS, 0, stream>>>(q, k, T * d.Hk, d.S, eps);
@@ -103,6 +174,13 @@ void output_norm(const Dims & d, const float * core, const float * z, const floa
                  half * out16, cudaStream_t stream)
 {
     output_norm_kernel<<<grid((int64_t) T * d.Hv * 32), THREADS, 0, stream>>>(core, z, gamma, T * d.Hv, d.S, eps, out16);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+// X3.2 S2: the state half of prepare(), exposed so the TF front path shifts the conv window exactly as before.
+void conv_shift(const Dims & d, const float * qkv, float * conv_state, int T, cudaStream_t stream)
+{
+    state_kernel<<<grid(d.channels()), THREADS, 0, stream>>>(d, qkv, conv_state, T);
     TRUSS_CUDA(cudaGetLastError());
 }
 

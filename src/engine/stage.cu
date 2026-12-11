@@ -23,6 +23,24 @@ int prefill_rows_of(int mc, int rows, int align)
     const int r = (rows + align - 1) / align * align;
     return std::min(std::max(r, FETCH_ROWS + 1), mc);
 }
+
+// X3.2 S6.2a: MoE prefill sub-batch cap. Default = prefill_piece() (1024; TRUSS_PIECE_ROWS can shrink
+// it) — byte-identical. TRUSS_MOE_PIECE_ROWS overrides upward (2048/4096 measured in S6.2a): the
+// workspace grows by the cap (PrefillWorkspace ~104 MiB per 1024 rows), taken from the expert ring's
+// spare region, so the hot set shrinks by the same bytes under the margin budget.
+int moe_piece_rows(int prefill_rows, int split_rows)
+{
+    static const int cap = [] {
+        const char * e = std::getenv("TRUSS_MOE_PIECE_ROWS");
+        return e && std::atoi(e) > 0 ? std::atoi(e) : 0;
+    }();
+    // X3.2 S6.2c: with expert groups the workspace is group-sized (exact-fit cache in prefill()),
+    // so the whole chunk is one prefill() call regardless of the piece cap.
+    static const bool grouped = [] { const char * e = std::getenv("TRUSS_MOE_EXPERT_GROUPS"); return e && std::atoi(e) > 1; }();
+    if (grouped) return std::max(prefill_rows, split_rows);
+    const int piece = cap > 0 ? cap : prefill_piece();
+    return std::max(std::min(prefill_rows, piece), split_rows);
+}
 }  // namespace
 
 Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, const StageSpec & sg)
@@ -39,7 +57,8 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
     prof_ = std::make_unique<Profile>(fam.n_layer() + 1, g_.device);   // by model layer (a drafter's: n_layer)
     const double vram0 = vram_used();
     model_->add_tensors(*this);
-    lin_->upload(model_->host_rows(), model_->no_w16());
+    { AllocLabel lab("linear.upload");
+      lin_->upload(model_->host_rows(), model_->no_w16()); }
     load_mark("dense weights uploaded");
     const double vram_w = vram_used();
     if (o_.after_upload) o_.after_upload();
@@ -58,10 +77,14 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
         require(seq_ctx_ >= 4096, "TRUSS_SLOTS: under 4,096 positions per slot");
     }
     slots_.resize(n_slots);
-    model_->build(*this);
+    { AllocLabel lab("model.build");
+      model_->build(*this); }
     states_ = model_->states();
     if (Drafter * d = model_->drafter()) states_.push_back(d->state());
-    for (Stateful * s : states_) s->alloc_slots(*this, n_slots, seq_ctx_, spec_rows_);
+    for (Stateful * s : states_) {
+        AllocLabel lab(typeid(*s).name());   // X3.2 E0.1 audit label (mangled type name)
+        s->alloc_slots(*this, n_slots, seq_ctx_, spec_rows_);
+    }
     const double vram_st = vram_used();
     std::fprintf(stderr, "stage %d-%d: %.2f GiB before it, weights %.2f, buffers + state %.2f\n", lb_, le_ - 1, vram0,
                  vram_w - vram0, vram_st - vram_w);
@@ -88,9 +111,10 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
         mo.budget_frac = sg.budget_frac;
         mo.last_stage = last_;
         const size_t extra = prefill_rows_ > FETCH_ROWS ? big_bytes() : 0;
-        moe_ = std::make_unique<runtime::MoeExec>(g_, model_->moe_kernels(), std::move(ml), E,
-                                                  model_->moe_kernels().topk, usage, extra, mo, max_chunk_, sg.pool,
-                                                  sg.pool_mu, prof_.get());
+        { AllocLabel lab("moe-exec");
+          moe_ = std::make_unique<runtime::MoeExec>(g_, model_->moe_kernels(), std::move(ml), E,
+                                                    model_->moe_kernels().topk, usage, extra, mo, max_chunk_, sg.pool,
+                                                    sg.pool_mu, prof_.get()); }
         if (o_.kv_lend && n_slots == 1) {   // E6: every position-indexed array's tail
             std::vector<Stateful::Positional> pa;
             for (Stateful * s : states_) s->positional(pa);
@@ -105,7 +129,7 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
         auto * p = static_cast<unsigned char *>(moe_ ? moe_->spare() : (void *) g_.alloc<unsigned char>(big_bytes()));
         const size_t sb = model_->scratch_bytes(prefill_rows_, false);   // the prompt path's peak
         // the MoE prefill's workspace: a piece of rows (the prefill runs in row pieces), not the chunk
-        moe_rows_ = std::max(std::min(prefill_rows_, engine::prefill_piece()), o_.moe.split_rows);
+        moe_rows_ = moe_piece_rows(prefill_rows_, o_.moe.split_rows);   // X3.2 S6.2a (TRUSS_MOE_PIECE_ROWS)
         const size_t wb = moe_ ? Gpu::align(model_->moe_kernels().prefill_ws(moe_rows_)) : 0;
         const size_t rb = Gpu::align(sizeof(float) * prefill_rows_ * fam.res_width());
         {
@@ -140,6 +164,7 @@ Stage::~Stage()
 
 void Stage::alloc_buffers(int small_rows)
 {
+    AllocLabel lab("stage.alloc_buffers(small)");
     small_scratch_ = std::make_unique<Scratch>(model_->scratch_bytes(small_rows, true));   // the decode path's peak
     small_.scratch = small_scratch_.get();
     const runtime::MoeKernels k = model_->moe_kernels();
@@ -154,7 +179,7 @@ void Stage::alloc_buffers(int small_rows)
 size_t Stage::big_bytes() const
 {
     const runtime::MoeKernels k = model_->moe_kernels();
-    const int mr = std::max(std::min(prefill_rows_, engine::prefill_piece()), o_.moe.split_rows);
+    const int mr = moe_piece_rows(prefill_rows_, o_.moe.split_rows);   // X3.2 S6.2a (must agree with moe_rows_)
     return Gpu::align(model_->scratch_bytes(prefill_rows_, false)) + (k.prefill_ws ? Gpu::align(k.prefill_ws(mr)) : 0) +
            (1 + n_extra_) * Gpu::align(sizeof(float) * prefill_rows_ * fam_.res_width());
 }

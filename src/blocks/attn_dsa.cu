@@ -28,7 +28,10 @@ template <class S> void Dsa<S>::alloc_slots(engine::Stage & st, int n_slots, int
     n_ctx_ = st.n_ctx();
     const size_t kvn = (size_t) n_ctx_ * S::HKV * S::D, rowkv = (size_t) S::HKV * S::D;
     Slot s0;
-    if (int8_) {   // Strata's int8 KV: 1,056 B per cell per layer instead of 2,048 (TRACKER #87)
+    const size_t row8_bytes = (size_t) dsa::KvCache::kv8_row_bytes(S::HKV, S::D);
+    if (kv8_) {   // X3.2 S7: TensorFold Row8 rows: 544 B per cell per layer instead of 2,048 (HKV = 2, D = 256)
+        s0.kv.k8 = g.alloc<uint8_t>((size_t) n_ctx_ * row8_bytes), s0.kv.v8 = g.alloc<uint8_t>((size_t) n_ctx_ * row8_bytes);
+    } else if (int8_) {   // Strata's int8 KV: 1,056 B per cell per layer instead of 2,048 (TRACKER #87)
         s0.kv.kq = g.alloc<int8_t>(kvn), s0.kv.vq = g.alloc<int8_t>(kvn);
         s0.kv.ks = g.alloc<half>(kvn / dsa::KV_GROUP), s0.kv.vs = g.alloc<half>(kvn / dsa::KV_GROUP);
     } else {
@@ -41,6 +44,7 @@ template <class S> void Dsa<S>::alloc_slots(engine::Stage & st, int n_slots, int
         const size_t off = (size_t) k * seq_ctx;
         if (s.kv.kq) s.kv.kq += off * rowkv, s.kv.vq += off * rowkv, s.kv.ks += off * rowkv / dsa::KV_GROUP,
                      s.kv.vs += off * rowkv / dsa::KV_GROUP;
+        if (s.kv.k8) s.kv.k8 += off * row8_bytes, s.kv.v8 += off * row8_bytes;
         if (s.kv.k16) s.kv.k16 += off * rowkv, s.kv.v16 += off * rowkv;
         s.idx_k += off / S::RATIO * S::ID;
         s.idx_partial = g.alloc<float>(partial_floats());
@@ -50,7 +54,7 @@ template <class S> void Dsa<S>::alloc_slots(engine::Stage & st, int n_slots, int
 
 template <class S>
 void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int T, float * out, bool tentative,
-                     const dsa::RopePos & rp_in)
+                     const dsa::RopePos & rp_in, const float2 * cs_pre)
 {
     dsa::RopePos rp = rp_in;
     rp.sec = d_.rope_sec;
@@ -61,7 +65,7 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
     float * qfull = sc.alloc((size_t) T * H * 2 * D);
     float * k = sc.alloc((size_t) T * Hkv * D), * v = sc.alloc((size_t) T * Hkv * D);
     float * iq = sc.alloc((size_t) T * IH * ID), * ik = sc.alloc((size_t) T * ID);
-    float2 * cs = sc.alloc<float2>((size_t) T * S::ROPE_DIMS / 2);
+    float2 * cs = cs_pre ? const_cast<float2 *>(cs_pre) : sc.alloc<float2>((size_t) T * S::ROPE_DIMS / 2);   // X3.2 S11
     half * q16 = sc.alloc<half>((size_t) T * H * D), * iq16 = sc.alloc<half>((size_t) T * IH * ID);
     float * gate = sc.alloc((size_t) T * H * D);
     int * blocks = sc.alloc<int>((size_t) T * S::TOP_BLOCKS), * n_blocks = sc.alloc<int>(T);
@@ -72,7 +76,7 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
         g.copy(L.partial_snap, L.idx_partial, partial_floats());
         g.copy(L.raw_ik, ik, (size_t) T * ID);
     }
-    dsa::rope_table<S>(pos0, T, d_.rope_base, cs, rp, g.s);
+    if (!cs_pre) dsa::rope_table<S>(pos0, T, d_.rope_base, cs, rp, g.s);   // X3.2 S11: shared table already built
     dsa::prepare_qkv<S>(qfull, k, v, lin_.f32(w_.q_norm), lin_.f32(w_.k_norm), cs, pos0, T, d_.eps, q16, gate, L.kv, g.s);
     dsa::prepare_index<S>(iq, ik, lin_.f32(w_.idx_q_norm), lin_.f32(w_.idx_k_norm), cs, d_.rope_base, pos0, T, d_.eps,
                           L.idx_partial, iq16, L.idx_k, rp, g.s);
@@ -82,7 +86,18 @@ void Dsa<S>::forward(engine::Gpu & g, int slot, const half * in16, int pos0, int
     dsa::select<S>(iq16, L.idx_k, pos0, T, blocks, n_blocks, ws, ws_bytes, g.s);
     const size_t aws_bytes = dsa::attention_workspace_bytes<S>(T);
     void * aws = aws_bytes ? sc.alloc<unsigned char>(aws_bytes) : nullptr;
-    dsa::attention<S>(q16, gate, L.kv, blocks, n_blocks, pos0, T, att16, aws, aws_bytes, g.s);
+    // X3.2 S4d: at T==1 with TRUSS_TF_DEC_PROD_FUSE=1 and a plain8 out-proj, the combine epilogue also
+    // emits the out-proj producer codes; lin() below then skips its own producer launch.
+    static const bool dec_prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_DEC_PROD_FUSE"); return e && std::atoi(e); }();
+    const uint32_t * pisign = nullptr;
+    int8_t * pxq = nullptr;
+    float * pamax = nullptr;
+    int * pxsum = nullptr;
+    if (dec_prod_fuse && T == 1 && lin_.has_plain8(w_.out) && H * D == 4096) {
+        pisign = lin_.plain8_signs(w_.out);
+        lin_.p8_prod_arm(pisign, H * D, pxq, pamax, pxsum);
+    }
+    dsa::attention<S>(q16, gate, L.kv, blocks, n_blocks, pos0, T, att16, aws, aws_bytes, g.s, pisign, pxq, pamax, pxsum);
     lin_.lin(w_.out, att16, T, out);
     sc.release(m);
 }
@@ -104,8 +119,10 @@ template <class S> void Dsa<S>::ck_buffers(int slot, std::vector<std::pair<float
 template <class S> void Dsa<S>::positional(std::vector<Positional> & out) const
 {
     const Slot & s = s_[0];
-    const size_t row = (size_t) S::HKV * S::D * (s.kv.int8() ? 1 : 2);
-    for (void * p : { s.kv.int8() ? (void *) s.kv.kq : (void *) s.kv.k16, s.kv.int8() ? (void *) s.kv.vq : (void *) s.kv.v16 })
+    const size_t row = s.kv.kv8() ? (size_t) dsa::KvCache::kv8_row_bytes(S::HKV, S::D)
+                                  : (size_t) S::HKV * S::D * (s.kv.int8() ? 1 : 2);
+    for (void * p : { s.kv.kv8() ? (void *) s.kv.k8 : s.kv.int8() ? (void *) s.kv.kq : (void *) s.kv.k16,
+                      s.kv.kv8() ? (void *) s.kv.v8 : s.kv.int8() ? (void *) s.kv.vq : (void *) s.kv.v16 })
         out.push_back({ p, (size_t) n_ctx_ * row, row });
 }
 

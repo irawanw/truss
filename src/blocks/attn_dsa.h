@@ -25,14 +25,16 @@ struct DsaDims {
 
 template <class Shape> class Dsa : public engine::Stateful {
 public:
-    Dsa(Linear & lin, const DsaWeights & w, const DsaDims & d, bool kv_int8) : lin_(lin), w_(w), d_(d), int8_(kv_int8) {}
+    Dsa(Linear & lin, const DsaWeights & w, const DsaDims & d, bool kv_int8, bool kv8 = false)
+        : lin_(lin), w_(w), d_(d), int8_(kv_int8), kv8_(kv8) {}
     static void add_tensors(Linear & lin, const DsaWeights & w);
     static size_t scratch_per_row();
     static size_t scratch_fixed(int T, int n_ctx);
     // rp: 3-D positions of a multimodal prompt (rp.pos3 / stride / row0) and the decode rope offset (rp.delta);
     // default = text (1-D, pos0 + t). rp.sec is filled from d_.rope_sec.
+    // cs_pre (X3.2 S11): a rope table already computed for this chunk (T == 1, shared across layers), or nullptr.
     void forward(engine::Gpu & g, int slot, const half * in16, int pos0, int T, float * out, bool tentative,
-                 const dsa::RopePos & rp = {});
+                 const dsa::RopePos & rp = {}, const float2 * cs_pre = nullptr);
 
     // the indexer's open block of a slot: a drafter's chain snapshots and restores it around its tentative rows
     float * partial(int slot) const { return s_[slot].idx_partial; }
@@ -53,6 +55,7 @@ private:
     const DsaWeights w_;
     const DsaDims d_;
     const bool int8_;
+    const bool kv8_;   // X3.2 S7: TensorFold Row8 kv8 cache instead of fp16
     int n_ctx_ = 0;
     std::vector<Slot> s_;
 };

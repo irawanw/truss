@@ -281,8 +281,19 @@ void AttnDs41::forward(engine::Gpu & g, int slot, const float * in, const half *
         lin_.lin(w_.out_a, o16, T * G, ya);
         ds41::pick_groups(ya, T, G, R, yo, g.s);
     }
-    ds41::to_half(yo, (size_t) T * G * R, yo16, g.s);
-    lin_.lin(w_.out_b, yo16, T, out);
+    // X3.2 S4c: at T==1 with a plain8 out_b, the fp32->fp16 conversion also emits the out producer's codes
+    // (TF launches its rot_4096_32 standalone after fn_attn_merge_gate; fused here). Prefill unchanged.
+    static const bool prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_PROD_FUSE"); return e && std::atoi(e); }();
+    if (prod_fuse && T == 1 && G * R == 4096 && lin_.has_plain8(w_.out_b)) {
+        int8_t * xq = sc.alloc<int8_t>((size_t) G * R);
+        float * xamax = sc.alloc<float>(1);
+        int * xsum = sc.alloc<int>(1);
+        dense::plain8_tohalf_produce(yo, 1, lin_.plain8_signs(w_.out_b), yo16, xq, xamax, xsum, g.s);
+        lin_.lin_p8_preprod(w_.out_b, xq, xamax, xsum, out);
+    } else {
+        ds41::to_half(yo, (size_t) T * G * R, yo16, g.s);
+        lin_.lin(w_.out_b, yo16, T, out);
+    }
     sc.release(m);
 }
 
