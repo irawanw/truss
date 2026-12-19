@@ -23,8 +23,9 @@ way means reading and experimenting. Here the answer is written down next to the
 | [engine-blocks.md](engine-blocks.md) | `src/engine/*` (Pipeline, Stage, slot state, options), `src/blocks/*` (Linear, Head, Hc, Gdn, Dsa, Ple, Moe), `src/runtime/moe_*` (routed-expert runtime) |
 | [model-deepseek41.md](model-deepseek41.md) | `src/model/deepseek41/*` (DeepSeek-V4.1-Flash-1017: config, binding, composition), `tools/tk-pack/ds41_*.py` (pack) |
 | [model-lfm2moe.md](model-lfm2moe.md) | `src/model/lfm2moe/*` (LFM2 / LFM2.5 MoE: config, binding, composition) |
+| [model-muse-glimmer.md](model-muse-glimmer.md) | `src/model/muse_glimmer/*` (Muse Glimmer 1.5: config, binding, composition, its attention and softcap kernels) |
 | [model-qwen4exp.md](model-qwen4exp.md) | `src/model/qwen4exp/*` (config, weight binding, reference forward, the family's composition and MTP drafter) |
-| [model-dflash2.md](model-dflash2.md) | the Qwen3.8-27B-DFlash2 drafter file: hparams, 81 tensors, the reference conv/selector graph (TRUSS family pending, I17) |
+| [model-dflash2.md](model-dflash2.md) | the Qwen3.8-27B-DFlash2 drafter file: hparams, 81 tensors, the reference conv/selector graph; targets `dense_hybrid` and `muse_glimmer` |
 | [runtime-api-server.md](runtime-api-server.md) | `src/runtime/*` (expert residency and streaming), `include/truss/truss.h` + `src/api/*` (C API), `server/*` (OpenAI server) |
 | [tests-tools.md](tests-tools.md) | `tests/*`, `tools/*`: what each checks, its gate, how to run it, which data it needs |
 

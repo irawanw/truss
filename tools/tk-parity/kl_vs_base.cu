@@ -118,7 +118,11 @@ int main(int argc, char ** argv)
 
         const auto file = gguf::File::open(argv[1]);
         const auto fam = engine::open_family(*file, {});
-        if (fam->n_vocab() != n_vocab) throw std::runtime_error("vocabulary size differs from the base file");
+        // exllamav3 pads the head to a multiple of 128: the base rows keep their stride (nv), the padded tail is not scored
+        const int pad = n_vocab - fam->n_vocab();
+        if (pad < 0 || pad >= 128) throw std::runtime_error("vocabulary size differs from the base file");
+        if (pad) std::printf("base rows carry %d padding entries, skipped\n", pad);
+        n_vocab = fam->n_vocab();
         float * d_logits;   // before the engine, whose expert budget takes the memory left
         TRUSS_CUDA(cudaMalloc(&d_logits, (size_t) n_scored * n_vocab * 4));
         const int step = argc > 6 ? std::atoi(argv[6]) : 0;

@@ -62,6 +62,8 @@ add_library(truss_models STATIC
   src/model/deepseek41/dspark_weights.cc
   src/model/dense_hybrid/config.cc
   src/model/dense_hybrid/weights.cc
+  src/model/muse_glimmer/config.cc
+  src/model/muse_glimmer/weights.cc
   src/model/dflash2/config.cc
   src/model/dflash2/weights.cc)
 target_link_libraries(truss_models PUBLIC truss_formats truss_reference)
@@ -96,6 +98,7 @@ add_library(truss_engine STATIC
   src/blocks/moe.cu
   src/blocks/shortconv.cu
   src/blocks/attn_gqa.cu
+  src/blocks/attn_gated_gqa.cu
   src/blocks/attn_ds41.cu
   src/blocks/engram.cu
   src/runtime/cold_keep.cc
@@ -120,6 +123,7 @@ add_library(truss_engine STATIC
   src/model/dense_hybrid/globals.cu
   src/model/dense_hybrid/model.cu
   src/model/dense_hybrid/mtp.cu
+  src/model/muse_glimmer/model.cu
   src/model/dflash2/kernels.cu
   src/model/dflash2/drafter.cu
   src/model/registry.cc)
@@ -149,6 +153,7 @@ add_library(truss_kernels STATIC
   src/kernels/trellis/dense/gemv_window.cu
   src/kernels/trellis/dense/reconstruct.cu
   src/kernels/moe/moe_prefill.cu
+  src/kernels/dense/int8_gemm.cu
   src/kernels/dense/q8_gemm.cu
   src/kernels/dense/q8_gemv.cu
   src/kernels/gdn/gdn_prefill.cu
@@ -171,6 +176,8 @@ add_library(truss_kernels STATIC
   src/kernels/norm/rms_norm.cu
   src/kernels/conv/short_conv.cu
   src/kernels/attn/gqa.cu
+  src/kernels/attn/gated_gqa.cu
+  src/kernels/head/softcap.cu
   src/kernels/ple/ple_prefill.cu
   src/kernels/sampling/argmax.cu
   src/kernels/sampling/sample.cu
@@ -179,7 +186,7 @@ add_library(truss_kernels STATIC
   src/kernels/spec/rollback.cu
   src/kernels/mtp/mtp_ops.cu)
 target_include_directories(truss_kernels PUBLIC src)
-target_link_libraries(truss_kernels PUBLIC CUDA::cublas)
+target_link_libraries(truss_kernels PUBLIC CUDA::cublas CUDA::cublasLt)
 
 # ---- tests (tests/unit: one binary per op, exit code = pass/fail)
 if(TRUSS_LLAMA_REF)
@@ -216,7 +223,7 @@ target_link_libraries(ple_reader_test PRIVATE truss_models)
 add_executable(read_direct_test tests/unit/read_direct_test.cc)
 target_link_libraries(read_direct_test PRIVATE truss_models)
 add_executable(gemv_multi_test tests/unit/gemv_multi_test.cu)
-target_link_libraries(gemv_multi_test PRIVATE truss_kernels)
+target_link_libraries(gemv_multi_test PRIVATE truss_kernels Threads::Threads)
 add_executable(ds41_ops_test tests/unit/ds41_ops_test.cu)
 target_link_libraries(ds41_ops_test PRIVATE truss_kernels)
 add_executable(hc_fuse_test tests/unit/hc_fuse_test.cu)
@@ -335,5 +342,8 @@ target_link_libraries(engine_golden PRIVATE truss)
 # LFM2 ops: dense GQA attention; RMSNorm, short conv, sigmoid router (fp64 references)
 add_executable(gqa_attn_test tests/unit/gqa_attn_test.cu)
 target_link_libraries(gqa_attn_test PRIVATE truss_kernels truss_core)
+add_executable(gated_gqa_test tests/unit/gated_gqa_test.cu)   # Muse Glimmer: gated GQA, ring window, fp64 reference
+target_link_libraries(gated_gqa_test PRIVATE truss_kernels truss_core OpenMP::OpenMP_CXX)
+target_compile_options(gated_gqa_test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
 add_executable(lfm_small_ops_test tests/unit/lfm_small_ops_test.cu)
 target_link_libraries(lfm_small_ops_test PRIVATE truss_kernels truss_core)

@@ -3,6 +3,7 @@
 #include "engine/limits.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <stdexcept>
 #include <sys/mman.h>
@@ -184,7 +185,7 @@ void Linear::upload(T host_rows, const std::vector<T> & no_w16)
 Linear::Act Linear::quant(const half * x, int rows, int in)
 {
     Act a{ x };
-    if (act_ == Activations::Q8_1) {
+    if (act_ == Activations::Q8_1 && rows > a16_rows_) {
         a.q = g_.sc->alloc<int8_t>((size_t) rows * in);
         a.d = g_.sc->alloc<half>((size_t) rows * in / 32);
         dense::q8_quantize_act(x, rows, in, a.q, a.d, g_.s);
@@ -192,11 +193,84 @@ Linear::Act Linear::quant(const half * x, int rows, int in)
     return a;
 }
 
+Linear::Act Linear::quant_for(std::initializer_list<T> users, const half * x, int rows, int in)
+{
+    for (T t : users)
+        if (!trellis_.count(t)) return quant(x, rows, in);
+    return Act{ x };
+}
+
 void Linear::lin(T t, const half * x, int rows, float * y)
 {
     const size_t m = g_.sc->mark();
     const int in = trellis_.count(t) ? trellis_.at(t).in : q8_.at(t).in;
-    lin(t, quant(x, rows, in), rows, y);
+    lin(t, quant_for({ t }, x, rows, in), rows, y);
+    g_.sc->release(m);
+}
+
+constexpr int INT8_WIDE = 1024;   // Muse 3.5 bpw: KL 0.0257 / 0.0247 / 0.0237 / 0.0237 at 256 / 512 / 1024 / 2048, fp16 0.0208
+
+const float * Linear::int8_scales_of(const trellis_dense::Matrix & M)
+{
+    float *& sw = int8_sw_[M.B];
+    if (sw) return sw;
+    sw = g_.alloc<float>(M.out);
+    const int chunk = (int) (td_recon_bytes_ / (sizeof(half) * (size_t) M.in)) / 128 * 128;
+    const size_t m = g_.sc->mark();
+    int8_t * w8 = g_.sc->alloc<int8_t>((size_t) std::min(chunk, M.out) * M.in);
+    for (int r0 = 0; r0 < M.out; r0 += chunk) {
+        const int nr = std::min(chunk, M.out - r0);
+        trellis_dense::reconstruct(M, td_recon_, r0, nr, g_.s);
+        dense::int8_quant_rows(td_recon_, nr, M.in, w8, sw + r0, g_.s);
+    }
+    g_.sc->release(m);
+    return sw;
+}
+
+// The activations of an int8 pass, shared by the matrices of one input; from the pass's scratch.
+Linear::Act8 Linear::quant8(const half * x, int rows, int in, int channels)
+{
+    Scratch & sc = *g_.sc;
+    const bool wide = channels > dense::INT8_OUTLIERS;
+    Act8 a{ sc.alloc<int8_t>((size_t) rows * in), sc.alloc(rows), wide ? nullptr : sc.alloc((size_t) rows * channels),
+            wide ? sc.alloc<half>((size_t) rows * channels) : nullptr, sc.alloc<int>(channels), channels };
+    float * ax = sc.alloc(in), * keep = sc.alloc(in);
+    TRUSS_CUDA(cudaMemsetAsync(ax, 0, (size_t) in * sizeof(float), g_.s));
+    dense::int8_colmax(x, rows, in, ax, g_.s);
+    dense::int8_outliers(ax, in, channels, a.idx, keep, g_.s);
+    if (wide) dense::int8_gather(x, rows, in, a.idx, channels, a.xo16, g_.s);
+    else dense::int8_gather(x, rows, in, a.idx, channels, a.xo, g_.s);
+    dense::int8_quant_rows_mul(x, rows, in, keep, a.x, a.sx, g_.s);
+    return a;
+}
+
+// y = W x through int8 tensor cores: the trellis words decode straight to int8 (the row scales are fixed per matrix).
+void Linear::lin_trellis8(const trellis_dense::Matrix & M, const Act8 & a, int rows, float * y)
+{
+    if (!int8_) int8_ = std::make_unique<dense::Int8Gemm>();
+    const float * sw = int8_scales_of(M);
+    const size_t m = g_.sc->mark(), nwo = (size_t) M.out * a.channels;
+    int8_t * wo = a.xo ? g_.sc->alloc<int8_t>(nwo) : nullptr, * w8 = reinterpret_cast<int8_t *>(td_recon_);
+    half * wo16 = a.xo16 ? g_.sc->alloc<half>(nwo) : nullptr;
+    int32_t * yi = reinterpret_cast<int32_t *>(y);   // scaled to fp32 in place at the end
+    const int chunk = (int) (td_recon_bytes_ / (size_t) M.in) / 128 * 128;
+    for (int r0 = 0; r0 < M.out; r0 += chunk) {
+        const int nr = std::min(chunk, M.out - r0);
+        const size_t at = (size_t) r0 * a.channels;
+        trellis_dense::reconstruct_i8(M, w8, r0, nr, sw + r0, g_.s);
+        if (wo) dense::int8_gather(w8, nr, M.in, a.idx, a.channels, wo + at, g_.s);
+        else dense::int8_gather(w8, nr, M.in, a.idx, a.channels, sw + r0, wo16 + at, g_.s);
+        int8_->matmul(w8, nr, M.in, a.x, rows, yi + r0, M.out, g_.s);
+    }
+    if (wo) dense::int8_scale(yi, rows, M.out, sw, a.sx, wo, a.xo, g_.s);
+    else {
+        dense::int8_scale(yi, rows, M.out, sw, a.sx, g_.s);
+        const float one = 1.f;
+        TRUSS_CUBLAS(cublasSetStream(g_.blas, g_.s));
+        TRUSS_CUBLAS(cublasGemmEx(g_.blas, CUBLAS_OP_T, CUBLAS_OP_N, M.out, rows, a.channels, &one, wo16, CUDA_R_16F, a.channels,
+                                  a.xo16, CUDA_R_16F, a.channels, &one, y, CUDA_R_32F, M.out, CUBLAS_COMPUTE_32F,
+                                  CUBLAS_GEMM_DEFAULT));
+    }
     g_.sc->release(m);
 }
 
@@ -215,6 +289,13 @@ void Linear::lin_trellis(const trellis_dense::Matrix & M, const Act & a, int row
     // reconstruct addresses whole 128-row blocks: a chunk that is not a multiple of 128 rows starts the next chunk
     // mid-block (misaligned scale reads, wrong tiles)
     const int chunk = (int) (td_recon_bytes_ / (sizeof(half) * (size_t) M.in)) / 128 * 128;
+    if (int8_rows_ > 0 && rows >= int8_rows_) {
+        const size_t m = g_.sc->mark();
+        const bool wide = int8_wide_.count(M.B);
+        lin_trellis8(M, quant8(a.x, rows, M.in, wide ? INT8_WIDE : dense::INT8_OUTLIERS), rows, y);
+        g_.sc->release(m);
+        return;
+    }
     for (int r0 = 0; r0 < M.out; r0 += chunk) {
         const int nr = std::min(chunk, M.out - r0);
         trellis_dense::reconstruct(M, td_recon_, r0, nr, g_.s);
@@ -241,6 +322,13 @@ void Linear::lin_trellis_multi(const std::vector<Proj> & ps, const Act & a, int 
     }
     if (Ms.empty()) return;
     if (rows > trellis_dense::TD_MAX_N) {   // the prompt path: one matrix at a time
+        if (int8_rows_ > 0 && rows >= int8_rows_) {
+            const size_t m = g_.sc->mark();
+            const Act8 a8 = quant8(a.x, rows, Ms[0]->in, dense::INT8_OUTLIERS);
+            for (size_t i = 0; i < Ms.size(); ++i) lin_trellis8(*Ms[i], a8, rows, ys[i]);
+            g_.sc->release(m);
+            return;
+        }
         for (size_t i = 0; i < Ms.size(); ++i) lin_trellis(*Ms[i], a, rows, ys[i]);
         return;
     }
@@ -268,7 +356,7 @@ void Linear::lin(T t, const Act & a, int rows, float * y)
         return;
     }
     const dense::Q8Matrix & W = q8_.at(t);
-    if (act_ == Activations::FP16 && rows <= dense::GEMV_ROWS) dense::q8_gemv_a16(W, a.x, rows, y, g_.s);
+    if (rows <= a16_rows_ || (act_ == Activations::FP16 && rows <= dense::GEMV_ROWS)) dense::q8_gemv_a16(W, a.x, rows, y, g_.s);
     else if (act_ == Activations::FP16) dense::q8_gemm_a16(W, a.x, rows, y, w16_, g_.blas, g_.s);
     else if (rows <= dense::GEMV_ROWS) dense::q8_gemv(W, a.q, a.d, rows, y, g_.s);
     else dense::q8_gemm(W, a.q, a.d, rows, y, g_.s);
@@ -296,11 +384,11 @@ void Linear::lin_multi(const std::vector<Proj> & ps, const Act & a, int rows)
     for (const Proj & p : ps)
         if (!trellis_.count(p.first)) q8ps.push_back(p);
     if (q8ps.empty()) return;
-    if (rows <= dense::GEMV_ROWS && q8ps.size() > 1 && q8ps.size() <= (size_t) dense::MULTI_MAX) {
+    if (rows <= std::max(dense::GEMV_ROWS, a16_rows_) && q8ps.size() > 1 && q8ps.size() <= (size_t) dense::MULTI_MAX) {
         const dense::Q8Matrix * W[dense::MULTI_MAX];
         float * y[dense::MULTI_MAX];
         for (size_t i = 0; i < q8ps.size(); ++i) W[i] = &q8_.at(q8ps[i].first), y[i] = q8ps[i].second;
-        if (act_ == Activations::FP16) dense::q8_gemv_multi_a16(W, y, (int) q8ps.size(), a.x, rows, g_.s);
+        if (act_ == Activations::FP16 || rows <= a16_rows_) dense::q8_gemv_multi_a16(W, y, (int) q8ps.size(), a.x, rows, g_.s);
         else dense::q8_gemv_multi(W, y, (int) q8ps.size(), a.q, a.d, rows, g_.s);
         return;
     }

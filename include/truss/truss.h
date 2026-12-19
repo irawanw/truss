@@ -26,7 +26,7 @@ typedef struct truss_params {
     int max_chunk;              /* prompt tokens per GPU pass (default 8192) */
     const char * expert_usage;  /* routed counts [layer][expert] float32 (tk-profile): the hot set; NULL: index order */
     const char * mtp;           /* MTP draft block GGUF (flashnext_truss_mtp_pack.py): enables truss_spec_step */
-    int drafts;                 /* MTP drafts per speculative round, 1..7 (default 3) */
+    int drafts;                 /* drafts per speculative round, 1..15, at most the family's window (default 3) */
     const char * cpu_dir;       /* CPU expert tier (q4s files; needs expert_usage); NULL: off */
     float cpu_share;            /* share of each layer's non-resident routing mass on the CPU (default 0.5) */
     int cpu_threads;            /* CPU tier threads (default 12) */

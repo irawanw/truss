@@ -152,39 +152,35 @@ struct SpecStats {
 
 // Drafts then verifies a block: round() writes one target-logit row per drafted position, so win[j] is verified
 // against wlogits[j-1]; keep is the anchor plus the matching prefix.
-static SpecStats run_spec(engine::Pipeline & f, int vocab, int steps, int drafts, int * next_d, int * next_h,
+static SpecStats run_spec(engine::Pipeline & f, int vocab, int steps, int drafts,
                           std::vector<int32_t> & gen)
 {
     SpecStats s;
     float * wlogits = nullptr;
     TRUSS_CUDA(cudaMalloc(&wlogits, sizeof(float) * (size_t) (drafts + 1) * vocab));
-    std::vector<int32_t> win(drafts + 1);
+    std::vector<int32_t> win(drafts + 1), top_h(drafts + 1);
+    int * top_d = nullptr;   // the target's greedy token after each window row
+    TRUSS_CUDA(cudaMalloc(&top_d, sizeof(int) * (size_t) (drafts + 1)));
     while ((int) gen.size() < steps) {
         const int32_t last = gen.back();
         const int keep = f.round(0, last, drafts, win.data(), wlogits, {}, [&](int nw) {
+            for (int j = 0; j <= nw; ++j) sampling::argmax(wlogits + (size_t) j * vocab, vocab, top_d + j, f.stream());
+            TRUSS_CUDA(cudaMemcpyAsync(top_h.data(), top_d, 4 * (size_t) (nw + 1), cudaMemcpyDeviceToHost, f.stream()));
+            TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
             int k = 1;
-            for (int j = 1; j <= nw; ++j) {
-                sampling::argmax(wlogits + (size_t) (j - 1) * vocab, vocab, next_d, f.stream());
-                TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
-                TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
-                if (*next_h != win[j]) break;
-                ++k;
-            }
+            while (k <= nw && top_h[k - 1] == win[k]) ++k;
+            s.drafted += nw;
             return k;
         });
         if (s.rounds == 0)
             for (int j = 1; j <= drafts; ++j) s.draft0.push_back(win[j]);
         ++s.rounds;
-        s.drafted += drafts;
         s.accepted += keep - 1;
         for (int j = 1; j < keep; ++j) gen.push_back(win[j]);
-        sampling::argmax(wlogits + (size_t) (keep - 1) * vocab, vocab, next_d, f.stream());
-        TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
-        TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
-        gen.push_back(*next_h);
+        gen.push_back(top_h[keep - 1]);
         if ((int) gen.size() > steps) gen.resize(steps);
     }
-    cudaFree(wlogits);
+    cudaFree(wlogits), cudaFree(top_d);
     return s;
 }
 
@@ -281,7 +277,7 @@ int main(int argc, char ** argv)
 
         const auto d0 = std::chrono::steady_clock::now();
         if (!df.path.empty()) {
-            const SpecStats s = run_spec(f, fam->n_vocab(), steps, drafts, next_d, next_h, gen);
+            const SpecStats s = run_spec(f, fam->n_vocab(), steps, drafts, gen);
             std::printf("  spec: %d rounds, drafted %lld, accepted %lld (%.1f%%), %.2f accepted/round\n", s.rounds,
                         s.drafted, s.accepted, s.drafted ? 100.0 * s.accepted / s.drafted : 0.0,
                         s.rounds ? (double) s.accepted / s.rounds : 0.0);

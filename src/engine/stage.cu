@@ -33,7 +33,8 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
     load_mark("Stage: start");
     require(lb_ >= 0 && lb_ < le_ && le_ <= fam.n_layer(), "stage layer range");
     require(max_chunk_ % fam.chunk_align() == 0, "max_chunk must be a multiple of " + std::to_string(fam.chunk_align()));
-    require(spec_rows_ >= 0 && spec_rows_ <= moe::MAX_ROWS, "spec_rows must be 0.." + std::to_string(moe::MAX_ROWS));
+    require(spec_rows_ >= 0 && spec_rows_ <= fam.max_spec_rows(),
+            "spec_rows must be 0.." + std::to_string(fam.max_spec_rows()));
     model_ = fam.stage(lb_, le_, n_ctx_);
     lin_ = std::make_unique<blocks::Linear>(g_, o_.act);
     prof_ = std::make_unique<Profile>(fam.n_layer() + 1, g_.device);   // by model layer (a drafter's: n_layer)

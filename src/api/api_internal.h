@@ -84,8 +84,8 @@ namespace truss::api {
 
 
 // A verify window is `next` plus at most DRAFTS_MAX drafts, so the window buffers on the stack in the spec steps
-// have room for any configuration truss_open_params() accepts (the engine's own cap is moe::MAX_ROWS rows).
-constexpr int DRAFTS_MAX = 7;
+// have room for any configuration truss_open_params() accepts (the stage checks the family's own cap, max_spec_rows).
+constexpr int DRAFTS_MAX = 15;
 constexpr int WINDOW_ROWS = DRAFTS_MAX + 1;
 
 extern thread_local std::string last_error;   // defined in truss_c.cu

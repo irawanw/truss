@@ -133,3 +133,16 @@ llama-paw), `qwen4exp_forward` (conv/recurrent state across chunks).
 | `sparse_attn_tc_16w.cu` | `sparse_attn_tc_16w` (v5, the default): v4 with 16 warps (512 threads); S is split over the two halves of the 512-dim reduction (warp = head half, key octet, k half), each writing one of two partial buffers that the softmax adds, and O gives each warp 16 heads x 64 dims; the extra warps and the halved registers (121 -> 64) hide the ldmatrix / mma latency under one CTA per SM. Same tiles, softmax (16 threads per head, 2 keys each), mma and split/combine as v2/v4. Dynamic shared memory ~78 KB. `TRUSS_DS41_ATTN_TC=4` selects it (else v5); 1 = v2, 2 = v3, 3 = v4 | #197: `ds41_attn_parity` rel within 1% of v2's on every layer and step; L0-5 slice prefill 51.0 -> 49.4 ms/layer |
 
 **Tested.** `ds41_attn_parity` (block level, real weights, #177). Index keys are fp32 (selection is rounding-sensitive).
+
+## Gated grouped-query attention: `kernels/attn/gated_gqa.cuh`, `gated_gqa.cu` (block: `blocks/attn_gated_gqa.cu`)
+
+Head dim 128; optional rope, window, output gate and block view (`GatedGqaShape`). `gated_gqa_prepare` normalizes q and k,
+applies the rope and writes K/V to cache rows `pos % cap`; `gated_gqa_attention` runs the online softmax over pieces of the
+cache on the tensor cores and combines them.
+
+- **Cache**: everything fits (`pos0 + T <= cap`), or, with a window, the ring wraps and `cap >= window + T - 1`.
+- **Exact rows**: up to 16 rows (`EXACT_ROWS`), the pieces and tiles sit at absolute cache positions, so a row's bits do not
+  depend on T. Without this, drafted decoding left the plain token path after a few hundred tokens. Larger passes split for speed.
+- **Block view** (`block = true`): every row also sees the later rows of its own pass. The DFlash2 block uses it, without a gate.
+
+Test: `gated_gqa_test` against an fp64 reference, and windows of up to 16 rows bit-equal to single rows.

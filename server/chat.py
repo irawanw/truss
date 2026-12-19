@@ -25,18 +25,20 @@ class Chat:
 
 
 class Detokenizer:
-    """Turns generated ids into text deltas; holds back an incomplete UTF-8 character at the end."""
+    """Turns generated ids into text deltas; holds back an incomplete UTF-8 character at the end. Decodes only the ids
+    since the last finished piece (and that piece, for context): decoding the whole reply per token grows with it."""
 
     def __init__(self, chat: Chat):
-        self.chat, self.ids, self.sent = chat, [], 0
+        self.chat, self.ids, self.prefix, self.done = chat, [], 0, 0
 
     def push(self, token: int) -> str:
         self.ids.append(token)
-        text = self.chat.tok.decode(self.ids, skip_special_tokens=False)
-        if text.endswith("�"):
+        text = self.chat.tok.decode(self.ids[self.prefix:], skip_special_tokens=False)
+        if text.endswith("\ufffd"):
             return ""
-        delta, self.sent = text[self.sent:], len(text)
-        return delta
+        before = self.chat.tok.decode(self.ids[self.prefix:self.done], skip_special_tokens=False)
+        self.prefix, self.done = self.done, len(self.ids)
+        return text[len(before):]
 
 
 def sample(logits: np.ndarray, temperature: float, top_p: float, top_k: int, rng: np.random.Generator) -> int:

@@ -16,11 +16,12 @@ struct Options {
     std::vector<float> expert_usage;
     runtime::MoeOptions moe;          // residency, CPU tier, doorbell, hints, admission (runtime/moe_exec.h)
     size_t ring_bytes_override = 0;   // TRUSS_RING_GB
-    int spec_rows = 0;                // > 0: verify windows of up to spec_rows (<= 8) rows
+    int spec_rows = 0;                // > 0: verify windows of up to spec_rows (<= Family::max_spec_rows()) rows
     // rows the prompt path's buffers are sized for (0: max_chunk). They are carved from the expert ring's spare
     // region, so rows past the prompt's real length evict cached experts for the whole run (TRACKER #70)
     int prefill_rows = 0;
     bool kv_int8 = false;             // attention K/V as int8 + fp16 scale per 64 (Strata's KV, TRACKER #87)
+    bool int8_prefill = true;         // int8 prompt GEMMs, in the families that support them (model-muse-glimmer.md)
     bool direct_tables = true;        // per-token tables (PLE) read with O_DIRECT, not page faults (TRACKER #88)
     // E6 (TRACKER #114): the K/V caches' unused tail lent to the expert ring (one slot only)
     bool kv_lend = false;

@@ -81,3 +81,21 @@ a16 prefix variance printed; timing for all paths.
 A faster dense path (e.g. a Q8 GEMM with fp16 activations on int8 tensor cores, or FP8): keep `Q8Matrix` and the
 function contract, add the new function here, route to it in `blocks::Linear::lin`, and gate it in `q8_gemm_test` against
 the matching `ref::linear` numerics.
+
+## Int8 prompt GEMM with outlier channels: `int8_gemm.cuh`, `int8_gemm.cu`
+
+For prompt rows on cards with int8 tensor cores. Ported from tqLLM `src/core/int8_gemm.*` (Apache-2.0; its NOTICE asks
+ports to keep the credit in the file header). Both operands are int8 with one scale per row; cuBLASLt multiplies.
+
+| function | contract |
+|---|---|
+| `Int8Gemm::matmul(w8, rows, k, x8, tok, y, ldo, s)` | unscaled int32 products; `k` and `ldo` multiples of 4. The first call of a shape times cuBLASLt's candidates (it synchronizes) and keeps the fastest |
+| `int8_colmax` | accumulates each input channel's largest magnitude |
+| `int8_outliers` | the `max_k` largest channels, ascending, and `keep` (0 for those, 1 for the rest) |
+| `int8_quant_rows`, `int8_quant_rows_mul` | fp16 rows to int8 rows and scales; `_mul` multiplies the columns first (by `keep`) |
+| `int8_gather` | copies the chosen channels out of the input or the weights |
+| `int8_scale` | int32 to fp32 in place, optionally adding the `INT8_OUTLIERS` (32) channels' fp32 products |
+
+A few activation channels are much larger than the rest and would set every row's step. They leave the int8 input and are
+multiplied in floating point (LLM.int8(), Dettmers et al. 2022). Caller: `blocks::Linear::lin_trellis8`. Quality and
+speed: model-muse-glimmer.md.

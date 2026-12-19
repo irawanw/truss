@@ -34,25 +34,30 @@ class Engine(EngineGenerate, EngineDebug):
             raise RuntimeError(f"tokenizer {a.tokenizer} failed to load (see the thread's traceback above)")
         self.chat = chat["c"]
         self.chat.template = self.model.meta_string("tokenizer.chat_template")
-        # DeepSeek-V4.1 has no GGUF chat template: its prompt and reply format come from the official encoder
-        # (server/encoding.py, MIT), driven by server/ds41.py. The family decides, not a flag.
-        self.ds41 = None
-        if self.model.meta_string("general.architecture") == "deepseek41":
+        if not self.chat.template:   # a pack without one: the tokenizer's neighbour, as the HF repository has it
+            path = os.path.join(os.path.dirname(os.path.abspath(a.tokenizer)), "chat_template.jinja")
+            if os.path.exists(path):
+                with open(path) as f:
+                    self.chat.template = f.read()
+        # models whose prompt or reply format is their own; the family decides, not a flag
+        self.dialect = None
+        arch = self.model.meta_string("general.architecture")
+        if arch == "deepseek41":   # no jinja template: the official encoder (server/encoding.py, MIT)
             from server.ds41 import Ds41Chat
-            self.ds41 = Ds41Chat(self.chat.tok)
+            self.dialect = Ds41Chat(self.chat.tok)
+        elif arch == "muse-glimmer":
+            from server.muse import MuseChat
+            self.dialect = MuseChat(self.chat)
+        stops = self.dialect.stop_tokens if self.dialect else ("<|im_end|>", "<|endoftext|>")
         self.stop_ids = {i for i in (self.model.meta_int("tokenizer.ggml.eos_token_id"),
-                                     self.chat.token_id("<|im_end|>"), self.chat.token_id("<|endoftext|>"),
-                                     self.chat.token_id("<｜end▁of▁sentence｜>"))
-                         if i is not None and i >= 0}
+                                     *(self.chat.token_id(t) for t in stops)) if i is not None and i >= 0}
         self.name, self.log_path, self.log_tag = a.name, a.log, a.log_tag
         self.allow_local_images = getattr(a, "allow_local_images", False)
         self.vision = Tower(a.mmproj, a.mmproj_device) if getattr(a, "mmproj", None) else None
         self.dump_dir = a.dump_dir
         self.init_sequences(a.chunk, getattr(a, "batch_slots", False), getattr(a, "draft_max_slots", 2))   # one record per sequence + the two fair gates
-        self.im_start = self.chat.token_id("<|im_start|>")
-        if self.ds41:   # DeepSeek's turn marker: the prompt-end checkpoint sits before the last <｜Assistant｜>
-            from server import encoding as ds_enc
-            self.im_start = self.chat.token_id(ds_enc.ASSISTANT_SP_TOKEN)
+        # the turn marker: the prompt-end checkpoint sits before the prompt's last one
+        self.im_start = self.chat.token_id(self.dialect.turn_token if self.dialect else "<|im_start|>")
         self.think_close = self.chat.token_id("</think>")
         self.word_classes_set = False   # the word-repeat penalty's table (server/words.py), sampled reasoning only
         if WORD_REPEAT > 0 and hasattr(self.model, "set_word_classes"):

@@ -23,11 +23,12 @@ namespace {
 
 // T is the (rows/16, cols/16, TILE_WORDS) trellis (uint32 words); suh[cols], svh[rows]; rows/cols multiples of 128.
 // OutMajor: the tile is written as [out][in] with the row stride ld_out (the engine's GEMM layout).
-template <class Codec>
+// Int8: g_unpacked is int8 [out][in] instead, round(W / row_scale[out]) clamped to +-127 (row_scale: the chunk's rows).
+template <class Codec, bool Int8>
 __global__ __launch_bounds__(TD_RH_THREADS)
 void reconstruct_had_kernel(half * __restrict__ g_unpacked, const uint16_t * __restrict__ g_packed,
                             const half * __restrict__ suh, const half * __restrict__ svh, int row_tiles, int row0,
-                            int ld_out)
+                            int ld_out, const float * __restrict__ row_scale)
 {
     constexpr int words = Codec::TILE_WORDS;        // uint32 words per 16x16 tile
     constexpr int j_int4 = words * 4 / 16;          // int4 copies per tile
@@ -165,10 +166,22 @@ void reconstruct_had_kernel(half * __restrict__ g_unpacked, const uint16_t * __r
     for (int oo = 0; oo < 128 / (TD_RH_THREADS / 32); ++oo) {
         const int o = warp_id * (128 / (TD_RH_THREADS / 32)) + oo;
         const int col = (((o >> 2) ^ lane_id) * 2 + ((o & 3) >> 1)) * 2 + (o & 1);   // half index in a row
-        half4 v;
-        v.x = __halves2half2(sh[(lane_id * 4 + 0) * 128 + col], sh[(lane_id * 4 + 1) * 128 + col]);
-        v.y = __halves2half2(sh[(lane_id * 4 + 2) * 128 + col], sh[(lane_id * 4 + 3) * 128 + col]);
-        *((half4 *) (g_unpacked + (size_t) (nb * 128 + o) * ld_out + kb * 128 + lane_id * 4)) = v;
+        const size_t at = (size_t) (nb * 128 + o) * ld_out + kb * 128 + lane_id * 4;
+        if constexpr (Int8) {   // int8_quant_rows' formula: the same bytes as quantising the fp16 matrix
+            const float inv = 1.f / row_scale[nb * 128 + o];
+            uint32_t q = 0;
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                const float v = __half2float(sh[(lane_id * 4 + i) * 128 + col]) * inv;
+                q |= ((uint32_t) __float2int_rn(fminf(fmaxf(v, -127.f), 127.f)) & 0xffu) << (8 * i);
+            }
+            *reinterpret_cast<uint32_t *>(reinterpret_cast<int8_t *>(g_unpacked) + at) = q;
+        } else {
+            half4 v;
+            v.x = __halves2half2(sh[(lane_id * 4 + 0) * 128 + col], sh[(lane_id * 4 + 1) * 128 + col]);
+            v.y = __halves2half2(sh[(lane_id * 4 + 2) * 128 + col], sh[(lane_id * 4 + 3) * 128 + col]);
+            *((half4 *) (g_unpacked + at)) = v;
+        }
     }
 }
 
@@ -176,26 +189,30 @@ void reconstruct_had_kernel(half * __restrict__ g_unpacked, const uint16_t * __r
 // matrix's row tiles, a chunk is a slice of them).
 template <class Codec>
 void reconstruct_rows_codec(half * W, int ld, const uint16_t * T, const half * suh, const half * svh, int rows,
-                            int cols, int row0, int row_tiles, cudaStream_t stream)
+                            int cols, int row0, int row_tiles, const float * row_scale, cudaStream_t stream)
 {
     dim3 grid((rows + 127) / 128, (cols + 127) / 128);
-    reconstruct_had_kernel<Codec><<<grid, TD_RH_THREADS, 0, stream>>>(W, T, suh, svh, row_tiles, row0, ld);
+    if (row_scale)
+        reconstruct_had_kernel<Codec, true><<<grid, TD_RH_THREADS, 0, stream>>>(W, T, suh, svh, row_tiles, row0, ld, row_scale);
+    else
+        reconstruct_had_kernel<Codec, false><<<grid, TD_RH_THREADS, 0, stream>>>(W, T, suh, svh, row_tiles, row0, ld, nullptr);
 }
 
 }  // namespace
 
-// W[out * ld + in] = the matrix in the original basis (out rows, in columns); ld a multiple of 4.
+// W[out * ld + in] = the matrix in the original basis (out rows, in columns); ld a multiple of 4. With a row_scale
+// (of these rows) W is int8 instead.
 void reconstruct_rows(half * W, int ld, const uint16_t * T, const half * suh, const half * svh, int k, int rows,
-                      int cols, int row0, int row_tiles, cudaStream_t stream)
+                      int cols, int row0, int row_tiles, const float * row_scale, cudaStream_t stream)
 {
     switch (k) {
-        case 1: reconstruct_rows_codec<Mul1<1>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 2: reconstruct_rows_codec<Mul1<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 3: reconstruct_rows_codec<Mul1<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 4: reconstruct_rows_codec<Mul1<4>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 15: reconstruct_rows_codec<Mul1Frac<1>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 25: reconstruct_rows_codec<Mul1Frac<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
-        case 35: reconstruct_rows_codec<Mul1Frac<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, stream); break;
+        case 1: reconstruct_rows_codec<Mul1<1>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 2: reconstruct_rows_codec<Mul1<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 3: reconstruct_rows_codec<Mul1<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 4: reconstruct_rows_codec<Mul1<4>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 15: reconstruct_rows_codec<Mul1Frac<1>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 25: reconstruct_rows_codec<Mul1Frac<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 35: reconstruct_rows_codec<Mul1Frac<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         default: break;   // unsupported rate: the caller checks before calling
     }
 }
@@ -203,7 +220,12 @@ void reconstruct_rows(half * W, int ld, const uint16_t * T, const half * suh, co
 // The rows [row0, row0 + rows) of the matrix in the original basis: fp16 [rows][in], ld = in.
 void reconstruct(const Matrix & M, half * w, int row0, int rows, cudaStream_t s)
 {
-    reconstruct_rows(w, M.in, M.B, M.suh, M.svh, M.k, rows, M.in, row0, M.out / 16, s);
+    reconstruct_rows(w, M.in, M.B, M.suh, M.svh, M.k, rows, M.in, row0, M.out / 16, nullptr, s);
+}
+
+void reconstruct_i8(const Matrix & M, int8_t * w, int row0, int rows, const float * row_scale, cudaStream_t s)
+{
+    reconstruct_rows(reinterpret_cast<half *>(w), M.in, M.B, M.suh, M.svh, M.k, rows, M.in, row0, M.out / 16, row_scale, s);
 }
 
 }  // namespace truss::trellis_dense

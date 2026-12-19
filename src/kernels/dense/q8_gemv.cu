@@ -14,6 +14,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 
 namespace truss::dense {
@@ -178,7 +179,9 @@ __device__ __forceinline__ void mma16816(float c[4], const uint32_t a[4], const 
 // or collapse kernel is bit-identical to it.
 __device__ __forceinline__ float hc_sigmoid(float v) { return 1.f / (1.f + __expf(-v)); }
 
-template <int S>   // warps per tile (k split); a CTA has max(4, S) warps = max(4, S) / S tiles
+// S warps per tile (k split); a CTA has max(4, S) warps = max(4, S) / S tiles. NB window halves of 8 rows: rows 9..16
+// cost a second mma per decoded tile, not a second read of the weights.
+template <int S, int NB>
 __global__ void __launch_bounds__(512) gemv_mma_a16_kernel(MultiQ8 m, int in, const half * __restrict__ x, int rows,
                                                            float * __restrict__ ws, int * __restrict__ ctr)
 {
@@ -207,31 +210,42 @@ __global__ void __launch_bounds__(512) gemv_mma_a16_kernel(MultiQ8 m, int in, co
             w16[j] = m.y16[seg], s16[j] = m.y16s[seg];
             if (j == 0) xseg = seg;   // the tile's B operand: grouped launches keep a tile inside one matrix
         }
-    const bool xrow = g < rows;   // B column g = window row g
-    const half * xr = x + m.xoff[xseg] + (size_t) (xrow ? g : 0) * (m.xstride ? m.xstride : in) + 8 * q;
-    float acc[4] = { 0.f, 0.f, 0.f, 0.f };
+    bool xrow[NB];   // B column g of half h = window row 8 h + g
+    const half * xr[NB];
+    float acc[NB][4];
+#pragma unroll
+    for (int h = 0; h < NB; ++h) {
+        xrow[h] = 8 * h + g < rows;
+        xr[h] = x + m.xoff[xseg] + (size_t) (xrow[h] ? 8 * h + g : 0) * (m.xstride ? m.xstride : in) + 8 * q;
+        acc[h][0] = acc[h][1] = acc[h][2] = acc[h][3] = 0.f;
+    }
 #pragma unroll 4
     for (int b = kb * S + ks; b < nb; b += P) {
         const uint2 w0 = wq[0] ? __ldg(reinterpret_cast<const uint2 *>(wq[0] + b * 32)) : make_uint2(0, 0);
         const uint2 w1 = wq[1] ? __ldg(reinterpret_cast<const uint2 *>(wq[1] + b * 32)) : make_uint2(0, 0);
-        const uint4 xv = xrow ? __ldg(reinterpret_cast<const uint4 *>(xr + b * 32)) : make_uint4(0, 0, 0, 0);
+        uint4 xv[NB];
+#pragma unroll
+        for (int h = 0; h < NB; ++h)
+            xv[h] = xrow[h] ? __ldg(reinterpret_cast<const uint4 *>(xr[h] + b * 32)) : make_uint4(0, 0, 0, 0);
         const float d0 = wq[0] ? __half2float(wd[0][b]) : 0.f, d1 = wq[1] ? __half2float(wd[1][b]) : 0.f;
-        uint32_t a[4], bb[2];
-        float c[4] = { 0.f, 0.f, 0.f, 0.f };
-        i8x4_to_h2(w0.x, a[0], a[2]);   // row g, k 8q..8q+3
-        i8x4_to_h2(w1.x, a[1], a[3]);   // row g + 8
-        bb[0] = xv.x, bb[1] = xv.y;
-        mma16816(c, a, bb);
-        i8x4_to_h2(w0.y, a[0], a[2]);   // k 8q+4..8q+7
-        i8x4_to_h2(w1.y, a[1], a[3]);
-        bb[0] = xv.z, bb[1] = xv.w;
-        mma16816(c, a, bb);
-        acc[0] += c[0] * d0, acc[1] += c[1] * d0, acc[2] += c[2] * d1, acc[3] += c[3] * d1;
+        uint32_t a0[4], a1[4];
+        i8x4_to_h2(w0.x, a0[0], a0[2]);   // row g, k 8q..8q+3
+        i8x4_to_h2(w1.x, a0[1], a0[3]);   // row g + 8
+        i8x4_to_h2(w0.y, a1[0], a1[2]);   // k 8q+4..8q+7
+        i8x4_to_h2(w1.y, a1[1], a1[3]);
+#pragma unroll
+        for (int h = 0; h < NB; ++h) {
+            float c[4] = { 0.f, 0.f, 0.f, 0.f };
+            const uint32_t b0[2] = { xv[h].x, xv[h].y }, b1[2] = { xv[h].z, xv[h].w };
+            mma16816(c, a0, b0);
+            mma16816(c, a1, b1);
+            acc[h][0] += c[0] * d0, acc[h][1] += c[1] * d0, acc[h][2] += c[2] * d1, acc[h][3] += c[3] * d1;
+        }
     }
     if (S > 1) {   // k split: the S warps' partials added in warp order
-        __shared__ float part[WARPS][32][4];
+        __shared__ float part[WARPS][32][4 * NB];
 #pragma unroll
-        for (int i = 0; i < 4; ++i) part[warp][lane][i] = acc[i];
+        for (int i = 0; i < 4 * NB; ++i) part[warp][lane][i] = acc[i / 4][i % 4];
         __syncthreads();
         if (ks) {
             if (KB == 1) return;
@@ -239,24 +253,30 @@ __global__ void __launch_bounds__(512) gemv_mma_a16_kernel(MultiQ8 m, int in, co
 #pragma unroll
             for (int k = 1; k < S; ++k)
 #pragma unroll
-                for (int i = 0; i < 4; ++i) acc[i] += part[warp + k][lane][i];
+                for (int i = 0; i < 4 * NB; ++i) acc[i / 4][i % 4] += part[warp + k][lane][i];
         }
     }
-    if (KB > 1) {   // block partials to ws[tile][kb]; the last block of the group adds them in kb order
+    if (KB > 1) {   // block partials to ws[tile][kb][half]; the last block of the group adds them in kb order
         __shared__ int s_last;
-        float4 * wp = reinterpret_cast<float4 *>(ws) + ((size_t) tile * KB) * 32 + lane;
-        if (ks == 0) wp[(size_t) kb * 32] = make_float4(acc[0], acc[1], acc[2], acc[3]);
+        float4 * wp = reinterpret_cast<float4 *>(ws) + ((size_t) tile * KB) * 32 * NB + lane;
+        if (ks == 0)
+#pragma unroll
+            for (int h = 0; h < NB; ++h)
+                wp[((size_t) kb * NB + h) * 32] = make_float4(acc[h][0], acc[h][1], acc[h][2], acc[h][3]);
         __threadfence();
         __syncthreads();
         if (threadIdx.x == 0) s_last = atomicAdd(&ctr[blockIdx.x], 1) == KB - 1;
         __syncthreads();
         if (!s_last || ks) return;
         __threadfence();
-        float4 v = __ldcg(wp);
-        acc[0] = v.x, acc[1] = v.y, acc[2] = v.z, acc[3] = v.w;
-        for (int k = 1; k < KB; ++k) {
-            v = __ldcg(wp + (size_t) k * 32);
-            acc[0] += v.x, acc[1] += v.y, acc[2] += v.z, acc[3] += v.w;
+#pragma unroll
+        for (int h = 0; h < NB; ++h) {
+            float4 v = __ldcg(wp + h * 32);
+            acc[h][0] = v.x, acc[h][1] = v.y, acc[h][2] = v.z, acc[h][3] = v.w;
+            for (int k = 1; k < KB; ++k) {
+                v = __ldcg(wp + ((size_t) k * NB + h) * 32);
+                acc[h][0] += v.x, acc[h][1] += v.y, acc[h][2] += v.z, acc[h][3] += v.w;
+            }
         }
         if (warp == 0 && lane == 0) ctr[blockIdx.x] = 0;   // the next launch's
     }
@@ -265,13 +285,13 @@ __global__ void __launch_bounds__(512) gemv_mma_a16_kernel(MultiQ8 m, int in, co
     for (int j = 0; j < 2; ++j)
         if (w16[j] || wy[j])
 #pragma unroll
-            for (int t = 0; t < 2; ++t) {
-                const int r = 2 * q + t;
+            for (int e = 0; e < 2 * NB; ++e) {
+                const int h = e / 2, t = e % 2, r = 8 * h + 2 * q + t;
                 if (r >= rows) continue;
                 if (w16[j]) {   // the hc silu: hc::silu_kernel's expression and rounding, on this thread's value
-                    const float a = acc[2 * j + t] * s16[j];
+                    const float a = acc[h][2 * j + t] * s16[j];
                     w16[j][(size_t) r * wout[j] + woo[j]] = __float2half(a * hc_sigmoid(a));
-                } else wy[j][(size_t) r * wout[j] + woo[j]] = acc[2 * j + t];
+                } else wy[j][(size_t) r * wout[j] + woo[j]] = acc[h][2 * j + t];
             }
 }
 
@@ -350,6 +370,8 @@ __global__ void __launch_bounds__(32 * HC * S) up_collapse_kernel(const int8_t *
 
 // cross-block split workspace, one per (device, stream): launches on one stream run in order, so each finds the
 // counters zero (the last block of a group resets its own)
+// SPLIT_WS_FLOATS bounds one window half (8 rows) and the buffer holds two: whether a launch splits must not depend on
+// its rows, or a row's sum order would.
 constexpr size_t SPLIT_WS_FLOATS = (size_t) 1 << 20, SPLIT_CTRS = 8192;
 struct SplitWs { float * part = nullptr; int * ctr = nullptr; };
 SplitWs split_ws(cudaStream_t stream)
@@ -361,7 +383,7 @@ SplitWs split_ws(cudaStream_t stream)
     std::lock_guard<std::mutex> g(mu);
     SplitWs & w = all[{ dev, stream }];
     if (!w.part) {
-        TRUSS_CUDA(cudaMalloc(&w.part, sizeof(float) * SPLIT_WS_FLOATS));
+        TRUSS_CUDA(cudaMalloc(&w.part, sizeof(float) * 2 * SPLIT_WS_FLOATS));
         TRUSS_CUDA(cudaMalloc(&w.ctr, sizeof(int) * SPLIT_CTRS));
         TRUSS_CUDA(cudaMemset(w.ctr, 0, sizeof(int) * SPLIT_CTRS));
     }
@@ -379,13 +401,21 @@ void gemv_mma_a16_cfg(const MultiQ8 & m, int in, const half * x, int rows, MmaSp
         else w = split_ws(stream);
     }
     const dim3 gd(grid, KB);
-    switch (S) {
-    case 1: gemv_mma_a16_kernel<1><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part, w.ctr); break;
-    case 2: gemv_mma_a16_kernel<2><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part, w.ctr); break;
-    case 4: gemv_mma_a16_kernel<4><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part, w.ctr); break;
-    case 8: gemv_mma_a16_kernel<8><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part, w.ctr); break;
-    default: gemv_mma_a16_kernel<16><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part, w.ctr); break;
-    }
+    const auto launch = [&](auto s_, auto nb_) {
+        gemv_mma_a16_kernel<decltype(s_)::value, decltype(nb_)::value><<<gd, 32 * warps, 0, stream>>>(m, in, x, rows, w.part,
+                                                                                                w.ctr);
+    };
+    const auto by_split = [&](auto nb_) {
+        switch (S) {
+        case 1: launch(std::integral_constant<int, 1>{}, nb_); break;
+        case 2: launch(std::integral_constant<int, 2>{}, nb_); break;
+        case 4: launch(std::integral_constant<int, 4>{}, nb_); break;
+        case 8: launch(std::integral_constant<int, 8>{}, nb_); break;
+        default: launch(std::integral_constant<int, 16>{}, nb_); break;
+        }
+    };
+    if (rows <= 8) by_split(std::integral_constant<int, 1>{});
+    else by_split(std::integral_constant<int, 2>{});
 }
 
 void gemv_mma_a16(const MultiQ8 & m, int in, const half * x, int rows, cudaStream_t stream)
@@ -525,7 +555,8 @@ void q8_gemv_multi_a16(const Q8Matrix * const * W, float * const * y, int n, con
         m.q[i] = W[i]->q, m.d[i] = W[i]->d, m.y[i] = y[i], m.start[i + 1] = m.start[i] + W[i]->out;
     }
     const int in = W[0]->in;
-    if (rows < 1 || rows > GEMV_ROWS) throw std::runtime_error("q8_gemv_multi_a16: rows must be 1.." + std::to_string(GEMV_ROWS));
+    const int most = mma_on() ? GEMV_ROWS_A16 : GEMV_ROWS;
+    if (rows < 1 || rows > most) throw std::runtime_error("q8_gemv_multi_a16: rows must be 1.." + std::to_string(most));
     if (mma_on()) {
         gemv_mma_a16(m, in, x, rows, stream);
         TRUSS_CUDA(cudaGetLastError());

@@ -9,7 +9,7 @@ rewound). Greedy decoding takes the argmax on the device; sampling copies the lo
 Tool calls: the model's <tool_call> XML is returned as OpenAI `tool_calls` (finish_reason "tool_calls"), and
 assistant tool calls in the history have their JSON-string arguments parsed before templating (server/tools.py).
 
-Sampling defaults are llama-server's (temperature 0.8, top_k 40, top_p 0.95, min_p 0.05; DeepSeek-V4.1: its own 1.0 / 1.0, no top_k, min_p 0.05), so a client that sends no
+Sampling defaults are llama-server's (temperature 0.8, top_k 40, top_p 0.95, min_p 0.05; a model with its own dialect: that dialect's), so a client that sends no
 sampling parameters gets what it got from llama-paw on this port; temperature 0 is greedy.
 
 Each request logs one line (to stdout and --log) in the format flashnext_strata_bench.py parses, so that bench runs
@@ -41,13 +41,10 @@ from server.seq import FairGate, raw_ids  # noqa: F401  (re-exported: tests use 
 def make_app(engine: Engine) -> FastAPI:
     app = FastAPI()
 
-    # unset sampling fields: DeepSeek-V4.1's own defaults (DeepInfer sampling_params.py: temperature 1.0, top_p 1.0,
-    # no top_k / min_p; its evals run at 1.0) for that family - the narrower llama-server defaults below were the
-    # suspect for the agent's reasoning loops (10-21) - and llama-server's for every other family
-    # min_p 0.05 on top for DS41: at 1.0 / 1.0 the quantized model sampled junk from its tail ("转基因" inside English
-    # reasoning, 10-21); min_p drops what is under 5% of the top token and keeps the diversity
-    dflt = (dict(temperature=1.0, top_p=1.0, top_k=0, min_p=0.05) if getattr(engine, "ds41", None)
-            else dict(temperature=0.8, top_p=0.95, top_k=40, min_p=0.05))
+    # a model with its own prompt and reply format (server/ds41.py, server/muse.py), else None: the GGUF's template,
+    # <think> tags and server/tools.py. It also sets the defaults of unset sampling fields, llama-server's otherwise.
+    dialect = getattr(engine, "dialect", None)
+    dflt = dialect.sampling if dialect else dict(temperature=0.8, top_p=0.95, top_k=40, min_p=0.05)
 
     guard = LoopGuard()   # server/loop_guard.py: a repeating agent gets one cold prompt read
 
@@ -149,12 +146,11 @@ def make_app(engine: Engine) -> FastAPI:
     async def chat_completions(req: Request):
         body = await req.json()
         kw = dict(body.get("chat_template_kwargs") or {})
-        # the OpenAI-style top-level reasoning_effort (omp's --thinking) reaches the template unless the kwargs set it;
-        # DeepSeek-V4.1 knows low / high / max (50 / 75 / 100), the X3 template knows low / medium / xhigh
+        # the OpenAI-style top-level reasoning_effort (omp's --thinking) reaches the template unless the kwargs set it,
+        # in the levels that template knows
         eff = body.get("reasoning_effort")
         if eff is not None and "reasoning_effort" not in kw:
-            efforts = ({"minimal": "low", "low": "low", "medium": "high", "high": "high",
-                        "xhigh": "max", "max": "max"} if engine.ds41 is not None else
+            efforts = (dialect.efforts if dialect else
                        {"minimal": "low", "low": "low", "medium": "medium", "high": "xhigh",
                         "xhigh": "xhigh", "max": "xhigh"})
             kw["reasoning_effort"] = efforts.get(str(eff), eff)
@@ -175,9 +171,9 @@ def make_app(engine: Engine) -> FastAPI:
             msgs = normalize_messages(body["messages"])
             if getattr(engine, "vision", None) is not None:
                 msgs = vision.keep_last_image(msgs)
-            if engine.ds41 is not None:   # the official DeepSeek-V4.1 encoder, not a GGUF template
+            if dialect:
                 prompt, thinking = await anyio.to_thread.run_sync(
-                    lambda: engine.ds41.prompt(msgs, tools=tools, template_kwargs=kw))
+                    lambda: dialect.prompt(msgs, tools=tools, template_kwargs=kw))
             else:
                 prompt = await anyio.to_thread.run_sync(
                     lambda: engine.chat.prompt(msgs, tools=tools, template_kwargs=kw))
@@ -186,8 +182,8 @@ def make_app(engine: Engine) -> FastAPI:
             if url and getattr(engine, "vision", None) is None:
                 raise ValueError("this server has no vision model: start it with --mmproj")
             if url:
-                if engine.ds41 is not None:
-                    raise ValueError("image input is not supported for deepseek41")
+                if dialect:
+                    raise ValueError("image input is not supported for this model")
 
                 def rows():
                     pic = vision.load(url, engine.allow_local_images)
@@ -204,7 +200,7 @@ def make_app(engine: Engine) -> FastAPI:
             p["cache_prompt"] = p["cache_prompt"] and not cold
             engine.log(f"{engine.log_tag}: loop guard: {why[:80]!r} repeats across turns"
                        f"{': cold prompt read' if cold else ' (TRUSS_LOOP_FLUSH=1 reads it cold)'}")
-        p["think_open"] = thinking   # the generation prompt opens <think>: no end of turn before </think>
+        p["think_open"] = thinking and (dialect is None or dialect.think_tag)   # the generation prompt opens <think>: no end of turn before </think>
         pen = "".join(f" {k} {p[k]}" for k, off in (("presence_penalty", 0.0), ("frequency_penalty", 0.0),
                                                      ("repetition_penalty", 1.0)) if p[k] != off)
         # logged by generate() once the request has a slot, so the line says which sequence it belongs to (a queued
@@ -223,18 +219,16 @@ def make_app(engine: Engine) -> FastAPI:
                     return "data: " + json.dumps({"id": rid, "object": "chat.completion.chunk", "created": created,
                                                   "model": engine.name,
                                                   "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
-                # DS41 parses its own format (server/ds41.py): the DSML token and </think> by token id, so the
-                # splitter sees the token ids as well as the text deltas
-                ds41 = engine.ds41
-                split = ds41.stream(thinking) if ds41 else ThinkSplitter(thinking)
-                calls = ToolStream(tools) if (tools and not ds41) else None
+                # a dialect's splitter sees the token ids as well as the text deltas (DS41 knows its markers by id)
+                split = dialect.stream(thinking, tools) if dialect else ThinkSplitter(thinking)
+                calls = ToolStream(tools) if (tools and not dialect) else None
 
                 def emit(pairs):
                     for kind, x in pairs:
                         yield chunk({"tool_calls": [x]} if kind == "call" else {"content": x})
 
                 def out(pairs):
-                    if ds41:
+                    if dialect:
                         for kind, x in pairs:
                             yield chunk({"tool_calls": [x]}) if kind == "call" else chunk({kind: x})
                         return
@@ -258,12 +252,12 @@ def make_app(engine: Engine) -> FastAPI:
                         continue
                     tok, delta, finish = item
                     n_gen += tok is not None
-                    for c in out(split.push(tok, delta) if ds41 else split.push(delta)):
+                    for c in out(split.push(tok, delta) if dialect else split.push(delta)):
                         yield c
                     if finish:
                         for c in out(split.flush()):
                             yield c
-                        if ds41:
+                        if dialect:
                             if split.calls and finish == "stop":
                                 finish = "tool_calls"
                         elif calls:
@@ -288,9 +282,9 @@ def make_app(engine: Engine) -> FastAPI:
                 n += 1
             if fin:
                 finish = fin
-        if engine.ds41 is not None:
-            msg = engine.ds41.parse(text, thinking, finish)
-            if msg.get("tool_calls"):
+        if dialect:
+            msg = dialect.parse(text, thinking, finish, tools)
+            if msg.get("tool_calls") and finish == "stop":
                 finish = "tool_calls"
             msg = {k: v for k, v in msg.items() if v or k in ("role", "content")}
         else:

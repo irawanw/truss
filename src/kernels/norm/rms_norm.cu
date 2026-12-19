@@ -15,17 +15,34 @@ __global__ void __launch_bounds__(THREADS) rms_kernel(float * __restrict__ x, co
                                                       const float * __restrict__ w, int d, float eps,
                                                       float * __restrict__ y32, half * __restrict__ y16)
 {
+    // the loads of a pass are issued together (HOLD per thread); a row that fits them is not read twice
+    constexpr int HOLD = 8;
+    const bool held = d / 4 <= HOLD * THREADS;
+    float4 hv[HOLD], hg[HOLD];
     const size_t row = blockIdx.x;
     float4 * xr = reinterpret_cast<float4 *>(x + row * d);
     float s = 0.f;
-    for (int i = threadIdx.x; i < d / 4; i += THREADS) {
-        float4 v = xr[i];
-        if (a) {
-            const float4 b = reinterpret_cast<const float4 *>(a + row * d)[i];
-            v.x += b.x, v.y += b.y, v.z += b.z, v.w += b.w;
-            xr[i] = v;
+    for (int i0 = threadIdx.x; i0 < d / 4; i0 += HOLD * THREADS) {
+        float4 b[HOLD];
+#pragma unroll
+        for (int j = 0; j < HOLD; ++j) {
+            const int i = i0 + j * THREADS;
+            if (i >= d / 4) continue;
+            hv[j] = xr[i];
+            if (a) b[j] = reinterpret_cast<const float4 *>(a + row * d)[i];
+            if (held) hg[j] = reinterpret_cast<const float4 *>(w)[i];
         }
-        s += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+#pragma unroll
+        for (int j = 0; j < HOLD; ++j) {
+            const int i = i0 + j * THREADS;
+            if (i >= d / 4) continue;
+            float4 & v = hv[j];
+            if (a) {
+                v.x += b[j].x, v.y += b[j].y, v.z += b[j].z, v.w += b[j].w;
+                xr[i] = v;
+            }
+            s += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+        }
     }
     __shared__ float part[THREADS / 32];
     for (int o = 16; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
@@ -35,14 +52,20 @@ __global__ void __launch_bounds__(THREADS) rms_kernel(float * __restrict__ x, co
 #pragma unroll
     for (int i = 0; i < THREADS / 32; ++i) tot += part[i];   // fixed order: every thread gets the same sum
     const float r = rsqrtf(tot / d + eps);
-    for (int i = threadIdx.x; i < d / 4; i += THREADS) {
-        const float4 v = xr[i], g = reinterpret_cast<const float4 *>(w)[i];
+    const auto emit = [&](int i, const float4 & v, const float4 & g) {
         const float4 o = { v.x * r * g.x, v.y * r * g.y, v.z * r * g.z, v.w * r * g.w };
         if (y32) reinterpret_cast<float4 *>(y32 + row * d)[i] = o;
         if (y16) {
             half2 * h = reinterpret_cast<half2 *>(y16 + row * d) + 2 * i;
             h[0] = __floats2half2_rn(o.x, o.y), h[1] = __floats2half2_rn(o.z, o.w);
         }
+    };
+    if (held) {
+#pragma unroll
+        for (int j = 0; j < HOLD; ++j)
+            if ((int) threadIdx.x + j * THREADS < d / 4) emit(threadIdx.x + j * THREADS, hv[j], hg[j]);
+    } else {
+        for (int i = threadIdx.x; i < d / 4; i += THREADS) emit(i, xr[i], reinterpret_cast<const float4 *>(w)[i]);
     }
 }
 

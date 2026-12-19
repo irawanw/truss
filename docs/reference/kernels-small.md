@@ -128,3 +128,8 @@ window rows (`Stage::accept` -> `blocks::Ple::accept`). `out` must not alias the
 `join(emb [T][d], enorm [d], hn16 [T][hc][d], T, hc, d, eps, out16 [T][hc][2d])`: per stream `[RMSNorm(emb)·enorm |
 hn]`, the eh_proj input (llama-paw `graph_mtp`: `concat(e_norm repeated over streams, h_norm)`). `hn16` is the previous
 hidden state normed per stream and scaled by hnorm (`hc::norm`). One block per token.
+
+## Logit softcap: `kernels/head/softcap.cuh`, `softcap.cu`
+
+`head::softcap(x, n, mult, cap, stream)`: `x = cap * tanh(x * mult / cap)` in place over a logit buffer (Muse Glimmer:
+mult 0.19611613, cap 20).

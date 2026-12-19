@@ -33,5 +33,7 @@ void prepare();
 // The rows [row0, row0 + rows) of the matrix in the original basis (the scales and both Hadamards applied):
 // fp16 [rows][in], ld = in.
 void reconstruct(const Matrix & M, half * w, int row0, int rows, cudaStream_t s);
+// The same rows as int8: round(W[r][c] / row_scale[r]) clamped to +-127; row_scale [rows] belongs to these rows.
+void reconstruct_i8(const Matrix & M, int8_t * w, int row0, int rows, const float * row_scale, cudaStream_t s);
 
 }  // namespace truss::trellis_dense

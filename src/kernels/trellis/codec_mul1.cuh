@@ -15,6 +15,10 @@
 //       __device__ bool loads(int lane) const;
 //       // decode tile `sub` of the load whose word this lane holds in `w`; warp-synchronous (all 32 lanes)
 //       __device__ void tile(uint32_t w, int sub, FragB & f0, FragB & f1) const;
+//       // the same tile as raw codes r with weight = r * RAW_SCALE + RAW_BIAS (before tile's fp16 rounding): a GEMV
+//       // sums r * x in fp32 and applies the two constants once per output (dense/gemv_window.cu)
+//       static constexpr float RAW_SCALE, RAW_BIAS;
+//       __device__ void tile_raw(uint32_t w, int sub, FragB & f0, FragB & f1) const;
 //   };
 #pragma once
 #include "mma.cuh"
@@ -51,6 +55,36 @@ __device__ __forceinline__ void codebook8(uint32_t w0, uint32_t w1, uint32_t w2,
     f0[1] = codebook2(w2, w3);
     f1[0] = codebook2(w4, w5);
     f1[1] = codebook2(w6, w7);
+}
+
+// The fp16 constants of codebook2 (0x1eee, 0xc931) as exact floats, and the raw codes they apply to: 1024 + bytesum,
+// an integer fp16 holds exactly (0x6400 + bytesum is its bit pattern).
+constexpr float RAW_SCALE = 887.f / 131072.f, RAW_BIAS = -10.3828125f;
+
+// the 16 bits of c that start `sh` bits above its lowest bit. Shift up, shift down: the first shift may issue on the
+// multiply-add pipe, a mask would share the integer pipe with the byte sums.
+template <int SH> __device__ __forceinline__ uint32_t window16(uint32_t c)
+{
+    if constexpr (SH == 16) return c >> 16;
+    else {
+        uint32_t up;
+        asm("shl.b32 %0, %1, %2;" : "=r"(up) : "r"(c), "n"(16 - SH));
+        return up >> 16;
+    }
+}
+
+__device__ __forceinline__ half2 raw2(uint32_t x0, uint32_t x1)
+{
+    const uint32_t s1 = __dp4a(x1 * 0x83DCD12Du, 0x01010101u, 0x6400u);
+    const uint32_t s = __dp4a(x0 * 0x83DCD12Du, 0x01010101u, (s1 << 16) + 0x6400u);   // bytesum <= 1020: no carry
+    return *reinterpret_cast<const half2 *>(&s);
+}
+
+// four states of one 32-bit chunk: window m starts SHm bits above the chunk's lowest bit
+template <int SH0, int SH1, int SH2, int SH3> __device__ __forceinline__ void raw4(uint32_t c, FragB & f)
+{
+    f[0] = raw2(window16<SH0>(c), window16<SH1>(c));
+    f[1] = raw2(window16<SH2>(c), window16<SH3>(c));
 }
 
 __device__ __forceinline__ void states8_k4(uint32_t a, uint32_t b, FragB & f0, FragB & f1)
@@ -174,6 +208,28 @@ struct Mul1 {
             mul1_detail::states8_k3(a, b, s2, f0, f1);
         }
     }
+
+    static constexpr float RAW_SCALE = mul1_detail::RAW_SCALE, RAW_BIAS = mul1_detail::RAW_BIAS;
+
+    __device__ __forceinline__ void tile_raw(uint32_t w, int sub, FragB & f0, FragB & f1) const
+    {
+        if constexpr (K == 4) {
+            const uint32_t a = __shfl_sync(0xffffffffu, w, (lane + 31) & 31);
+            mul1_detail::raw4<12, 8, 4, 0>(mul1_detail::fshift(w, a, 16), f0);
+            mul1_detail::raw4<12, 8, 4, 0>(w, f1);
+        } else if constexpr (K == 3) {
+            const uint32_t a = __shfl_sync(0xffffffffu, w, src_a), b = __shfl_sync(0xffffffffu, w, src_b);
+            mul1_detail::raw4<9, 6, 3, 0>(mul1_detail::fshift(b, a, s2 + 12), f0);
+            mul1_detail::raw4<9, 6, 3, 0>(mul1_detail::fshift(b, a, s2), f1);
+        } else {
+            const int base = sub << (K == 1 ? 3 : 4);
+            const uint32_t b = __shfl_sync(0xffffffffu, w, base + src_b), a = __shfl_sync(0xffffffffu, w, base + src_a);
+            const int t = ~(lane << 3);
+            const uint32_t c = mul1_detail::fshift(b, a, K == 1 ? t & 24 : (t & 8) << 1);
+            mul1_detail::raw4<7 * K, 6 * K, 5 * K, 4 * K>(c, f0);
+            mul1_detail::raw4<3 * K, 2 * K, K, 0>(c, f1);
+        }
+    }
 };
 
 // Half-integer rate K = KA + 0.5 (exllamav3 v1.5.1 frac, MASK 0xAAAA; TRACKER #118): a tile is a ring of
@@ -221,6 +277,17 @@ struct Mul1Frac {
             s[4 * g + 3] = (c >> (32 - D3)) & 0xffff;
         }
         mul1_detail::codebook8(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], f0, f1);
+    }
+
+    static constexpr float RAW_SCALE = mul1_detail::RAW_SCALE, RAW_BIAS = mul1_detail::RAW_BIAS;
+
+    __device__ __forceinline__ void tile_raw(uint32_t w, int, FragB & f0, FragB & f1) const
+    {
+#pragma unroll
+        for (int g = 0; g < 2; ++g) {
+            const uint32_t a = __shfl_sync(0xffffffffu, w, wa[g]), b = __shfl_sync(0xffffffffu, w, wb[g]);
+            mul1_detail::raw4<16, 32 - D1, 32 - D2, 32 - D3>(mul1_detail::fshift(b, a, sh[g]), g ? f1 : f0);
+        }
     }
 };
 

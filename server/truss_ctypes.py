@@ -190,7 +190,7 @@ class Model:
         self._logits = np.empty(self.n_vocab, dtype=np.float32)
         self.drafts = lib.truss_drafts(self._m)
         self.slots = lib.truss_slots(self._m)   # TRUSS_SLOTS; n_ctx above is per slot
-        self._emitted = (ctypes.c_int32 * 8)()
+        self._emitted = (ctypes.c_int32 * (self.drafts + 1))()
         self._cur = 0
         # vision bindings are optional (a text-only build still serves); eval_img* raise if they are missing
         self.vision_ok = all(hasattr(lib, k) for k in
@@ -428,12 +428,12 @@ class Model:
         return out.value
 
     def spec_step_s(self, slot: int, nxt: int):
-        n, new, em = ctypes.c_int(), ctypes.c_int32(), (ctypes.c_int32 * 8)()
+        n, new, em = ctypes.c_int(), ctypes.c_int32(), (ctypes.c_int32 * (self.drafts + 1))()
         self._check(self._lib.truss_spec_step_s(self._m, slot, nxt, em, ctypes.byref(n), ctypes.byref(new)))
         return list(em[:n.value]), new.value
 
     def spec_step_sampled_s(self, slot: int, nxt: int, sp: Sampling):
-        n, new, em = ctypes.c_int(), ctypes.c_int32(), (ctypes.c_int32 * 8)()
+        n, new, em = ctypes.c_int(), ctypes.c_int32(), (ctypes.c_int32 * (self.drafts + 1))()
         self._check(self._lib.truss_spec_step_sampled_s(self._m, slot, nxt, ctypes.byref(sp), em, ctypes.byref(n),
                                                         ctypes.byref(new)))
         return list(em[:n.value]), new.value

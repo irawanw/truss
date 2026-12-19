@@ -21,7 +21,7 @@ public:
         const size_t m = sc.mark();
         float * gt = sc.alloc((size_t) T * f_), * up = sc.alloc((size_t) T * f_);
         half * mid = sc.alloc<half>((size_t) T * f_);
-        const Linear::Act a = lin_.quant(in16, T, d_);
+        const Linear::Act a = lin_.quant_for({ w_.gate, w_.up }, in16, T, d_);
         lin_.lin_multi({ { w_.gate, gt }, { w_.up, up } }, a, T);
         ffn::swiglu(gt, up, T * f_, mid, g.s);
         lin_.lin(w_.down, mid, T, out);

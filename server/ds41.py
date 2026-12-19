@@ -27,6 +27,15 @@ def token_id(tok, text: str):
 class Ds41Chat:
     """The DS41 prompt/parse adapter over the server's tokenizer (one per model)."""
 
+    # DeepInfer's sampling_params.py (its evals run at 1.0 / 1.0), with min_p 0.05 on top: the quantized model sampled
+    # junk from its tail ("转基因" inside English reasoning), and llama-server's narrower defaults were the suspect
+    # for the agent's reasoning loops
+    sampling = dict(temperature=1.0, top_p=1.0, top_k=0, min_p=0.05)
+    efforts = {"minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"}
+    think_tag = True   # the prompt opens the reasoning, </think> closes it
+    turn_token = enc.ASSISTANT_SP_TOKEN
+    stop_tokens = ("<｜end▁of▁sentence｜>",)
+
     def __init__(self, tok):
         self.tok = tok
         self.eos = token_id(tok, enc.eos_token)
@@ -59,10 +68,10 @@ class Ds41Chat:
 
     # ------------------------------------------------------------------ reply
 
-    def stream(self, thinking: bool) -> "Ds41Stream":
+    def stream(self, thinking: bool, tools=None) -> "Ds41Stream":
         return Ds41Stream(self, thinking)
 
-    def parse(self, text: str, thinking: bool, finish: str = "stop"):
+    def parse(self, text: str, thinking: bool, finish: str = "stop", tools=None):
         """The finished reply as an OpenAI message dict (non-streaming path)."""
         mode = "thinking" if thinking else "chat"
         if finish != "length":

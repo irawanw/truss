@@ -17,9 +17,9 @@ constexpr int TD_MAX_N = 32;         // columns per call (the widest verify wind
 constexpr int TD_MAX_ITEM_SLICES = 160;   // k slices per gemv item: the A stage stays <= 41 KB at n = 8
 
 // gemv block geometry: WK warps split an item's k slices, each warp owns WNT adjacent 16-column tiles, PF k slices
-// of weights in flight per warp, fp16 accumulators folded to fp32 every FOLD slices.
+// of weights in flight per warp.
 struct Geom {
-    static constexpr int WK = 8, WNT = 4, PF = 4, FOLD = 2;
+    static constexpr int WK = 8, WNT = 4, PF = 4;
     static constexpr int THREADS = WK * 32;
     static constexpr int COLS = WNT * 16;
 };
@@ -45,6 +45,7 @@ struct List {
     int n = 0;                      // batch columns 1..TD_MAX_N
     int items = 0;                  // total gemv items
     int out_rows = 0;               // total output rows (the output row stride)
+    int sx_at = 0;                  // shared-memory word of the row sums of A (set by matvec)
     bool direct = false;            // rows > 16: read A from L2 instead of staging n x cols in shared memory
 };
 

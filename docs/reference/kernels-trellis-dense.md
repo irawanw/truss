@@ -88,13 +88,9 @@ divided by the matrix's `in`, **rounded down to 128 rows** (`Linear::lin_trellis
 chunk, and an unrounded count (e.g. 6553 for `in` 1280) started the next chunk off the tile grid (CUDA misaligned
 address, DS41 E14 10-20).
 
-**Why fp16 and not int8 for the prompt path.** The engine's int8 GEMM (`dense::q8_gemm`) needs the weights in the
-Q8_0 layout (int8 with one fp16 scale per 32 weights); the trellis reconstruction produces a continuous fp16 matrix,
-and the per-row scale tqLLM uses does not fit that layout. Reconstructing straight into Q8_0 blocks would need a
-per-32-block reduction over the reconstructed rows (tqLLM's kernel keeps the whole 128x128 tile in shared memory, so
-it could do it, at the cost of a second pass over the tile). The fp16 path was chosen: it is exact with respect to
-the reconstructed weights, needs no extra kernel, and the prompt path is not the decode wall (the dense prompt GEMM
-is 3x faster in int8, which Phase C can revisit if prefill becomes the wall).
+**Int8 rows (`reconstruct_i8`).** The same kernel as `reconstruct`, writing `round(W / row_scale)` as int8, with one scale per
+row. `Linear` computes a matrix's row scales in its first int8 pass and keeps them. The fp16 path is exact for the
+reconstructed weights and stays the default; a family opts into int8 (engine-blocks.md, "Int8 prompt passes").
 
 ## Scratch and memory
 

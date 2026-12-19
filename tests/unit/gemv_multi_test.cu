@@ -7,6 +7,8 @@
 #include "core/cuda_check.h"
 #include "kernels/dense/q8_gemm.cuh"
 
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -218,7 +220,7 @@ bool f32_group(const char * name, int in, std::vector<int> outs, std::mt19937 & 
 // W8A16 (fp16 activations): q8_gemv_multi_a16 against an fp64 reference, row- and fusion-invariance, 4-row time
 bool a16_group(const char * name, int in, std::vector<int> outs, std::mt19937 & g)
 {
-    const int n = (int) outs.size(), R = dense::GEMV_ROWS;
+    const int n = (int) outs.size(), R = dense::GEMV_ROWS_A16;
     std::vector<Mat> ms;
     for (int o : outs) ms.push_back(make(in, o, g));
     std::vector<half> x((size_t) R * in);
@@ -231,6 +233,29 @@ bool a16_group(const char * name, int in, std::vector<int> outs, std::mt19937 & 
     for (int i = 0; i < n; ++i) TRUSS_CUDA(cudaMalloc(&dy[i], (size_t) R * outs[i] * 4));
     std::vector<const dense::Q8Matrix *> Ws(n);
     for (int i = 0; i < n; ++i) Ws[i] = &ms[i].W;
+    std::vector<double> xd(x.size());
+    for (size_t i = 0; i < x.size(); ++i) xd[i] = __half2float(x[i]);
+    std::vector<std::vector<double>> want(n);   // [matrix][row][out]: the same reference for every row count
+    for (int i = 0; i < n; ++i) {
+        want[i].resize((size_t) R * outs[i]);
+        std::atomic<int> next{ 0 };
+        std::vector<std::thread> pool;
+        for (int w = 0; w < 12; ++w)
+            pool.emplace_back([&] {
+                for (int o; (o = next.fetch_add(1)) < outs[i];)
+                    for (int t = 0; t < R; ++t) {
+                        double ref = 0;
+                        for (int b = 0; b < in / 32; ++b) {
+                            double s = 0;
+                            for (int j = 0; j < 32; ++j)
+                                s += (double) ms[i].q[(size_t) o * in + b * 32 + j] * xd[(size_t) t * in + b * 32 + j];
+                            ref += s * __half2float(ms[i].d[(size_t) o * (in / 32) + b]);
+                        }
+                        want[i][(size_t) t * outs[i] + o] = ref;
+                    }
+            });
+        for (auto & p : pool) p.join();
+    }
     double worst = 0;
     bool invariant = true;
     std::vector<std::vector<float>> row0(n);
@@ -245,13 +270,7 @@ bool a16_group(const char * name, int in, std::vector<int> outs, std::mt19937 & 
             double e = 0, r = 0;
             for (int t = 0; t < rows; ++t)
                 for (int o = 0; o < outs[i]; ++o) {
-                    double ref = 0;
-                    for (int b = 0; b < in / 32; ++b) {
-                        double s = 0;
-                        for (int j = 0; j < 32; ++j)
-                            s += (double) ms[i].q[(size_t) o * in + b * 32 + j] * __half2float(x[(size_t) t * in + b * 32 + j]);
-                        ref += s * __half2float(ms[i].d[(size_t) o * (in / 32) + b]);
-                    }
+                    const double ref = want[i][(size_t) t * outs[i] + o];
                     const double v = y[(size_t) t * outs[i] + o];
                     e += (v - ref) * (v - ref), r += ref * ref;
                 }
@@ -316,6 +335,8 @@ int main()
     ok &= a16_group("shexp down", 640, { 2560 }, g);
     ok &= a16_group("out-proj", 6144, { 2560 }, g);
     ok &= a16_group("lm head", 2560, { 248320 }, g);
+    ok &= a16_group("dflash2 ffn", 6656, { 19968, 19968 }, g);
+    ok &= a16_group("dflash2 down", 19968, { 6656 }, g);
     ok &= f32_group("router+hint", 2560, { 512, 512, 1 }, g);
     ok &= f32_group("router", 2560, { 512, 1 }, g);
     std::printf("%s\n", ok ? "PASS" : "FAIL");

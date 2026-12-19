@@ -126,7 +126,7 @@ One `truss_model` = one model file, one sequence, on the current CUDA device (`C
 | function | contract |
 |---|---|
 | `truss_open(gguf, n_ctx, max_chunk, expert_usage)` | load (architecture must be `qwen4exp`); NULL on error. `max_chunk` rounded down to a multiple of 4. `expert_usage`: NULL or a usage file (`ExpertStore::load_usage`) for the hot set |
-| `truss_default_params()`, `truss_open_params(gguf, &params)` | every load option: `n_ctx`, `max_chunk`, `expert_usage`, `mtp` (draft block GGUF → speculative decoding), `drafts` (1..7), `cpu_dir` / `cpu_share` / `cpu_threads` (CPU tier). `truss_open` = defaults + its three arguments |
+| `truss_default_params()`, `truss_open_params(gguf, &params)` | every load option: `n_ctx`, `max_chunk`, `expert_usage`, `mtp` (draft block GGUF → speculative decoding), `drafts` (1..15, at most the family's window - 1), `cpu_dir` / `cpu_share` / `cpu_threads` (CPU tier). `truss_open` = defaults + its three arguments |
 | `truss_spec_step(m, next, emitted, &n, &new_next)` | one greedy speculative round after `next`: drafts, one verify pass, accept the matching prefix; appends `emitted[0..n)` (`next` first, then the accepted drafts) and returns the greedy token after them. Output equals plain greedy decoding. Near n_ctx it falls back to one plain step |
 | `truss_drafts(m)` | drafts per round (0: no MTP) |
 | `truss_set_option(m, name, value)` | a runtime knob, between calls (no call running on any slot): `drafts` (1 .. the open value; the buffers keep the open size) and the decode-tier knobs `skip_weight`, `tail_skip`, `pcie_frac`, `hint_k`, `hint_min_rows`, `adapt_every`, `adapt_swaps`, `adapt_min`, `adapt_decay` (`MoeExec::set_option` on every stage via `Pipeline::set_moe_option`; it drains the driver first). -1 for any other name: those are load-time. Used by `tools/tk-bench/arms.py` (many arms on one load) |
@@ -190,6 +190,13 @@ last `penalty_last_n` tokens (default 64, llama-server's and Strata's) of the en
 `penalty_last_n` −1, every token this request generated (vLLM's rule, which Qwen's `presence_penalty` 0-2 advice
 assumes), capped at 4,096. Tested by `tests/server/penalty_history_test.py` (host, a fake model checks the history
 at every call, plain and speculative, both rules).
+**Chat dialects.** `engine.dialect` is None for a model served through its template and the generic parsers, or an object for a
+model with its own format: `server/ds41.py` (DeepSeek-V4.1) and `server/muse.py` (Muse Glimmer, ported from Basalt).
+It has `prompt()`, `stream()` and `parse()`, and the attributes `sampling` (request defaults), `efforts` (reasoning effort
+names to the model's), `think_tag`, `turn_token` (where the prompt-end checkpoint goes) and `stop_tokens`. `app.py`,
+`engine.py` and `generate.py` use only this interface. A GGUF without a template takes `chat_template.jinja` from the
+tokenizer's folder.
+
 **DeepSeek-V4.1 (`server/ds41.py`, `server/encoding.py`).** The GGUF has no chat template: when
 `general.architecture == "deepseek41"` (`engine.py`) the prompt and the reply go through DeepSeek's **official**
 V4.1 encoder, vendored verbatim as `server/encoding.py` (MIT, stdlib only, from

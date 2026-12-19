@@ -36,6 +36,7 @@ void apply_env(Options & o)
     f("TRUSS_SPLIT_MS_ROW", m.split_ms_row);
     f("TRUSS_KV_LEND", o.kv_lend);             // E6
     f("TRUSS_PREFILL_ROWS", o.prefill_rows);
+    f("TRUSS_PREFILL_INT8", o.int8_prefill);   // 0: fp16 prompt GEMMs
     f("TRUSS_KV_INT8", o.kv_int8);             // Strata's int8 KV
     if (const char * e = std::getenv("TRUSS_ACT"))   // dense activations: fp16 (W8A16, KL 0.040) or else q8_1 (0.065)
         o.act = std::string(e) == "fp16" ? blocks::Activations::FP16 : blocks::Activations::Q8_1;

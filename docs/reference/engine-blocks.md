@@ -47,11 +47,22 @@ drafter defers its commit to the next `draft()`. `select()` inside the last stag
 | `ffn_dense.h` | `DenseFfn`: SwiGLU (gate + up in one launch at decode rows) | - |
 | `shortconv.h/.cu` | `ShortConv`: in_proj -> B*x causal depthwise conv -> C* -> out_proj | conv rows; snapshot + window rows (`tail_rows`) |
 | `attn_gqa.h/.cu` | `AttnGqa`: q/k/v, per-head norm + rope + cache write, dense causal GQA (kernels/attn/gqa) | K/V (positional) |
+| `attn_gated_gqa.h/.cu` | `AttnGatedGqa`: q/k/v/gate, scaleless q/k norm, optional rope, sliding window or full view, sigmoid output gate (kernels/attn/gated_gqa) | K/V: full = positional, window = ring (checkpointed) |
 | `attn_ds41.h/.cu` | `AttnDs41`: DeepSeek-V4.1 attention (q LoRA, shared latent kv = key and value, window 128 + compressed top-512, sinks, inverse rope, grouped output LoRA: decode rows with fp16 activations `dense::q8_gemv_grouped_a16` (10-22, `TRUSS_DS41_WOA_GEMV=0`: the old paths), else one wo_a of T x 8 rows + `pick_groups` / the grouped GEMM); KV sources compress (ratio 1 projection, ratio 2 gated pooling) into the compressed cache + fp32 index keys; index sources score and select (`IDX_ROWS` = 64 rows at a time), the candidate source also picks 2,048 blocks of 8; consumers get source pointers (`set_sources`); the spill `sparse_attn` is v5 (`sparse_attn_tc_16w`, 32 heads per CTA, 16 warps, S split over the reduction) by default, else v4 (`sparse_attn_tc_h32`, 32 heads, 8 warps) under `TRUSS_DS41_ATTN_TC=3`, v3 (`sparse_attn_tc_async`, cp.async key double buffer) under `=2`, v2 (`sparse_attn_tc`) under `=1`; `alloc()` for tests without a stage. Gate: `ds41_attn_parity` (#177) | window ring (256 rows); KV sources: compressed cache, index keys (positional), ratio-2 raw rings; chunk top-k / candidates on the source |
 | `attn_ds41.h/.cu` (the tail prefill) | `forward(..., int row_off = 0, int clip = 0)`: the layer's rows are the chunk's rows `[row_off, row_off + T)` ✓ (the tail prefill ✓, `TRUSS_TAIL_PREFILL` ✓) → the chunk's top-k is read at the shifted row ✓; `clip` is the sliding window's first position ✓ (the chunk's start ✓ — the rows before it were not written into the ring ✓ and their slots hold stale data ✓) → `SparseAttnArgs::row_off` / `::clip` ✓ (all five kernels ✓) | the ring write keeps the shifted positions ✓ |
 | `engram.h/.cu` | `Engram`: DeepSeek-V4.1 n-gram lookup at its layers (before attention): host hash of the 2-4-grams over the compressed vocab (24 row ids per token), int4 rows by a pread pool (16 threads) into pinned memory, `engram_dequant_q4` -> wkv (Q8_0) -> `engram_gate` per copy. v1 syncs the stream before reusing the pinned rows. Gate: `ds41_engram_parity` (#178) | last 3 committed tokens (`commit`; checkpointed) |
 | `hc_sinkhorn.h` | `HcSinkhorn`: DeepSeek-V4 mHC around one sub-block (`mix` -> [T][24] coef, `collapse`, `post` in place; coef row stride per call, residual stride from the dims) | - |
 | `moe.h/.cu` | `Moe`: router (fp32) + routed experts through `runtime::MoeExec` + optional shared expert (gated when `shexp_gate_inp` exists, else plain: DeepSeek); routing rule (`RouteFn`: softmax / sigmoid+bias / `route_sqrtsoftplus_bias`), `MoeDims::swiglu_limit` (shared expert clamp) and `route_scale` (routed x scale, `ffn::scaled_add`) are parameters | - (residency is the runtime's) |
+
+**Int8 prompt passes (`Linear::set_int8_prefill(min_rows)`).** An opt-in per family, for trellis matrices and passes of
+at least `min_rows` rows: `reconstruct_i8` writes int8 weights, `quant8` turns the input into an `Act8` (int8 rows, plus
+the outlier channels in fp32), `lin_trellis8` multiplies. The `Act8` of one input serves every matrix that reads it.
+`set_int8_wide(T)` gives one matrix 1,024 outlier channels through a small fp16 GEMM; Muse uses it for `ffn_down`. It is an
+approximation, so a family turns it on only after a KL test. `Options::int8_prefill` (`TRUSS_PREFILL_INT8=0`) turns it off.
+
+**Verify windows.** `Family::max_spec_rows()` is the widest window the family's decode kernels take (default 8, Muse 16),
+and `Family::round_cost(rows)` the time of a round; a family that states the cost gets each round's width chosen from the
+drafts' confidence. `Drafter::flush / park / unpark` are no-ops unless a drafter overrides them.
 
 **The weight formats.** `Linear` picks the kernel by the weight's format: Q8_0 (repacked at upload, `dense::q8_gemv` /
 `q8_gemm`), F32 (cuBLAS SGEMM or the row-invariant `f32_gemv`) and trellis (PAW X3.1 mul1 tiles: the window GEMV at

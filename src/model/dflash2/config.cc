@@ -71,8 +71,9 @@ Config Config::from_gguf(const gguf::File & f)
         throw std::runtime_error("dflash2 config: selector lattice does not fit the hidden size");
     if (c.target_layers.empty()) throw std::runtime_error("dflash2 config: target_layers is empty");
 
-    if (const auto * v = f.get("tokenizer.ggml.tokens")) c.n_vocab = (int) std::get<std::vector<std::string>>(*v).size();
-    if (c.n_vocab <= 0) throw std::runtime_error("dflash2 config: no tokenizer.ggml.tokens to size the vocabulary");
+    if (k.has("vocab_size")) c.n_vocab = k.i("vocab_size");
+    else if (const auto * v = f.get("tokenizer.ggml.tokens")) c.n_vocab = (int) std::get<std::vector<std::string>>(*v).size();
+    if (c.n_vocab <= 0) throw std::runtime_error("dflash2 config: no vocab_size or tokenizer.ggml.tokens to size the vocabulary");
     if (const auto * v = f.get("tokenizer.ggml.mask_token_id")) c.mask_id = (int) std::get<int64_t>(*v);
     else throw std::runtime_error("dflash2 config: tokenizer.ggml.mask_token_id missing");
     return c;

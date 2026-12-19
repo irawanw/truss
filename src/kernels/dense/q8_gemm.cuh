@@ -57,6 +57,9 @@ void q8_gemm_grouped(const Q8Matrix & W, int G, const int8_t * xq, const half * 
 
 // q8_gemm for a few rows (decode, rows <= GEMV_ROWS): one warp per output, reads each weight once. Same numerics.
 constexpr int GEMV_ROWS = 8;
+// the most rows of q8_gemv_a16 / q8_gemv_multi_a16 on the tensor cores: 9..16 rows still read each weight once. A
+// row's result does not depend on the row count. Families opt in (blocks::Linear::set_a16_rows).
+constexpr int GEMV_ROWS_A16 = 16;
 void q8_gemv(const Q8Matrix & W, const int8_t * xq, const half * xd, int rows, float * y, cudaStream_t stream);
 
 // y fp32 [rows][out] = W x for fp32 W [out][in] (ggml [in, out]), x [rows][in]; in % 128 == 0. One warp per output,

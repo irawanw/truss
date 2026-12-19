@@ -58,7 +58,7 @@ The TQ3 file omits both keys, so the same 128 applies.
 ## code
 
 `src/model/dflash2/`: `config.h`, `config.cc` (hparams), `weights.h`, `weights.cc` (bindings; K-quants become
-`Q8HostTensor`), `kernels.h`, `kernels.cu` (q/k norm + NEOX rope, conv pair, non-causal attention), `drafter.h`,
+`Q8HostTensor`), `kernels.h`, `kernels.cu` (q/k norm + NEOX rope, conv pair), `drafter.h`,
 `drafter.cu` (encoder, K/V injection, decoder block, selector lattice, state/checkpoints). The target side is
 `src/model/dense_hybrid/model.cu` (`StageModel` implements `dflash2::Target`).
 
@@ -122,3 +122,32 @@ Per `src/models/dflash.cpp:430-580`:
   `dense_hybrid` (layers 6/20/34/48/62), not globals.
 - The TQ3 file lacks the rope section keys; `n_rot` is the head dim **128** (`rope.dimension_sections` is not `n_rot`).
 - Reference draft tokens: llama-paw can run only the `Q4_K_M` stock twin, not this TQ3 file.
+
+## Second target: Muse Glimmer 1.5 (2026-12-20)
+
+`Muse-Glimmer-1.5-30B-assistant`, packed by `tools/tk-pack/muse_dflash2.py`: d 6656, FFN 19,968, block 16, rope base 5e5,
+`target_layers` [2, 14, 26, 38, 50], mask id 201818. What changed in the shared code:
+
+- `dflash.vocab_size` sizes the vocabulary; without it the length of `tokenizer.ggml.tokens` does, as before.
+- The selector tables may be Q8_0 (any rank divisible by 32) or Q4_K (rank 256); any other type throws at load.
+- The taps hold one pass, `[n_tap][max(prompt chunk, verify window)][d_model]`, not the whole context.
+
+Known limit: the top-K merge and the chain walk run on the host.
+
+## Draft round on the GPU
+
+- **Attention** is `attn::gated_gqa_attention` with `GatedGqaShape::block` (no gate): the block's own K/V are written to
+  cache rows `pos .. pos + B - 1` first, which the next commit overwrites.
+- **Cache**: every layer is a 2,048 window, so a slot's K/V is a ring of window + block rows (or the context + block, when
+  that is smaller), and a checkpoint copies only the ring.
+- **Loading**: `open_pack` (weights.h) binds a drafter file and checks vocabulary, width and target layers.
+- **Tests**: `gated_gqa_test`, cases `block` and `block8`.
+- **Products**: Q/K/V in one launch; the context's K/V of all layers in launches of up to `dense::MULTI_MAX` matrices.
+- **Head** and top-K run on rows `1 .. B - 1` only (row 0 is the anchor). `topk_kernel` keeps each 4,096-id chunk's best
+  `selector_top_k` logits; `selector()` merges them on the host and walks the chain.
+- **Confidence**: `draft_confidence()` gives each draft's softmax share among its position's candidates. A family that
+  states `Family::round_cost(rows)` gets each round's width from it (`varlen_pick`, pipeline_slots.cu). Muse states it;
+  without it every draft is verified. `TRUSS_DSPARK_VARLEN=0/1` overrides.
+- **Window**: up to `Family::max_spec_rows()` rows (Muse 16, others 8): up to 15 drafts (`DRAFTS_MAX`).
+- Greedy tokens must equal the plain run's: `~/muse_glimmer_15/scripts/df_bench.sh` prints `same` / `DIFFERENT`.
+- Tried and dropped: Basalt's candidate tree. Replayed on real scores at our round cost it gave -2% to +4%.

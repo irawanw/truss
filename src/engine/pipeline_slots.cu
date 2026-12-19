@@ -15,37 +15,26 @@ namespace truss::engine {
 
 namespace {
 
-// the confidence-scheduled verify (the DeepInfer recipe, item 8b): off by default.
-bool varlen_on()
+// The confidence-scheduled verify (the DeepInfer recipe, item 8b): on for a family that states its round cost
+// (Family::round_cost); TRUSS_DSPARK_VARLEN=0/1 overrides, TRUSS_VARLEN_C0 / _C1 replace the cost by c0 + c1 * drafts.
+bool varlen_on(const Family & fam)
 {
-    static const bool on = [] {
-        const char * e = std::getenv("TRUSS_DSPARK_VARLEN");
-        return e && std::atoi(e) != 0;
-    }();
-    return on;
+    static const char * e = std::getenv("TRUSS_DSPARK_VARLEN");
+    return e ? std::atoi(e) != 0 : fam.round_cost(1) > 0.f;
 }
 
-// the cost of a verify pass with n+1 verified rows, in ms: cost(n) = c0 + c1 * n (measured in item 8a)
-void varlen_cost(double & c0, double & c1)
+// the time of a round that verifies `rows` rows, any unit (only ratios matter); 0: unknown
+double round_cost(const Family & fam, int rows)
 {
-    static const double k0 = [] {
-        const char * e = std::getenv("TRUSS_VARLEN_C0");
-        return e ? std::atof(e) : 0.0;
-    }();
-    static const double k1 = [] {
-        const char * e = std::getenv("TRUSS_VARLEN_C1");
-        return e ? std::atof(e) : 0.0;
-    }();
-    c0 = k0;
-    c1 = k1;
+    static const char * e0 = std::getenv("TRUSS_VARLEN_C0"), * e1 = std::getenv("TRUSS_VARLEN_C1");
+    static const double c0 = e0 ? std::atof(e0) : 0.0, c1 = e1 ? std::atof(e1) : 0.0;
+    return c1 > 0.0 ? c0 + c1 * (rows - 1) : fam.round_cost(rows);
 }
 
-// the prefix n that maximizes (1 + sum cumprod(p)_1..n) / cost(n); returns nw if the model has no confidence
-int varlen_pick(const float * p, int cn, int nw, int & nw_drafted)
+// the prefix n that maximizes (1 + sum cumprod(p)_1..n) / cost(n + 1 rows); returns nw if the model has no confidence
+int varlen_pick(const Family & fam, const float * p, int cn, int nw, int & nw_drafted)
 {
-    double c0 = 0, c1 = 0;
-    varlen_cost(c0, c1);
-    if (!p || cn <= 0 || c1 <= 0) return nw;
+    if (!p || cn <= 0 || round_cost(fam, 1) <= 0.0) return nw;
     double cum = 1.0, toks = 1.0, best = -1.0;
     int best_n = nw;
     for (int n = 0; n <= nw; ++n) {
@@ -53,7 +42,7 @@ int varlen_pick(const float * p, int cn, int nw, int & nw_drafted)
             cum *= p[std::min(n - 1, cn - 1)];
             toks += cum;
         }
-        const double val = toks / (c0 + c1 * n);
+        const double val = toks / round_cost(fam, n + 1);
         if (val > best) {
             best = val;
             best_n = n;
@@ -335,10 +324,10 @@ int Pipeline::round(int slot, int32_t next, int nd, int32_t * win, float * logit
             inject_fault("round-draft", slot);
             nw = m_->draft(next, pos, nd, win + 1, ds, rope_delta);
         }
-        if (varlen_on()) {   // the confidence-scheduled verify: only the prefix the schedule pays for
+        if (varlen_on(fam_)) {   // the confidence-scheduled verify: only the prefix the schedule pays for
             int cn = 0, nw_drafted = nw;
             const float * p = m_->draft_confidence(&cn);
-            const int nw_sel = varlen_pick(p, cn, nw, nw_drafted);
+            const int nw_sel = varlen_pick(fam_, p, cn, nw, nw_drafted);
             nw_sel_ = nw_sel;
             nw_drafted_ = nw_drafted;
             logged_ = true;
