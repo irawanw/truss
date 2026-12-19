@@ -238,11 +238,15 @@ class EngineGenerate:
                             break
                         if not greedy and sp.penalized:
                             sp.set_history(counted())   # before nxt; the engine adds nxt and the drafts per row
-                        emitted, after = (self.call(slot, self.model.spec_step, nxt) if greedy
-                                          else self.call(slot, self.model.spec_step_sampled, nxt, sp))
+                        if greedy and self.batch and self.batch.rows and self.batch.spec:
+                            emitted, after = self.batch.spec_step(slot.idx, nxt)
+                            slot.pos = self.model.position_s(slot.idx)   # what Engine.call does after any engine call
+                        else:
+                            emitted, after = (self.call(slot, self.model.spec_step, nxt) if greedy
+                                              else self.call(slot, self.model.spec_step_sampled, nxt, sp))
                         rounds.append((len(slot.cached) - n_prompt, list(emitted), after))   # stop diagnosis
                         slot.cached += emitted
-                        drafted += self.model.drafts
+                        drafted += max(0, len(emitted) - 1)
                         accepted += len(emitted) - 1
                         pending, nxt = emitted, after
                         n_rounds += 1

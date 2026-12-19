@@ -19,6 +19,10 @@
 // ggml/src/ggml-cuda/paw-x3.cu (MIT, exllamav3 lineage). The MIT notice of the original applies to this file.
 #include "kernels/trellis/dense/plan.hpp"
 
+#include "core/cuda_check.h"
+
+#include <cstdio>
+
 #include "kernels/trellis/codec_mul1.cuh"
 #include "kernels/trellis/hadamard.cuh"
 #include "kernels/trellis/mma.cuh"
@@ -98,11 +102,14 @@ __global__ void td_out(List L)
 // NB = batch halves of 8 columns (1: n <= 8, 2: n <= 16); every half gets its own mma on the same decoded tile.
 
 // Shared memory of one gemv block: the A stage (n rows, padded stride) or the k-split reduction, whichever is larger.
+// The reduce needs 8*NB rows (its row is 8h + q2), not TD_MAX_N, so n<=8 uses half the shared memory it used to.
 __host__ __device__ constexpr int a_stride(int k_slices) { return k_slices * 8 + 4; }
-inline size_t gemv_smem(int n, int k_slices)
+__host__ __device__ constexpr int red_rows(int n) { return (n + 7) / 8 * 8; }
+inline size_t gemv_smem(int n, int k_slices, bool direct)
 {
+    const size_t red = (size_t) Geom::WK * red_rows(n) * Geom::COLS * 4;
+    if (direct) return red;
     const size_t a = (size_t) n * a_stride(k_slices) * 4;
-    const size_t red = (size_t) Geom::WK * TD_MAX_N * Geom::COLS * 4;
     return a > red ? a : red;
 }
 
@@ -163,7 +170,7 @@ __device__ __forceinline__ void td_item(const List & L, int item)
     // warp read hit 32 distinct banks.
     extern __shared__ __align__(16) uint32_t td_smem[];
     const int a_words = k_slices * 8, as = a_stride(k_slices);
-    {
+    if (!L.direct) {
         const uint4 * src = reinterpret_cast<const uint4 *>(P.A) + (size_t) kp * a_words / 4;
         for (int idx = threadIdx.x; idx < L.n * a_words / 4; idx += G::THREADS) {
             const int r = idx / (a_words / 4), c = idx % (a_words / 4);
@@ -177,7 +184,9 @@ __device__ __forceinline__ void td_item(const List & L, int item)
 #pragma unroll
     for (int h = 0; h < NB; ++h) {
         r_ok[h] = r0 + 8 * h < L.n;
-        As[h] = td_smem + (r0 + 8 * h) * as + warp * chunk * 8 + (lane & 3);
+        As[h] = L.direct ? reinterpret_cast<const uint32_t *>(P.A) + (size_t) (r0 + 8 * h) * (L.cols / 2) +
+                               (size_t) kp * k_slices * 8 + warp * chunk * 8 + (lane & 3)
+                         : td_smem + (r0 + 8 * h) * as + warp * chunk * 8 + (lane & 3);
     }
 
     const Codec codec(lane);
@@ -259,7 +268,8 @@ __device__ __forceinline__ void td_item(const List & L, int item)
 
     // k-split warps summed in fixed order through shared memory (reusing the A stage): red[warp][row][column]
     __syncthreads();
-    auto red = reinterpret_cast<float (*)[TD_MAX_N][G::COLS]>(td_smem);
+    float * red = reinterpret_cast<float *>(td_smem);
+    const int nr = red_rows(L.n);
     {
         const int g = lane >> 2, q2 = 2 * (lane & 3);
 #pragma unroll
@@ -269,8 +279,8 @@ __device__ __forceinline__ void td_item(const List & L, int item)
 #pragma unroll
                 for (int f = 0; f < 2; ++f) {
                     const int col = t * 16 + f * 8 + g;
-                    red[warp][8 * h + q2 + 0][col] = acc[t][h][f].x;
-                    red[warp][8 * h + q2 + 1][col] = acc[t][h][f].y;
+                    red[((size_t) warp * nr + 8 * h + q2 + 0) * G::COLS + col] = acc[t][h][f].x;
+                    red[((size_t) warp * nr + 8 * h + q2 + 1) * G::COLS + col] = acc[t][h][f].y;
                 }
     }
     __syncthreads();
@@ -279,7 +289,7 @@ __device__ __forceinline__ void td_item(const List & L, int item)
         const int r = idx / G::COLS, c = idx % G::COLS;
         float sum = 0.0f;
 #pragma unroll
-        for (int j = 0; j < G::WK; ++j) sum += red[j][r][c];
+        for (int j = 0; j < G::WK; ++j) sum += red[((size_t) j * nr + r) * G::COLS + c];
         out[(size_t) r * P.rows + c] = sum;
     }
 
@@ -293,8 +303,8 @@ __global__ __launch_bounds__(Geom::THREADS) void td_gemv(List L)
     for (int item = blockIdx.x; item < L.items; item += gridDim.x) td_item<Codec, NB>(L, item);
 }
 
-// One gemv launch with NB batch halves; the resident grid is sized once per device (the occupancy and the shared
-// memory opt-in are per device: a stage may run on either GPU).
+// One gemv launch with NB batch halves; the resident grid is sized once per device (the occupancy is per device: a
+// stage may run on either GPU). The shared-memory opt-in happens in prepare(), outside any CUDA-graph capture.
 template <class Codec, int NB>
 void gemv_launch(const List & L, size_t smem, cudaStream_t s)
 {
@@ -304,8 +314,7 @@ void gemv_launch(const List & L, size_t smem, cudaStream_t s)
     cudaGetDevice(&dev);
     if (dev < 0 || dev >= MAX_DEV) dev = 0;
     if (!resident[dev]) {
-        const size_t most = gemv_smem(8 * NB, TD_MAX_ITEM_SLICES);   // NB = 2: above the 48 KB default
-        cudaFuncSetAttribute(td_gemv<Codec, NB>, cudaFuncAttributeMaxDynamicSharedMemorySize, int(most));
+        const size_t most = gemv_smem(8 * NB, TD_MAX_ITEM_SLICES, NB > 2);
         int b = 1, sms = 1;
         cudaOccupancyMaxActiveBlocksPerMultiprocessor(&b, td_gemv<Codec, NB>, Geom::THREADS, most);
         cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
@@ -323,19 +332,62 @@ inline int warp_blocks(const List & L, bool in)
 
 // The three launches. Every part of L must use the codec (the dispatcher splits mixed lists).
 template <class Codec>
-void matvec_codec(const List & L, const half * x, cudaStream_t s)
+void matvec_codec(const List & L0, const half * x, cudaStream_t s)
 {
-    if (L.count == 0 || L.items == 0) return;
+    if (L0.count == 0 || L0.items == 0) return;
+    List L = L0;
+    // rows > 16 read A from L2: staging n x cols would be 164 KB at 32 rows x 160 slices (over the block limit)
+    L.direct = L.n > 16;
     td_had_in<<<warp_blocks(L, true), 256, 0, s>>>(L, x);
     int ks_max = 0;
     for (int i = 0; i < L.count; ++i) ks_max = max(ks_max, L.cols / 16 / L.p[i].kparts);
-    const size_t smem = gemv_smem(L.n, ks_max);
-    if (L.n > 8) gemv_launch<Codec, 2>(L, smem, s);
+    const size_t smem = gemv_smem(L.n, ks_max, L.direct);
+    if (L.n > 16) gemv_launch<Codec, 4>(L, smem, s);   // 17..32 rows: four batch halves, one decode per tile
+    else if (L.n > 8) gemv_launch<Codec, 2>(L, smem, s);
     else gemv_launch<Codec, 1>(L, smem, s);
     td_out<<<warp_blocks(L, false), 256, 0, s>>>(L);
+    const cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess)
+        std::fprintf(stderr, "matvec n=%d direct=%d ks_max=%d smem=%zu: %s\n", L.n, (int) L.direct, ks_max, smem,
+                     cudaGetErrorString(e));
 }
 
 }  // namespace
+
+// Host, outside any capture: opt each instantiation's dynamic shared memory in. Called once per stage at upload;
+// cudaFuncSetAttribute is a global-state change and is illegal inside a stream capture (the decode graph).
+namespace {
+template <class Codec, int NB> void opt_in()
+{
+    const size_t most = gemv_smem(8 * NB, TD_MAX_ITEM_SLICES, NB > 2);
+    const cudaError_t rc =
+        cudaFuncSetAttribute(td_gemv<Codec, NB>, cudaFuncAttributeMaxDynamicSharedMemorySize, int(most));
+    if (rc != cudaSuccess) std::fprintf(stderr, "opt_in NB=%d most=%zu: %s\n", NB, most, cudaGetErrorString(rc));
+}
+template <template <int> class Family> void opt_in_rates()
+{
+    opt_in<Family<1>, 1>();
+    opt_in<Family<1>, 2>();
+    opt_in<Family<1>, 4>();
+    opt_in<Family<2>, 1>();
+    opt_in<Family<2>, 2>();
+    opt_in<Family<2>, 4>();
+    opt_in<Family<3>, 1>();
+    opt_in<Family<3>, 2>();
+    opt_in<Family<3>, 4>();
+    opt_in<Family<4>, 1>();
+    opt_in<Family<4>, 2>();
+    opt_in<Family<4>, 4>();
+}
+}  // namespace
+
+void prepare()
+{
+    opt_in_rates<Mul1>();
+    opt_in<Mul1Frac<1>, 1>(), opt_in<Mul1Frac<1>, 2>(), opt_in<Mul1Frac<1>, 4>();
+    opt_in<Mul1Frac<2>, 1>(), opt_in<Mul1Frac<2>, 2>(), opt_in<Mul1Frac<2>, 4>();
+    opt_in<Mul1Frac<3>, 1>(), opt_in<Mul1Frac<3>, 2>(), opt_in<Mul1Frac<3>, 4>();
+}
 
 // One matvec over a list of parts of one rate: each part writes y[t][c] = W x[t] into its own buffer.
 void matvec(const List & L, int k, const half * x, cudaStream_t s)

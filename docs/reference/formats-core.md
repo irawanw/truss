@@ -44,7 +44,9 @@ words' shape matches in/out, the tile width matches the rate code. The routed-ex
 2-D scales) are skipped here and read by `trellis_table.cc`. The kernels and the binding rule:
 `docs/reference/kernels-trellis-dense.md`.
 
-**Invariants / checks.** Magic and version 3; every tensor type known (`type_info` non-null); data offsets aligned
+**Invariants / checks.** Magic and version 3; every tensor type known (`type_info` non-null; besides ggml's table it
+sizes the tqLLM-only ids **TQ4 = 300** (128 elems / 66 B) and **TQ3 = 301** (128 / 50 B) from `tqllm/src/gguf.hpp:31`
+— the DFlash2 drafter is TQ3; nothing in TRUSS decodes either yet); data offsets aligned
 to `general.alignment` (default 32) and inside the shard; for split files `split.no` matches the file name and
 `split.tensors.count` equals the tensors found; integer metadata widened to int64 (uint64 values above INT64_MAX are
 rejected); metadata comes from shard 0.
@@ -59,7 +61,9 @@ cold copy's page-locking take 53 s instead of ~8.
 file's last bytes, memcmp vs the mapping; then the direct vs buffered read rate), `tests/unit/gguf_reader_check.py` (every tensor's name, type, shape, shard, offset, bytes vs
 llama-paw's gguf-py, through `tk-pack-inspect list`), TRACKER #29.
 
-**Change it.** A new ggml type: add it to `enum class Type` and the `type_info` table. Nothing else parses GGUF.
+**Change it.** A new ggml type: add it to `enum class Type` and the `type_info` table. A type id outside ggml's
+numbering (tqLLM's 300/301) is handled by id inside `type_info` instead, so no other file changes. Nothing else
+parses GGUF.
 
 ---
 

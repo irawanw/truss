@@ -3,6 +3,7 @@
 // right).
 // usage: tk-pack-inspect <model.gguf | any shard>          summary
 //        tk-pack-inspect <model.gguf> list                 one line per tensor (tests/unit/gguf_reader_check.py)
+//        tk-pack-inspect <model.gguf> meta                 every metadata key, sorted, one "key = value" line
 // TRUSS_EXPERT_OVERLAY=<file>: read that overlay over the model first, as the C API does (deepseek41: the experts).
 #include "formats/gguf.h"
 #include "formats/trellis_table.h"
@@ -11,6 +12,7 @@
 #include "model/qwen4exp/config.h"
 #include "model/qwen4exp/weights.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -51,6 +53,50 @@ std::string shape_str(const Tensor & t)
     std::string s;
     for (size_t i = 0; i < t.shape.size(); ++i) s += (i ? "," : "") + std::to_string(t.shape[i]);
     return s;
+}
+
+void print_value(const truss::gguf::Value & v)
+{
+    if (const auto * p = std::get_if<int64_t>(&v)) {
+        std::printf("%lld", (long long) *p);
+    } else if (const auto * p = std::get_if<double>(&v)) {
+        std::printf("%.17g", *p);
+    } else if (const auto * p = std::get_if<bool>(&v)) {
+        std::printf("%s", *p ? "true" : "false");
+    } else if (const auto * p = std::get_if<std::string>(&v)) {
+        std::printf("%s", p->c_str());
+    } else if (const auto * p = std::get_if<std::vector<int64_t>>(&v)) {
+        if (p->size() > 16) { std::printf("[%zu ints]", p->size()); return; }
+        for (size_t i = 0; i < p->size(); ++i) std::printf("%s%lld", i ? ", " : "[", (long long) (*p)[i]);
+        std::printf("]");
+    } else if (const auto * p = std::get_if<std::vector<double>>(&v)) {
+        if (p->size() > 16) { std::printf("[%zu floats]", p->size()); return; }
+        for (size_t i = 0; i < p->size(); ++i) std::printf("%s%.17g", i ? ", " : "[", (*p)[i]);
+        std::printf("]");
+    } else if (const auto * p = std::get_if<std::vector<bool>>(&v)) {
+        if (p->size() > 16) { std::printf("[%zu bools]", p->size()); return; }
+        for (size_t i = 0; i < p->size(); ++i) std::printf("%s%s", i ? ", " : "[", (*p)[i] ? "true" : "false");
+        std::printf("]");
+    } else if (const auto * p = std::get_if<std::vector<std::string>>(&v)) {
+        if (p->size() > 16) { std::printf("[%zu strings]", p->size()); return; }
+        for (size_t i = 0; i < p->size(); ++i) std::printf("%s%s", i ? ", " : "[", (*p)[i].c_str());
+        std::printf("]");
+    }
+}
+
+// Every metadata key, sorted, one "key = value" line: the hparam sheet of a family whose family code does not exist
+// yet (a drafter checkpoint) is read straight off the file this way.
+void metadata(const File & f)
+{
+    std::vector<std::string> keys;
+    keys.reserve(f.metadata().size());
+    for (const auto & [k, v] : f.metadata()) keys.push_back(k);
+    std::sort(keys.begin(), keys.end());
+    for (const auto & k : keys) {
+        std::printf("%s = ", k.c_str());
+        print_value(*f.get(k));
+        std::printf("\n");
+    }
 }
 
 void list(const File & f)
@@ -151,7 +197,7 @@ void bind_model(const File & f)
 int main(int argc, char ** argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s <model.gguf> [list]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <model.gguf> [list | meta]\n", argv[0]);
         return 2;
     }
     try {
@@ -167,6 +213,10 @@ int main(int argc, char ** argv)
         }
         if (argc > 2 && std::strcmp(argv[2], "list") == 0) {
             list(*f);
+            return 0;
+        }
+        if (argc > 2 && std::strcmp(argv[2], "meta") == 0) {
+            metadata(*f);
             return 0;
         }
         std::printf("%s: %zu shards, %zu tensors, %zu metadata keys, arch %s\n", argv[1], f->shard_paths().size(),

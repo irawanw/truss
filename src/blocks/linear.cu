@@ -75,6 +75,8 @@ void Linear::upload_trellis()
     if (trellis_list_.empty()) return;
     int dev = g_.device >= 0 ? g_.device : 0;
     TRUSS_CUDA(cudaDeviceGetAttribute(&td_sms_, cudaDevAttrMultiProcessorCount, dev));
+    TRUSS_CUDA(cudaSetDevice(dev));
+    trellis_dense::prepare();   // the shared-memory opt-in must run outside a CUDA-graph capture
 
     size_t words = 0, suh = 0, svh = 0, max_in = 0, max_out = 0;
     for (T t : trellis_list_) {

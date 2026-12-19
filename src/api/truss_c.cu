@@ -307,6 +307,61 @@ int truss_xrows_ready(truss_model * m, const int32_t * tokens, const int * slots
         -1);
 }
 
+int truss_spec_xstep(truss_model * m, const int32_t * next, const int * slots, int n, int32_t * emitted,
+                     int * n_emitted, int32_t * new_next)
+{
+    return guarded(
+        [&] {
+            if (!m->drafts) throw std::logic_error("truss_spec_xstep: opened without a drafter");
+            const int dmax = m->drafts, V = m->n_vocab;
+            if (n < 1 || n * (dmax + 1) > engine::Pipeline::fetch_rows())
+                throw std::invalid_argument("truss_spec_xstep: slots must satisfy n*(drafts+1) <= " +
+                                            std::to_string(engine::Pipeline::fetch_rows()));
+            std::vector<int> nd(n), off(n), nacc((size_t) *std::max_element(slots, slots + n) + 1, 0);
+            int T = 0;
+            for (int i = 0; i < n; ++i) {
+                if (i && slots[i] <= slots[i - 1]) throw std::invalid_argument("truss_spec_xstep: slots ascending");
+                off[i] = T;
+                nd[i] = std::max(0, std::min(dmax, m->n_ctx - m->fwd->position(slots[i]) - 1));
+                T += 1 + nd[i];
+            }
+            if (T > m->x_rows) {   // grow the cross-slot buffers once for the largest round
+                cudaFree(m->x_logits), cudaFree(m->x_next);
+                TRUSS_CUDA(cudaMalloc(&m->x_logits, sizeof(float) * (size_t) V * T));
+                TRUSS_CUDA(cudaMalloc(&m->x_next, sizeof(int) * (size_t) T));
+                m->x_rows = T;
+            }
+            std::vector<int32_t> win((size_t) T), nx((size_t) T), toks((size_t) T);
+            std::vector<int> rslot((size_t) T);
+            for (int i = 0; i < n; ++i) {
+                m->fwd->select(slots[i]);
+                toks[off[i]] = next[i];
+                rslot[off[i]] = slots[i];
+                win[off[i]] = next[i];
+                if (nd[i] > 0) m->fwd->draft(next[i], nd[i], win.data() + off[i] + 1);   // host ids
+                for (int j = 1; j <= nd[i]; ++j) toks[off[i] + j] = win[off[i] + j], rslot[off[i] + j] = slots[i];
+            }
+            m->fwd->xverify(toks.data(), rslot.data(), T, m->x_logits);
+            for (int t = 0; t < T; ++t)
+                sampling::argmax(m->x_logits + (size_t) t * V, V, m->x_next + t, m->fwd->stream());
+            TRUSS_CUDA(cudaMemcpyAsync(nx.data(), m->x_next, sizeof(int) * (size_t) T, cudaMemcpyDeviceToHost,
+                                       m->fwd->stream()));
+            TRUSS_CUDA(cudaStreamSynchronize(m->fwd->stream()));
+            for (int i = 0; i < n; ++i) {
+                int a = 0;
+                while (a < nd[i] && nx[off[i] + a] == win[off[i] + 1 + a]) ++a;
+                const int keep = 1 + a;
+                for (int j = 0; j < keep; ++j) emitted[(size_t) i * (dmax + 1) + j] = win[off[i] + j];
+                n_emitted[i] = keep;
+                new_next[i] = nx[off[i] + a];
+                nacc[slots[i]] = keep;
+            }
+            m->fwd->xaccept(nacc.data());
+            return 0;
+        },
+        -1);
+}
+
 int truss_drafts(const truss_model * m) { return m->drafts; }
 
 int truss_set_option(truss_model * m, const char * name, double value)

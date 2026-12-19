@@ -48,7 +48,7 @@ class Engine(EngineGenerate, EngineDebug):
         self.allow_local_images = getattr(a, "allow_local_images", False)
         self.vision = Tower(a.mmproj, a.mmproj_device) if getattr(a, "mmproj", None) else None
         self.dump_dir = a.dump_dir
-        self.init_sequences(a.chunk, getattr(a, "batch_slots", False))   # one record per sequence + the two fair gates
+        self.init_sequences(a.chunk, getattr(a, "batch_slots", False), getattr(a, "draft_max_slots", 2))   # one record per sequence + the two fair gates
         self.im_start = self.chat.token_id("<|im_start|>")
         if self.ds41:   # DeepSeek's turn marker: the prompt-end checkpoint sits before the last <｜Assistant｜>
             from server import encoding as ds_enc
@@ -71,7 +71,7 @@ class Engine(EngineGenerate, EngineDebug):
 
     # ------------------------------------------------------------------ the sequences
 
-    def init_sequences(self, chunk=8192, batch_slots=False):
+    def init_sequences(self, chunk=8192, batch_slots=False, draft_max_slots=2):
         """One record per engine sequence plus the two fair gates. __init__ calls it after the model loads; the
         host-only tests call it on a bare Engine whose model is a fake."""
         self.n_slots = max(1, getattr(self.model, "slots", 1))   # truss_slots(), 1 without TRUSS_SLOTS
@@ -99,7 +99,8 @@ class Engine(EngineGenerate, EngineDebug):
         # model above was opened with that same flag. Default off; and an older libtruss has no cross-slot call, in
         # which case the batcher batches nothing by itself and every lane keeps its own per-slot rounds.
         self.batch = Batcher(self.model, self.log, lambda: sum(1 for s in self.slots if s.busy),
-                             lambda: any(s.reading for s in self.slots)) if batch_slots else None
+                             lambda: any(s.reading for s in self.slots),
+                             draft_max_slots=draft_max_slots) if batch_slots else None
 
     @property
     def cached(self):

@@ -27,6 +27,9 @@ struct Matrix {
 // The window GEMV over a list of parts of one rate (one input, one output each): y[t][c] = W x[t], x fp16 [n][cols].
 void matvec(const List & L, int k, const half * x, cudaStream_t s);
 
+// Host, at upload (never inside a capture): opt the GEMV kernels' dynamic shared memory in for the current device.
+void prepare();
+
 // The rows [row0, row0 + rows) of the matrix in the original basis (the scales and both Hadamards applied):
 // fp16 [rows][in], ld = in.
 void reconstruct(const Matrix & M, half * w, int row0, int rows, cudaStream_t s);

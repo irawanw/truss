@@ -61,7 +61,9 @@ add_library(truss_models STATIC
   src/model/deepseek41/weights.cc
   src/model/deepseek41/dspark_weights.cc
   src/model/dense_hybrid/config.cc
-  src/model/dense_hybrid/weights.cc)
+  src/model/dense_hybrid/weights.cc
+  src/model/dflash2/config.cc
+  src/model/dflash2/weights.cc)
 target_link_libraries(truss_models PUBLIC truss_formats truss_reference)
 target_compile_options(truss_models PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 
@@ -117,6 +119,9 @@ add_library(truss_engine STATIC
   src/model/dense_hybrid/attn.cu
   src/model/dense_hybrid/globals.cu
   src/model/dense_hybrid/model.cu
+  src/model/dense_hybrid/mtp.cu
+  src/model/dflash2/kernels.cu
+  src/model/dflash2/drafter.cu
   src/model/registry.cc)
 target_link_libraries(truss_engine PUBLIC truss_models truss_kernels truss_cpu)
 

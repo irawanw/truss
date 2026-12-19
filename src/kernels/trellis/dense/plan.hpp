@@ -13,7 +13,7 @@
 namespace truss::trellis_dense {
 
 constexpr int TD_MAX_PARTS = 4;      // row parts fused in one matvec (one call per run of equal-rate parts)
-constexpr int TD_MAX_N = 16;         // columns per call (a verify window is at most 16)
+constexpr int TD_MAX_N = 32;         // columns per call (the widest verify window that fits FETCH_ROWS)
 constexpr int TD_MAX_ITEM_SLICES = 160;   // k slices per gemv item: the A stage stays <= 41 KB at n = 8
 
 // gemv block geometry: WK warps split an item's k slices, each warp owns WNT adjacent 16-column tiles, PF k slices
@@ -45,6 +45,7 @@ struct List {
     int n = 0;                      // batch columns 1..TD_MAX_N
     int items = 0;                  // total gemv items
     int out_rows = 0;               // total output rows (the output row stride)
+    bool direct = false;            // rows > 16: read A from L2 instead of staging n x cols in shared memory
 };
 
 __host__ __device__ inline int ceil_div(int a, int b) { return (a + b - 1) / b; }

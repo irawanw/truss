@@ -132,6 +132,12 @@ int truss_restore_s(truss_model * m, int slot);
    at a time to learn which one asked for it. */
 int truss_xrows_ready(truss_model * m, const int32_t * tokens, const int * slots, int n, int32_t * next_out,
                       float * logits_host);
+/* One cross-slot speculative round: draft `drafts` tokens per slot, verify all slots' [next, drafts...] rows in one
+   pass, accept each slot's matching prefix and fill emitted[slot][0..n_emitted[slot]) (the anchor + accepted drafts)
+   plus new_next[slot] (the verifier's bonus token). emitted has stride truss_drafts()+1. Slots must be distinct and
+   ascending; n*(drafts+1) <= truss_decode_rows(). */
+int truss_spec_xstep(truss_model * m, const int32_t * next, const int * slots, int n, int32_t * emitted,
+                     int * n_emitted, int32_t * new_next);
 int truss_decode_rows(void);   /* the largest batched decode pass the engine takes */
 
 /* Ask every model opened after this call for the engine's cross-slot decode pass - the same thing TRUSS_XSLOT=1 does,

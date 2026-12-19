@@ -54,13 +54,33 @@ float h16(const uint8_t * b) { return __half2float(__ushort_as_half(*(const uint
 // q4_K: qs[128] at +16, four 64-value chunks, low nibbles = values 0..31, high = 32..63, scales 2j / 2j+1.
 // q5_K: scales[12] at +4, qh[32] at +16 (the 5th bit: bit 2j for the first 32 of a chunk, 2j+1 for the second),
 //       qs[128] at +48.
-void dequant_row(const uint8_t * b, int in, int q5, std::vector<float> & y)
+void dequant_row(const uint8_t * b, int in, int kind, std::vector<float> & y)
 {
-    const int bs = q5 ? 176 : 144;
+    const int bs = kind == 2 ? 210 : (kind == 1 ? 176 : 144);
     y.resize(in);
     for (int blk = 0; blk < in / QK_K; ++blk) {
         const uint8_t * p = b + (size_t) blk * bs;
-        const float d = h16(p), mn = h16(p + 2);
+        const float d = kind == 2 ? h16(p + 208) : h16(p);
+        if (kind == 2) {   // ggml dequantize_row_q6_K: 16 groups of 16, q = low nibble | high 2 bits
+            const uint8_t * ql = p, * qh = p + 128, * sc = p + 192;
+            for (int n = 0; n < QK_K; n += 128) {
+                for (int l = 0; l < 32; ++l) {
+                    const int is = l / 16;
+                    const int q1 = (int) ((ql[l + 0] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32;
+                    const int q2 = (int) ((ql[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32;
+                    const int q3 = (int) ((ql[l + 0] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32;
+                    const int q4 = (int) ((ql[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32;
+                    y[blk * QK_K + n + l + 0] = d * (int8_t) sc[is + 0] * q1;
+                    y[blk * QK_K + n + l + 32] = d * (int8_t) sc[is + 2] * q2;
+                    y[blk * QK_K + n + l + 64] = d * (int8_t) sc[is + 4] * q3;
+                    y[blk * QK_K + n + l + 96] = d * (int8_t) sc[is + 6] * q4;
+                }
+                ql += 64, qh += 32, sc += 8;
+            }
+            continue;
+        }
+        const int q5 = kind == 1;
+        const float mn = h16(p + 2);
         const uint8_t * qs = p + (q5 ? 48 : 16);
         for (int j = 0; j < QK_K / 64; ++j) {
             unsigned s1, m1, s2, m2;
@@ -88,8 +108,8 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
     const int in = (int) t->shape[0];
     const int out = (int) (t->elements() / t->shape[0]);
     const int rows = std::min<long>(rows_want, out);
-    const int q5 = t->type == gguf::Type::Q5_K;
-    const int bs = q5 ? 176 : 144;
+    const int kind = t->type == gguf::Type::Q6_K ? 2 : (t->type == gguf::Type::Q5_K ? 1 : 0);
+    const int bs = kind == 2 ? 210 : (kind == 1 ? 176 : 144);
 
     // a view of the first `rows` rows: same bytes, shape [in, rows] (rows are contiguous from the tensor start)
     gguf::Tensor v = *t;
@@ -111,7 +131,7 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
     float worst_ref = 0, worst_eng = 0;
     std::vector<float> ref;
     for (int r = 0; r < rows; ++r) {
-        dequant_row((const uint8_t *) t->data + (size_t) r * in / QK_K * bs, in, q5, ref);
+        dequant_row((const uint8_t *) t->data + (size_t) r * in / QK_K * bs, in, kind, ref);
         for (int g = 0; g < in / 32; ++g) {
             const float ds = __half2float(d[(size_t) r * in / 32 + g]);
             float gmax = 0;
@@ -136,7 +156,7 @@ void check(const gguf::File & f, const char * name, int rows_want, cudaStream_t 
             sum_scale_rel += std::fabs(ds - gmax / 127.f) / std::max(gmax / 127.f, 1e-9f);
         }
     }
-    std::printf("%-18s %s  rows %d of %d (in %d)\n", name, q5 ? "Q5_K" : "Q4_K", rows, out, in);
+    std::printf("%-18s %s  rows %d of %d (in %d)\n", name, kind == 2 ? "Q6_K" : (kind == 1 ? "Q5_K" : "Q4_K"), rows, out, in);
     std::printf("  weights %zu | mean |err| %.3e (%.4f%% of rms |w|=%.4f) | max |err| %.3e at row %d col %d "
                 "(file %.5f vs decoded %.5f)\n",
                 n_ref, sum_abs / n_ref, 100.0 * (sum_abs / n_ref) / std::sqrt(sum_ref2 / n_ref),

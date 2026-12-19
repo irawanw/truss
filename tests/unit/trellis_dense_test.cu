@@ -1,7 +1,8 @@
 // trellis_dense_test: the trellis-dense format (PAW X3.1 mul1 tiles) on real matrices.
 //   - the window GEMV (the decode path) against an fp64 reference of the same math: the codec's error plus the
 //     fp16 mma accumulator
-//   - the columns 1..16 bit-identical to n = 1 (the drafter's verify batch must equal plain decode)
+//   - the columns 1..32 bit-identical to n = 1 (the drafter's verify batch must equal plain decode; 32 is the widest
+//     window that fits FETCH_ROWS, and the kernel runs four mma batch halves for it)
 //   - the prompt path (reconstruct + GEMM) against the decode path: the two numerics (half2 vs float Hadamard)
 //   - K3.5 and K3 matrices
 // usage: trellis_dense_test <PAW-27B-X3.1.gguf> [matrix names...]
@@ -126,18 +127,18 @@ int main(int argc, char ** argv)
         for (int i = 0; i < in; ++i) suh[i] = __half2float(hsuh[i]);
         for (int i = 0; i < out; ++i) svh[i] = __half2float(hsvh[i]);
 
-        // the input: a fixed pseudo-random row, repeated over the 16 columns (so the columns of a wider call are
+        // the input: a fixed pseudo-random row, repeated over the 32 columns (so the columns of a wider call are
         // the same math and must be bit-identical)
-        std::vector<half> x(16 * in);
+        std::vector<half> x(32 * in);
         unsigned st = 12345;
         for (int i = 0; i < in; ++i) {
             st = st * 1664525u + 1013904223u;
             x[i] = __float2half(((float) ((int) (st >> 10) % 2001) - 1000.0f) / 500.0f);
         }
-        for (int t = 1; t < 16; ++t) memcpy(&x[(size_t) t * in], x.data(), in * sizeof(half));
+        for (int t = 1; t < 32; ++t) memcpy(&x[(size_t) t * in], x.data(), in * sizeof(half));
         half * dx = nullptr;
-        TRUSS_CUDA(cudaMalloc(&dx, 16 * in * sizeof(half)));
-        TRUSS_CUDA(cudaMemcpy(dx, x.data(), 16 * in * sizeof(half), cudaMemcpyHostToDevice));
+        TRUSS_CUDA(cudaMalloc(&dx, 32 * in * sizeof(half)));
+        TRUSS_CUDA(cudaMemcpy(dx, x.data(), 32 * in * sizeof(half), cudaMemcpyHostToDevice));
 
         // the fp64 reference of the decode path: y[o] = svh[o] * H128( sum_k W_hat[o][k] * H128(suh*x)[k] )
         std::vector<double> a(in);
@@ -158,7 +159,7 @@ int main(int argc, char ** argv)
         lin.add(w);
         lin.upload(nullptr, {});
         float * dy = nullptr;
-        TRUSS_CUDA(cudaMalloc(&dy, (size_t) 16 * out * sizeof(float)));
+        TRUSS_CUDA(cudaMalloc(&dy, (size_t) 32 * out * sizeof(float)));
 
         // n = 1
         std::vector<float> y1(out);
@@ -168,20 +169,20 @@ int main(int argc, char ** argv)
         TRUSS_CUDA(cudaMemcpy(y1.data(), dy, out * sizeof(float), cudaMemcpyDeviceToHost));
         check(rel_err(y1, ref) < 5e-3, (name + ": decode n=1 vs fp64").c_str(), rel_err(y1, ref), 5e-3);
 
-        // the columns 1..16 bit-identical to n = 1
-        std::vector<float> y16(16 * out);
-        TRUSS_CUDA(cudaMemset(dy, 0xff, (size_t) 16 * out * sizeof(float)));
-        lin.lin(w, dx, 16, dy);
+        // the columns 1..32 bit-identical to n = 1 (32 crosses into the NB=4 path)
+        std::vector<float> y32(32 * out);
+        TRUSS_CUDA(cudaMemset(dy, 0xff, (size_t) 32 * out * sizeof(float)));
+        lin.lin(w, dx, 32, dy);
         TRUSS_CUDA(cudaStreamSynchronize(s));
-        TRUSS_CUDA(cudaMemcpy(y16.data(), dy, 16 * out * sizeof(float), cudaMemcpyDeviceToHost));
+        TRUSS_CUDA(cudaMemcpy(y32.data(), dy, 32 * out * sizeof(float), cudaMemcpyDeviceToHost));
         bool same = true;
-        for (int t = 0; t < 16; ++t)
+        for (int t = 0; t < 32; ++t)
             for (int o = 0; o < out; ++o)
-                if (memcmp(&y16[(size_t) t * out + o], &y1[o], sizeof(float)) != 0) same = false;
-        check(same, (name + ": columns 1..16 bit-identical to n=1").c_str(), same ? 0 : 1, 0);
+                if (memcmp(&y32[(size_t) t * out + o], &y1[o], sizeof(float)) != 0) same = false;
+        check(same, (name + ": columns 1..32 bit-identical to n=1").c_str(), same ? 0 : 1, 0);
 
-        // the prompt path: 32 rows (reconstruct + GEMM)
-        const int rows = 32;
+        // the prompt path: 64 rows (reconstruct + GEMM; above the window's 32)
+        const int rows = 64;
         std::vector<half> xm((size_t) rows * in);
         for (int r = 0; r < rows; ++r)
             for (int i = 0; i < in; ++i) {

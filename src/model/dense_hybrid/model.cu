@@ -1,5 +1,6 @@
 #include "model/dense_hybrid/model.h"
 
+#include "blocks/q8_head.h"
 #include "engine/stage.h"
 #include "kernels/dense/q8_gemm.cuh"
 #include "kernels/ffn/ffn_ops.cuh"
@@ -12,7 +13,16 @@ using engine::require;
 
 Family::Family(const gguf::File & f, const engine::DrafterFiles & d) : c_(Config::from_gguf(f)), w_(bind(f, c_))
 {
-    require(d.path.empty(), "dense_hybrid: no speculative drafter for this family yet");
+    if (!d.path.empty()) {
+        require(d.vocab.empty(), "dense_hybrid: a drafter uses the target's full vocabulary");
+        auto file = gguf::File::open(d.path);
+        if (file->find("mtp.fc.weight")) {   // the MTP head's own file (the X3.1 target dropped mtp.*)
+            mtp_file_ = std::move(file);
+            mw_ = std::make_unique<MtpWeights>(bind_mtp(*mtp_file_, c_));
+        } else {
+            drafter_ = dflash2::open_pack(std::move(file), c_.n_vocab, c_.d_model, c_.n_layer);
+        }
+    }
     require(c_.n_head == dsa::PawDense::H && c_.n_head_kv == dsa::PawDense::HKV && c_.head_dim == dsa::PawDense::D &&
                 c_.rope_dims == dsa::PawDense::ROPE_DIMS,
             "dense_hybrid: the attention shape is H=" + std::to_string(c_.n_head) +
@@ -30,7 +40,8 @@ std::unique_ptr<engine::StageModel> Family::stage(int lb, int le, int n_ctx) con
 }
 
 StageModel::StageModel(const Family & fam, int lb, int le, int n_ctx)
-    : c_(fam.config()), w_(fam.weights()), lb_(lb), le_(le), n_ctx_(n_ctx), stage_hook_(fam.stage_hook())
+    : c_(fam.config()), w_(fam.weights()), lb_(lb), le_(le), n_ctx_(n_ctx), pack_(fam.drafter_pack()),
+      mw_(fam.mtp_weights()), stage_hook_(fam.stage_hook())
 {
 }
 
@@ -52,6 +63,14 @@ void StageModel::add_tensors(engine::Stage & st)
         else blocks::Gdn::add_tensors(lin, L.gdn);
         blocks::DenseFfn::add_tensors(lin, L.dense);
     }
+    if (pack_ && le_ == c_.n_layer) dflash2::Drafter::add_tensors(st, pack_->weights);
+    if (mw_ && le_ == c_.n_layer) {
+        const MtpWeights & m = *mw_;
+        lin.add(m.fc), lin.add(m.pre_emb_norm), lin.add(m.pre_hid_norm), lin.add(m.input_norm);
+        lin.add(m.post_norm), lin.add(m.final_norm);
+        AttnPaw::add_tensors(lin, m.attn);
+        blocks::DenseFfn::add_tensors(lin, m.mlp);
+    }
 }
 
 size_t StageModel::scratch_bytes(int T, bool) const
@@ -60,8 +79,9 @@ size_t StageModel::scratch_bytes(int T, bool) const
     const size_t base = d * (4 + 4 + 4 + 2) + 4;   // two op / ffn outputs, normed rows fp32 + fp16
     const size_t per_row = base + std::max({ c_.gdn_dims().scratch_per_row(), AttnPaw::scratch_per_row(),
                                              blocks::DenseFfn::scratch_per_row(c_.d_model, c_.d_ff) });
-    const size_t head_part = le_ == c_.n_layer ? (size_t) T * kHeadTile * 4 : 0;   // the head's prompt tile
-    return (size_t) T * per_row + AttnPaw::scratch_fixed(T) + head_part + (32ull << 20);   // + slack
+    const size_t head_part = le_ == c_.n_layer ? (size_t) T * blocks::Q8_HEAD_TILE * 4 : 0;   // the head's prompt tile
+    const size_t drafter = pack_ ? dflash2::Drafter::scratch_bytes(T) : 0;
+    return (size_t) T * per_row + AttnPaw::scratch_fixed(T) + head_part + drafter + (32ull << 20);   // + slack
 }
 
 void StageModel::build(engine::Stage & st)
@@ -89,7 +109,17 @@ void StageModel::build(engine::Stage & st)
         out_ = build_q8_table(w_.output, st.gpu().s);
         // the head's prompt path dequantizes a tile of the output matrix to fp16 and calls cuBLAS (blocks::Head does
         // the same with Linear's scratch, which is sized for the widest layer matrix, not for a 248320-row head)
-        head_w16_ = st.gpu().alloc<half>((size_t) std::min(out_.out, kHeadTile) * out_.in);
+        head_w16_ = st.gpu().alloc<half>((size_t) std::min(out_.out, blocks::Q8_HEAD_TILE) * out_.in);
+    }
+    if (pack_) {
+        require(lb_ == 0 && le_ == c_.n_layer,
+                "dense_hybrid: a DFlash2 drafter needs the target's 5 tapped layers on one stage (no layer split)");
+        dflash_ = std::make_unique<dflash2::Drafter>(st, *this, pack_->config, pack_->weights);
+    }
+    if (mw_) {
+        require(lb_ == 0 && le_ == c_.n_layer,
+                "dense_hybrid: the MTP head needs the target's embedding and head on one stage (no layer split)");
+        mtp_ = std::make_unique<MtpDrafter>(st, *this, *mw_, c_, w_.final_norm);
     }
 }
 
@@ -129,8 +159,10 @@ void StageModel::layers(engine::Stage & st, const engine::Chunk & c, float * res
         post_norm_[i]->forward_add(g, res, out, T, x, x16);
         dense_[i]->forward(g, x16, T, out);
         pend = out;
-        if (hook || l + 1 == le_) ffn::add(res, out, T * d, g.s), pend = nullptr;
+        const bool tap = dflash_ && dflash_->is_tap_after(l);
+        if (hook || tap || l + 1 == le_) ffn::add(res, out, T * d, g.s), pend = nullptr;
         st.prof().record(l, 6, g.s);
+        if (tap) dflash_->capture(st, l, res, T);
         if (hook) {
             g.sync();
             hook(l, res, T);
@@ -148,19 +180,23 @@ void StageModel::head(engine::Stage & st, const float * rows, int n, float * log
     half * x16 = sc.alloc<half>((size_t) n * c_.d_model);
     final_norm_->forward(g, rows, n, nullptr, x16);
     const dense::Q8Matrix O{ out_.q, out_.d, out_.in, out_.out };
-    if (n <= dense::GEMV_ROWS) {   // decode: the fused gemv reads the int8 head once
-        dense::q8_gemv_a16(O, x16, n, logits, g.s);
-    } else {                        // prompt: fp16 tiles of the head through cuBLAS, one tile of rows at a time
-        float * part = sc.alloc((size_t) n * kHeadTile);
-        for (int v0 = 0; v0 < O.out; v0 += kHeadTile) {
-            const int nv = std::min(kHeadTile, O.out - v0);
-            const dense::Q8Matrix sub{ O.q + (size_t) v0 * O.in, O.d + (size_t) v0 * (O.in / 32), O.in, nv };
-            dense::q8_gemm_a16(sub, x16, n, part, head_w16_, g.blas, g.s);
-            TRUSS_CUDA(cudaMemcpy2DAsync(logits + v0, (size_t) O.out * 4, part, (size_t) nv * 4, (size_t) nv * 4, n,
-                                         cudaMemcpyDeviceToDevice, g.s));
-        }
-    }
+    blocks::q8_head(g, O, x16, n, dense::GEMV_ROWS, logits, head_w16_);
     sc.release(m);
+}
+
+void StageModel::embed_ids(engine::Stage & st, const int32_t * ids, int T, float * out)
+{
+    engine::Gpu & g = st.gpu();
+    require(embd_.q != nullptr, "dense_hybrid: the drafter's stage has no token embedding");
+    const dense::Q8Matrix emb{ embd_.q, embd_.d, embd_.in, embd_.out };
+    dense::q8_rows(emb, ids, T, out, g.s);
+}
+
+void StageModel::head_raw(engine::Stage & st, const half * rows16, int n, float * logits)
+{
+    require(out_.q != nullptr, "dense_hybrid: the drafter's stage has no output head");
+    const dense::Q8Matrix O{ out_.q, out_.d, out_.in, out_.out };
+    dense::q8_gemv_a16(O, rows16, n, logits, st.gpu().s);
 }
 
 std::vector<engine::Stateful *> StageModel::states()
@@ -170,6 +206,8 @@ std::vector<engine::Stateful *> StageModel::states()
         if (gdn_[i]) out.push_back(gdn_[i].get());
         if (attn_[i]) out.push_back(attn_[i].get());
     }
+    if (dflash_) out.push_back(dflash_.get());
+    if (mtp_) out.push_back(mtp_.get());
     return out;
 }
 

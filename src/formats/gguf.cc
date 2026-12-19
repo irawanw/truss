@@ -173,6 +173,12 @@ const TypeInfo * type_info(Type t)
         { nullptr, 0, 0 },    { nullptr, 0, 0 },     { nullptr, 0, 0 },     { "MXFP4", 32, 17 },
         { "NVFP4", 64, 36 },  { "Q1_0", 128, 18 },   { "Q2_0", 64, 18 },
     };
+    // tqLLM-only ids, outside ggml's numbering: TQ4 = 300, TQ3 = 301 (tqllm/src/gguf.hpp:31), block 128 with
+    // 66 / 50 bytes. The DFlash2 drafter this lane reads is TQ3; the reader must size its tensors before any
+    // binding can decide whether it knows them.
+    static const TypeInfo tq4{"TQ4", 128, 66}, tq3{"TQ3", 128, 50};
+    if ((uint32_t) t == 300) return &tq4;
+    if ((uint32_t) t == 301) return &tq3;
     const auto i = (uint32_t) t;
     return i < std::size(table) && table[i].name ? &table[i] : nullptr;
 }

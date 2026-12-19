@@ -112,7 +112,7 @@ class Model:
             "truss_n_vocab": (c_int, [p]),
             "truss_n_ctx": (c_int, [p]),
             "truss_position": (c_int, [p]),
-            "truss_progress": (None, [p, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]),
+            "truss_progress": (None, [p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(c_int)]),
             "truss_meta_string": (ctypes.c_char_p, [p, ctypes.c_char_p]),
             "truss_meta_int": (c_i64, [p, ctypes.c_char_p, c_i64]),
             "truss_reset": (c_int, [p]),
@@ -120,28 +120,28 @@ class Model:
             "truss_eval_argmax": (c_int, [p, i32p, c_int, i32p]),
             "truss_default_params": (Params, []),
             "truss_open_params": (p, [ctypes.c_char_p, ctypes.POINTER(Params)]),
-            "truss_spec_step": (c_int, [p, ctypes.c_int32, i32p, ctypes.POINTER(c_int), i32p]),
+            "truss_spec_step": (c_int, [p, ctypes.c_int32, i32p, ctypes.POINTER(ctypes.c_int), i32p]),
             "truss_drafts": (c_int, [p]),
             "truss_slots": (c_int, [p]),
             "truss_select": (c_int, [p, c_int]),
             "truss_position_s": (c_int, [p, c_int]),
             "truss_lock_ms": (None, [p, ctypes.POINTER(ctypes.c_double), c_int]),
-            "truss_progress_s": (None, [p, c_int, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]),
+            "truss_progress_s": (None, [p, c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(c_int)]),
             "truss_reset_s": (c_int, [p, c_int]),
             "truss_eval_s": (c_int, [p, c_int, i32p, c_int, f32p]),
             "truss_eval_step_s": (c_int, [p, c_int, i32p, c_int, c_int, f32p]),
             "truss_eval_argmax_s": (c_int, [p, c_int, i32p, c_int, i32p]),
-            "truss_spec_step_s": (c_int, [p, c_int, ctypes.c_int32, i32p, ctypes.POINTER(c_int), i32p]),
+            "truss_spec_step_s": (c_int, [p, c_int, ctypes.c_int32, i32p, ctypes.POINTER(ctypes.c_int), i32p]),
             "truss_checkpoint_s": (c_int, [p, c_int]),
             "truss_restore_s": (c_int, [p, c_int]),
             "truss_eval_sample_s": (c_int, [p, c_int, i32p, c_int, ctypes.POINTER(Sampling), i32p]),
             "truss_spec_step_sampled_s": (c_int, [p, c_int, ctypes.c_int32, ctypes.POINTER(Sampling), i32p,
-                                                  ctypes.POINTER(c_int), i32p]),
+                                                  ctypes.POINTER(ctypes.c_int), i32p]),
             "truss_checkpoint": (c_int, [p]),
             "truss_restore": (c_int, [p]),
             "truss_eval_sample": (c_int, [p, i32p, c_int, ctypes.POINTER(Sampling), i32p]),
             "truss_spec_step_sampled": (c_int, [p, ctypes.c_int32, ctypes.POINTER(Sampling), i32p,
-                                                ctypes.POINTER(c_int), i32p]),
+                                                ctypes.POINTER(ctypes.c_int), i32p]),
         }
         for name, (res, args) in sig.items():
             fn = getattr(lib, name)
@@ -164,6 +164,7 @@ class Model:
             "truss_vision_width": (c_int, [p]),
             "truss_vision_forward": (c_int, [p, f32p, c_int, c_int, f32p]),
             "truss_xrows_ready": (c_int, [p, i32p, i32p, c_int, i32p, f32p]),
+            "truss_spec_xstep": (c_int, [p, i32p, i32p, c_int, i32p, ctypes.POINTER(ctypes.c_int), i32p]),
             "truss_decode_rows": (c_int, []),
             "truss_prefer_xslot": (None, [c_int, c_int]),
         }.items():
@@ -400,6 +401,24 @@ class Model:
             sl.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), len(sl),
             out.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), None))
         return out.tolist()
+
+    def spec_xstep(self, slots, tokens):
+        """One cross-slot speculative round: returns (per-slot [anchor + accepted drafts], per-slot bonus token)."""
+        sl = np.ascontiguousarray(slots, dtype=np.int32)
+        tk = np.ascontiguousarray(tokens, dtype=np.int32)
+        if len(sl) != len(tk) or not len(sl):
+            raise ValueError("spec_xstep: one token per slot")
+        n, d = len(sl), self.drafts
+        em = np.empty((n, d + 1), dtype=np.int32)
+        cnt = np.empty(n, dtype=np.int32)
+        nxt = np.empty(n, dtype=np.int32)
+        self._check(self._lib.truss_spec_xstep(
+            self._m, tk.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            sl.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), n,
+            em.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            cnt.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
+            nxt.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))))
+        return [em[i, :cnt[i]].tolist() for i in range(n)], nxt.tolist()
 
     def eval_sample_s(self, slot: int, tokens, sp: Sampling) -> int:
         arr = np.ascontiguousarray(tokens, dtype=np.int32)

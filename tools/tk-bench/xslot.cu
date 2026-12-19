@@ -1,10 +1,8 @@
 // Stage I3/I4 (docs/LANES-EXECUTOR.md): are rows of SEVERAL sequence slots in ONE pass cheaper than one pass per slot,
 // and when a cross-slot row's token differs from that slot decoding alone - is it a BUG or just reduction order?
 //
-// Loads the model with the served split (TRUSS_LAYER_SPLIT=24 on device 1, so TRUSS_LAYER_SPLIT_DEVICE=1 and
-// CUDA_VISIBLE_DEVICES=1,2 as the live server has them), gives S sequence slots S different real prompts, then for
-// S = 1, 2, 4, 8 runs decode passes where ONE pass carries one row of each of the S slots (Pipeline::xrows, gated by
-// Options::xslot / TRUSS_XSLOT). Greedy argmax, no drafts and no MTP: this measures the pass, not speculation.
+// Loads the served split (TRUSS_LAYER_SPLIT=24 on device 1), gives S slots S real prompts, then runs ONE pass of
+// one row per slot (Pipeline::xrows, Options::xslot) against S solo passes: greedy, no drafts.
 //
 // Correctness gate (two modes):
 //   free (default, I3): row r's token at every step must equal the token slot r produced decoding ALONE. A single
@@ -14,17 +12,8 @@
 //     |logit diff| over the vocabulary. A mismatch with a big solo margin (> 0.5) is a bug; a mismatch whose margin is
 //     tiny is the argmax sitting on a tie that fp reduction order can flip.
 //
-// Layer bisect (I4, env TRUSS_XSLOT_DUMP = "all" | "none" | a comma list of GLOBAL layer indices): after the teacher
-// gate found its first mismatching step k, the bench replays BOTH arms to step k-1 and k and captures each row's
-// residual after every layer (Pipeline::xrows / Pipeline::run's LayerHook, which only runs while this is set), then
-// prints per layer the max |solo - batched| over the rows: the first layer over 1e-2 names the block. With
-// TRUSS_XSLOT_DUMP_DIR set it also writes the raw rows to <dir>/xdump-<S>-step<step>-l<layer>-r<row>-<arm>.f32.
-//
-// Timing: per-pass ms (mean/median/min/max) for the batched arm and, as the baseline, the same S slots run as S solo
-// passes; both aggregate tok/s and per-slot tok/s. The section split (TRUSS_PROFILE_SECTIONS / TRUSS_SECT_CSV) is
-// printed per S per arm, and each phase prints how many CSV lines each stage has written so far, so the per-stage
-// files (TRUSS_SECT_CSV.d0 / .d1) can be sliced per phase. The teacher gate and the dump are NOT timed and never run
-// inside a timed phase.
+// The layer-bisect dump (TRUSS_XSLOT_DUMP / _DIR), the per-pass timing and the section split are documented in
+// docs/reference/tests-tools.md; the teacher gate and the dump never run inside a timed phase.
 //
 // usage: tk-bench-xslot <model.gguf> <prompts> [steps=64] [n_ctx=196608] [chunk=8192] [usage|-] [sizes=1,2,4,8]
 //                       [plen=1024] [warm=8] [--teacher] [--solo2] [--pp2] [--gate-log=<path>]
@@ -35,20 +24,15 @@
 //              prefix and takes the bonus token (Pipeline::xaccept). Reported per config: pass_ms, aggregate tok/s
 //              (accepted tokens per pass / pass time) and the acceptance rate (accepted / proposed drafts). Its
 //              gate: every emitted token vs the solo reference, teacher-resynced on a mismatch (no cascade).
-//   <prompts>  comma-separated prompt entries; each is a raw int32-id file (@path, as tk-bench-decode takes) with an
-//              optional slice: @path[:off[:len]]. Slot r uses entry r % n_entries, so ONE entry with an offset per
-//              slot (e.g. "@code.i32:0,@code.i32:4096,...") is fine; the served prompts come from lanes-e2/w1/in.
-//   --teacher  the non-cascading gate above (implies the free gate is replaced by it).
-//   --gate-log=<path>  where the per-row per-step CSV goes (default: <dir of TRUSS_SECT_CSV>/xslot-gate.csv, else
-//              ./xslot-gate.csv, and it is only written with --teacher).
+//   <prompts>  comma-separated raw int32-id files, each @path[:off[:len]]; slot r uses entry r % n_entries.
+//   --teacher  the non-cascading gate;  --gate-log=<path>  its per-row per-step CSV (default under TRUSS_SECT_CSV).
 // I10 flag (docs/lanes/BRIEF-I10.md):
 //   --pp2      an EXTRA arm next to arm=xrows: the S slots split into TWO groups of S/2 rows, each driven by its own
 //              thread, so stage 0 of group B runs while stage 1 of group A runs (A0 | (B0 || A1) | (A0' || B1) ...).
 //              Every group feeds ITS OWN next token (free-running) and its rows come back from one 4-row pass; the
 //              step's wall time (both groups) is arm=pp2 pass_ms, so it compares with arm=xrows pass_ms directly.
-//              Needs a layer split and an even S. With --teacher it also runs the same non-cascading gate on pp2
-//              (rows vs solo, fed the solo tokens), logged to xslot-pp2-gate.csv. Engine side: Pipeline::xrows's last
-//              arg pp2 keeps head() inside the last stage's hold (Options::xslot_pp2 / TRUSS_XSLOT_PP2=1).
+//              Needs a layer split and an even S; --teacher gates pp2 too (xslot-pp2-gate.csv). Engine side:
+//              Pipeline::xrows's last arg keeps head() inside the last stage's hold (Options::xslot_pp2).
 #include "core/cuda_check.h"
 #include "engine/model.h"
 #include "engine/options.h"
@@ -223,6 +207,7 @@ int main(int argc, char ** argv)
     // ---- flags (anywhere in the line); everything else is positional, in the order above
     bool teacher = false, solo2 = false;   // solo2 (I5): the noise floor - the solo arm twice, compared with itself
     bool pp2 = false;                      // I10: two groups of S/2 rows ping-pong across the two stages, 2 threads
+    bool verify_only = false;              // time the target verify pass alone (no drafter forward)
     std::string gate_log_opt, mtp_path;    // I8: --mtp=<path> + --drafts=<list> (one entry per size)
     std::vector<int> drafts;
     std::vector<const char *> pos;
@@ -230,6 +215,7 @@ int main(int argc, char ** argv)
         if (!strcmp(argv[i], "--teacher")) teacher = true;
         else if (!strcmp(argv[i], "--solo2")) solo2 = teacher = true;   // needs run 1's logits, so it implies teacher
         else if (!strcmp(argv[i], "--pp2")) pp2 = true;   // I10
+        else if (!strcmp(argv[i], "--verify-only")) verify_only = true;   // no drafter forward, target pass only
         else if (!strncmp(argv[i], "--gate-log=", 11)) gate_log_opt = argv[i] + 11;
         else if (!strcmp(argv[i], "--gate-log")) { /* the path is the next arg */ }
         else if (!strncmp(argv[i], "--mtp=", 6)) mtp_path = argv[i] + 6;
@@ -305,9 +291,10 @@ int main(int argc, char ** argv)
                      (int) dump_layers.size(), n_layer, dump_dir.empty() ? "(none)" : dump_dir.c_str());
         float * logits;
         int * next_d, * next_h;
-        TRUSS_CUDA(cudaMalloc(&logits, sizeof(float) * (size_t) smax * n_vocab));
-        TRUSS_CUDA(cudaMalloc(&next_d, sizeof(int) * smax));
-        TRUSS_CUDA(cudaMallocHost(&next_h, sizeof(int) * smax));
+        const int max_rows = smax * 9;   // 1 + up to 8 drafts per slot
+        TRUSS_CUDA(cudaMalloc(&logits, sizeof(float) * (size_t) max_rows * n_vocab));
+        TRUSS_CUDA(cudaMalloc(&next_d, sizeof(int) * max_rows));
+        TRUSS_CUDA(cudaMallocHost(&next_h, sizeof(int) * max_rows));
         cudaStream_t dstream = nullptr;   // the dump's own non-blocking stream: never the legacy one
         TRUSS_CUDA(cudaStreamCreateWithFlags(&dstream, cudaStreamNonBlocking));
         engine::Pipeline f(*fam, n_ctx, chunk, o);
@@ -428,17 +415,20 @@ int main(int argc, char ** argv)
             //     teacher-resynced on a mismatch so nothing cascades.
             if (d > 0) {
                 constexpr int WW = 9;   // 1 + up to 8 drafts per slot
-                std::vector<int32_t> win((size_t) S * WW), toks(smax);
-                std::vector<int> rslot(smax), nwr(smax), nacc(smax), kpos(smax, 0);
+                std::vector<int32_t> win((size_t) S * WW), toks((size_t) S * WW);
+                std::vector<int> rslot((size_t) S * WW), nwr(smax), nacc(smax), kpos(smax, 0);
                 long emitted = 0, acc = 0, prop = 0, bad = 0;
                 int bad_r = -1, bad_i = -1, bad_got = -1, bad_want = -1;
+                double sp_draft = 0, sp_verify = 0, sp_accept = 0;   // mean split, ms per pass
                 const auto draft_pass = [&](bool check) -> double {
                     const auto t0 = std::chrono::steady_clock::now();
-                    for (int r = 0; r < S; ++r) {   // the drafter chains d rows per slot (greedy, min_p off)
+                    for (int r = 0; r < S; ++r) {   // the drafter chains d rows per slot; verify-only repeats the anchor
                         f.select(r);
                         win[(size_t) r * WW] = cur[r];
-                        nwr[r] = f.draft(cur[r], d, win.data() + (size_t) r * WW + 1);
+                        nwr[r] = verify_only ? d : f.draft(cur[r], d, win.data() + (size_t) r * WW + 1);
+                        if (verify_only) for (int j = 1; j <= d; ++j) win[(size_t) r * WW + j] = cur[r];
                     }
+                    const auto t1 = std::chrono::steady_clock::now();
                     int T = 0;   // grouped rows: slot ascending, that slot's window first
                     for (int r = 0; r < S; ++r)
                         for (int j = 0; j <= nwr[r]; ++j) {
@@ -451,6 +441,7 @@ int main(int argc, char ** argv)
                         sampling::argmax(logits + (size_t) t * n_vocab, n_vocab, next_d + t, f.stream());
                     TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, sizeof(int) * T, cudaMemcpyDeviceToHost, f.stream()));
                     TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                    const auto t2 = std::chrono::steady_clock::now();
                     int base = 0;
                     for (int r = 0; r < S; ++r) {   // greedy prefix accept: draft j counts iff row j-1's argmax = it
                         int a = 0;
@@ -475,7 +466,11 @@ int main(int argc, char ** argv)
                         cur[r] = resync ? ref[r][std::min(kpos[r] - 1, steps - 1)] : bonus;
                     }
                     f.xaccept(nacc.data());
-                    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    const auto t3 = std::chrono::steady_clock::now();
+                    sp_draft += std::chrono::duration<double, std::milli>(t1 - t0).count();
+                    sp_verify += std::chrono::duration<double, std::milli>(t2 - t1).count();
+                    sp_accept += std::chrono::duration<double, std::milli>(t3 - t2).count();
+                    return std::chrono::duration<double, std::milli>(t3 - t0).count();
                 };
                 restart();
                 phase("mtp-warm", S);
@@ -485,17 +480,21 @@ int main(int argc, char ** argv)
                 std::fill(kpos.begin(), kpos.end(), 0);
                 emitted = acc = prop = bad = 0;
                 bad_r = bad_i = bad_got = bad_want = -1;
+                sp_draft = sp_verify = sp_accept = 0;
                 std::vector<double> ms;
-                for (int i = 0; i < steps; ++i) ms.push_back(draft_pass(true));
+                for (int i = 0; i < steps; ++i) ms.push_back(draft_pass(!verify_only));
                 Stat x;
                 x.feed(ms);
                 const double tok_pass = (double) emitted / steps;
-                std::printf("xslot: S=%d d=%d arm=mtp pass_ms mean=%.3f median=%.3f min=%.3f max=%.3f tok/pass=%.2f "
+                std::printf("xslot: S=%d d=%d arm=mtp%s pass_ms mean=%.3f median=%.3f min=%.3f max=%.3f tok/pass=%.2f "
                             "tok_s_agg=%.1f tok_s_per_slot=%.1f accept_rate=%.3f acc_per_pass=%.2f drafts_pass=%.2f\n",
-                            S, d, x.mean, x.med, x.lo, x.hi, tok_pass, 1e3 * tok_pass / x.mean,
-                            1e3 * tok_pass / x.mean / S, prop ? (double) acc / prop : 0.0, (double) acc / steps,
-                            (double) prop / steps);
+                            S, d, verify_only ? " (verify-only)" : "", x.mean, x.med, x.lo, x.hi, tok_pass,
+                            1e3 * tok_pass / x.mean, 1e3 * tok_pass / x.mean / S, prop ? (double) acc / prop : 0.0,
+                            (double) acc / steps, (double) prop / steps);
+                std::printf("xslot: S=%d d=%d rows=%d split_ms draft=%.3f verify=%.3f accept=%.3f\n", S, d,
+                            S * (1 + d), sp_draft / steps, sp_verify / steps, sp_accept / steps);
                 std::printf("xslot: S=%d d=%d mtp gate emitted=%ld mismatches=%ld %s\n", S, d, emitted, bad,
+                            verify_only ? "SKIPPED (verify-only)" :
                             bad ? "FIRST MISMATCH" : "OK (every emitted token = that slot decoding alone)");
                 if (bad)
                     std::printf("xslot: S=%d d=%d mtp gate first mismatch row=%d ref_index=%d got=%d want=%d\n", S, d,

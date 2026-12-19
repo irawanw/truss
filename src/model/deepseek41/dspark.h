@@ -96,9 +96,6 @@ public:
     // Drafter
     void on_commit(engine::Stage & st, const engine::Chunk & c) override;
     void on_accept(engine::Stage & st, int slot, int n, const engine::Window & w) override;
-    void flush(engine::Stage &, int) override {}
-    void park(engine::Stage &, int) override {}
-    void unpark(engine::Stage &, int) override {}
     int draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & s,
               int rope_delta = 0) override;
     // the per-draft confidence p_i of the last draft call (the acceptance probability of draft i)

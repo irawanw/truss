@@ -34,4 +34,17 @@ struct Weights {
 
 Weights bind(const gguf::File & f, const Config & c);
 
+// The MTP head (Qwen3.5/3.8: 15 `mtp.*` tensors, its own file): one full-attention layer + dense MLP over the join
+// of the next token's embedding and the previous hidden state, then the target's shared head. Rows:
+//     x = fc( [RMSNorm(embed(token)) | RMSNorm(h)] )        (both norms, then the 2d -> d projection)
+//     x += attn(input_layernorm(x));  x += mlp(post_attention_layernorm(x));  logits = head(mtp.norm(x))
+struct MtpWeights {
+    blocks::T fc = nullptr, pre_emb_norm = nullptr, pre_hid_norm = nullptr;
+    blocks::T input_norm = nullptr, post_norm = nullptr, final_norm = nullptr;
+    AttnWeights attn;   // q is [d, 2 * q_all] (query and its output gate, as the target's layers)
+    blocks::DenseFfnWeights mlp;
+};
+
+MtpWeights bind_mtp(const gguf::File & f, const Config & c);
+
 }  // namespace truss::dense_hybrid

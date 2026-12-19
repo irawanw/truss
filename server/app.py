@@ -372,6 +372,7 @@ def main():
                     "keeps the most-used experts in VRAM (decode speed)")
     ap.add_argument("--mtp", default=None, help="MTP draft block GGUF: greedy requests decode speculatively")
     ap.add_argument("--drafts", type=int, default=3, help="MTP drafts per round")
+    ap.add_argument("--draft-max-slots", type=int, default=2, help="batch drafts only when at most this many lanes are ready (0: never)")
     ap.add_argument("--mmproj", default=None, help="vision GGUF (flashnext-mmproj-f16.gguf): enables image input")
     ap.add_argument("--mmproj-device", type=int, default=0, help="GPU for the vision tower (one GPU)")
     ap.add_argument("--allow-local-images", action="store_true", help="accept local paths as image_url")

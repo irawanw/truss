@@ -153,7 +153,7 @@ def measure(rel, docs_text):
     if hist:
         v["history"] = hist
     if not py:
-        bad = [name for name, _ in fns if re.search(r"[a-z][A-Z]", name) and not name[0].isupper()]
+        bad = [name for name, _ in fns if re.search(r"[a-z][A-Z]", name) and not name.lstrip("~")[0].isupper()]
         if bad:
             v["naming"] = len(bad)
     if rel.startswith("src/") and os.path.basename(rel) not in docs_text:

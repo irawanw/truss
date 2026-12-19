@@ -144,17 +144,75 @@ void tf_dump(engine::Pipeline & f, const engine::Family & fam, const std::vector
     std::printf("  tf_dump %s: %d positions\n", path, n);
 }
 
+struct SpecStats {
+    long long drafted = 0, accepted = 0;
+    int rounds = 0;
+    std::vector<int32_t> draft0;
+};
+
+// Drafts then verifies a block: round() writes one target-logit row per drafted position, so win[j] is verified
+// against wlogits[j-1]; keep is the anchor plus the matching prefix.
+static SpecStats run_spec(engine::Pipeline & f, int vocab, int steps, int drafts, int * next_d, int * next_h,
+                          std::vector<int32_t> & gen)
+{
+    SpecStats s;
+    float * wlogits = nullptr;
+    TRUSS_CUDA(cudaMalloc(&wlogits, sizeof(float) * (size_t) (drafts + 1) * vocab));
+    std::vector<int32_t> win(drafts + 1);
+    while ((int) gen.size() < steps) {
+        const int32_t last = gen.back();
+        const int keep = f.round(0, last, drafts, win.data(), wlogits, {}, [&](int nw) {
+            int k = 1;
+            for (int j = 1; j <= nw; ++j) {
+                sampling::argmax(wlogits + (size_t) (j - 1) * vocab, vocab, next_d, f.stream());
+                TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+                TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                if (*next_h != win[j]) break;
+                ++k;
+            }
+            return k;
+        });
+        if (s.rounds == 0)
+            for (int j = 1; j <= drafts; ++j) s.draft0.push_back(win[j]);
+        ++s.rounds;
+        s.drafted += drafts;
+        s.accepted += keep - 1;
+        for (int j = 1; j < keep; ++j) gen.push_back(win[j]);
+        sampling::argmax(wlogits + (size_t) (keep - 1) * vocab, vocab, next_d, f.stream());
+        TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+        TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+        gen.push_back(*next_h);
+        if ((int) gen.size() > steps) gen.resize(steps);
+    }
+    cudaFree(wlogits);
+    return s;
+}
+
+static void write_ids(const char * path, const std::vector<int32_t> & gen)
+{
+    std::string line;
+    for (int32_t t : gen) line += std::to_string(t) + " ";
+    if (path && std::string(path) != "-") {
+        std::ofstream os(path);
+        if (!os) throw std::runtime_error(std::string("cannot write ") + path);
+        os << line << "\n";
+    }
+    std::printf("IDS %s\n", line.c_str());
+}
+
 int main(int argc, char ** argv)
 {
     if (argc < 3 || argv[2][0] != '@') {
         std::fprintf(stderr,
-                     "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-] [layer_dump|-] [stage_dump|-]\n",
+                     "usage: %s <model.gguf> @ids.i32 [steps] [n_ctx] [chunk] [ids_out|-] [top2|-] [layer_dump|-] [stage_dump|-] [drafter|-] [drafts]\n",
                      argv[0]);
         return 2;
     }
     try {
         const auto file = gguf::File::open(argv[1]);
-        const auto fam = engine::open_family(*file, {});
+        engine::DrafterFiles df;
+        if (argc > 10 && std::string(argv[10]) != "-") df.path = argv[10];
+        const auto fam = engine::open_family(*file, df);
         std::vector<int32_t> tok;
         {
             FILE * fp = std::fopen(argv[2] + 1, "rb");
@@ -168,6 +226,8 @@ int main(int argc, char ** argv)
         if (n + steps > n_ctx) throw std::runtime_error("prompt + steps exceed n_ctx");
         engine::Options o;
         engine::apply_env(o);
+        const int drafts = argc > 11 ? std::atoi(argv[11]) : 7;
+        if (!df.path.empty()) o.spec_rows = drafts + 1;
         if (o.slots != 1) throw std::runtime_error("tk-bench-dense runs one lane; TRUSS_SLOTS must be 1");
 
         float * logits;
@@ -220,21 +280,31 @@ int main(int argc, char ** argv)
                     *next_h, margin);
 
         const auto d0 = std::chrono::steady_clock::now();
-        for (int i = 1; i < steps; ++i) {
-            const int32_t t = *next_h;
-            if (want_layers)
-                f.run(&t, 1, [&](int l, const float * r, int T) { layers(l, r, T); });
-            else
-                f.run(&t, 1);
-            f.head(0, 1, logits);
-            sampling::argmax(logits, fam->n_vocab(), next_d, f.stream());
-            TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
-            TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
-            TRUSS_CUDA(cudaMemcpy(row.data(), logits, sizeof(float) * fam->n_vocab(), cudaMemcpyDeviceToHost));
-            top2(row.data(), fam->n_vocab(), t1, t2, margin);
-            gen.push_back(*next_h);
-            margins.push_back(margin);
-            top2_out << i << " " << *next_h << " " << t1 << " " << t2 << " " << margin << "\n";
+        if (!df.path.empty()) {
+            const SpecStats s = run_spec(f, fam->n_vocab(), steps, drafts, next_d, next_h, gen);
+            std::printf("  spec: %d rounds, drafted %lld, accepted %lld (%.1f%%), %.2f accepted/round\n", s.rounds,
+                        s.drafted, s.accepted, s.drafted ? 100.0 * s.accepted / s.drafted : 0.0,
+                        s.rounds ? (double) s.accepted / s.rounds : 0.0);
+            std::printf("DRAFT0");
+            for (int32_t t : s.draft0) std::printf(" %d", t);
+            std::printf("\n");
+        } else {
+            for (int i = 1; i < steps; ++i) {
+                const int32_t t = *next_h;
+                if (want_layers)
+                    f.run(&t, 1, [&](int l, const float * r, int T) { layers(l, r, T); });
+                else
+                    f.run(&t, 1);
+                f.head(0, 1, logits);
+                sampling::argmax(logits, fam->n_vocab(), next_d, f.stream());
+                TRUSS_CUDA(cudaMemcpyAsync(next_h, next_d, 4, cudaMemcpyDeviceToHost, f.stream()));
+                TRUSS_CUDA(cudaStreamSynchronize(f.stream()));
+                TRUSS_CUDA(cudaMemcpy(row.data(), logits, sizeof(float) * fam->n_vocab(), cudaMemcpyDeviceToHost));
+                top2(row.data(), fam->n_vocab(), t1, t2, margin);
+                gen.push_back(*next_h);
+                margins.push_back(margin);
+                top2_out << i << " " << *next_h << " " << t1 << " " << t2 << " " << margin << "\n";
+            }
         }
         const double dms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
         std::printf("  decode %d steps: %.1f ms (%.2f ms/step, %.2f tok/s)\n", steps, dms, dms / steps,
@@ -242,14 +312,7 @@ int main(int argc, char ** argv)
         std::printf("  min argmax margin %.4f at step %zu\n",
                     *std::min_element(margins.begin(), margins.end()),
                     std::min_element(margins.begin(), margins.end()) - margins.begin());
-        std::string line;
-        for (int32_t t : gen) line += std::to_string(t) + " ";
-        if (argc > 6 && std::string(argv[6]) != "-") {
-            std::ofstream os(argv[6]);
-            if (!os) throw std::runtime_error(std::string("cannot write ") + argv[6]);
-            os << line << "\n";
-        }
-        std::printf("IDS %s\n", line.c_str());
+        write_ids(argc > 6 ? argv[6] : nullptr, gen);
         return 0;
     } catch (const std::exception & e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

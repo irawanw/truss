@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -71,7 +72,8 @@ int main(int argc, char ** argv)
     engine::Gpu g(0);
     cudaStream_t s = g.s;
 
-    printf("%-34s %8s %10s %10s %10s %10s %8s\n", "group", "rate", "n=1 us", "n=4 us", "n=8 us", "n=16 us", "GB/s");
+    printf("%-34s %8s %10s %10s %10s %10s %10s %8s\n", "group", "rate", "n=1 us", "n=4 us", "n=8 us", "n=16 us",
+           "n=32 us", "GB/s");
     double sum1 = 0;
     for (const std::string & grp : groups) {
         // the matrices of the group
@@ -106,29 +108,30 @@ int main(int argc, char ** argv)
 
         // the input and the outputs
         half * dx = nullptr;
-        TRUSS_CUDA(cudaMalloc(&dx, (size_t) 16 * in * sizeof(half)));
-        TRUSS_CUDA(cudaMemset(dx, 0, (size_t) 16 * in * sizeof(half)));
+        TRUSS_CUDA(cudaMalloc(&dx, (size_t) 32 * in * sizeof(half)));
+        TRUSS_CUDA(cudaMemset(dx, 0, (size_t) 32 * in * sizeof(half)));
         std::vector<float *> ys;
         for (const gguf::Tensor * w : ws) {
             float * y = nullptr;
-            TRUSS_CUDA(cudaMalloc(&y, (size_t) 16 * w->trellis->out * sizeof(float)));
+            TRUSS_CUDA(cudaMalloc(&y, (size_t) 32 * w->trellis->out * sizeof(float)));
             ys.push_back(y);
         }
         std::vector<blocks::Linear::Proj> ps;
         for (size_t i = 0; i < ws.size(); ++i) ps.push_back({ ws[i], ys[i] });
 
-        float us[4] = { 0, 0, 0, 0 };
-        const int ns[4] = { 1, 4, 8, 16 };
-        for (int i = 0; i < 4; ++i) {
-            us[i] = graph_us([&] { lin.lin_multi(ps, lin.quant(dx, ns[i], in), ns[i]); }, s);
+        float us[5] = { 0, 0, 0, 0, 0 };
+        const int ns[5] = { 1, 4, 8, 16, 32 };
+        for (int i = 0; i < 5; ++i) {
+            const int n = ns[i];
+            us[i] = graph_us([&] { lin.lin_multi(ps, lin.quant(dx, n, in), n); }, s);
         }
         // the 16-wide check: one 12-column call against 8 + 4
         const float u12 = graph_us([&] { lin.lin_multi(ps, lin.quant(dx, 12, in), 12); }, s);
         const float u8 = graph_us([&] { lin.lin_multi(ps, lin.quant(dx, 8, in), 8); }, s);
         const float u4 = graph_us([&] { lin.lin_multi(ps, lin.quant(dx, 4, in), 4); }, s);
         sum1 += us[0];
-        printf("%-34s %8d %10.1f %10.1f %10.1f %10.1f %8.0f   12col %.0f vs 8+4 %.0f (%.2fx)\n", grp.c_str(), k, us[0],
-               us[1], us[2], us[3], bytes / (us[0] * 1e3), u12, u8 + u4, (u8 + u4) / u12);
+        printf("%-34s %8d %10.1f %10.1f %10.1f %10.1f %10.1f %8.0f   12col %.0f vs 8+4 %.0f (%.2fx)\n", grp.c_str(), k,
+               us[0], us[1], us[2], us[3], us[4], bytes / (us[0] * 1e3), u12, u8 + u4, (u8 + u4) / u12);
         cudaFree(dx);
         for (float * y : ys) cudaFree(y);
     }

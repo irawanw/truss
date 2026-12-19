@@ -106,6 +106,17 @@ the bilinear (align_corners) pos-embed taps, tokens in 2x2 merge-block order. At
 (CMake target `vit_check`): patch+pos cos 1.000000, block0 1.000000, block13 0.999989, block26 0.999932, vit_out 0.999947
 (max|diff| 0.0066 on absmax 0.34). Change rule: rerun vit_check; fixtures from `scripts/p0_fixtures.py` (kept in the work dir).
 
+**Concurrency invariant (11-01 deadlock fix).** The server runs `forward()` on a request thread while another request's prefill or
+decode is in the engine. The engine's stage streams are *blocking* streams (`engine/gpu.h`), and a decode round can park a
+doorbell spin kernel on them (`runtime/doorbell.cu`) that waits for the CPU expert tier. So the tower must never touch the legacy
+default stream, call `cudaFree`/`cudaMalloc` or `cudaDeviceSynchronize` while serving: `cudaFree` waits for the device to go idle
+while holding the driver lock the CPU tier needs to ring the doorbell, a hard deadlock (seen live: 2-GPU split, image request during
+a decode, two threads spinning for 10 min). Rules: everything runs on the tower's own `cudaStreamNonBlocking` stream (`stream()`,
+also set on its cuBLAS handle); all per-call buffers (incl. the f32 pixel staging) are allocated for `MAX_TOKENS` in the constructor
+(~0.45 GB); copies are `cudaMemcpyAsync` on that stream and syncs are `cudaStreamSynchronize` on it. `truss_vision_forward` copies
+the rows out on `stream()` too. Test: `vit_check` (numerics unchanged) plus a live race: a greedy 1500-token decode while 4 image
+requests run -> all complete.
+
 ### Phase 3 design (image embeddings into the text model)
 
 Read from HF (base `transformers/models/qwen4_exp/modeling_qwen4_exp.py`, `config.json`):

@@ -6,6 +6,8 @@
 #include "formats/gguf.h"
 
 #include <sys/mman.h>
+#include <cstring>
+#include <vector>
 #include "kernels/dense/q8_gemm.cuh"
 
 namespace truss::dense_hybrid {
@@ -50,8 +52,21 @@ __device__ __forceinline__ float q5k_val(const uint8_t * b, int v)
     return d * s * (float) code - mn * m;
 }
 
+// Q6_K (210 B: d, ql[128], qh[64], scales[16] int8): six bits per value, minus 32, scaled per 16 weights.
+__device__ __forceinline__ float q6k_val(const uint8_t * b, int v)
+{
+    const float d = h16(b + 208);   // block_q6_K: ql, qh, scales, then d (the scale is the LAST field)
+    const int blk = v / 128;
+    const int r = v % 128, seg = r / 32, l = r % 32, is = l / 16 + 2 * seg;
+    const uint8_t * ql = b + blk * 64 + ((seg & 1) ? 32 : 0);
+    const uint8_t * qh = b + 128 + blk * 32;
+    const uint8_t * sc = b + 192 + blk * 8;
+    const int q = ((seg >= 2) ? (ql[l] >> 4) : (ql[l] & 0xF)) + (((qh[l] >> (2 * seg)) & 3) << 4);
+    return d * (float) (int8_t) sc[is] * (float) (q - 32);
+}
+
 // One warp per 256-weight block: eight values per lane, so a 32-weight Q8 group is four adjacent lanes.
-__global__ void qk_to_q8_kernel(const uint8_t * __restrict__ b, long nblk, int bs, int q5, int8_t * __restrict__ q,
+__global__ void qk_to_q8_kernel(const uint8_t * __restrict__ b, long nblk, int bs, int kind, int8_t * __restrict__ q,
                                 half * __restrict__ d)
 {
     const long blk = (long) blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32;
@@ -60,7 +75,8 @@ __global__ void qk_to_q8_kernel(const uint8_t * __restrict__ b, long nblk, int b
     const uint8_t * p = b + blk * (long) bs;
     float w[8], mx = 0.f;
     for (int k = 0; k < 8; ++k) {
-        w[k] = q5 ? q5k_val(p, lane * 8 + k) : q4k_val(p, lane * 8 + k);
+        if (kind == 2) w[k] = q6k_val(p, lane * 8 + k);
+        else w[k] = kind == 1 ? q5k_val(p, lane * 8 + k) : q4k_val(p, lane * 8 + k);
         mx = fmaxf(mx, fabsf(w[k]));
     }
     mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
@@ -91,11 +107,11 @@ void Q8Table::clear()
 Q8Table build_q8_table(const gguf::Tensor * t, cudaStream_t s)
 {
     const gguf::TypeInfo * ti = gguf::type_info(t->type);
-    const int q5 = t->type == gguf::Type::Q5_K;
-    if (!ti || (t->type != gguf::Type::Q4_K && t->type != gguf::Type::Q5_K) || ti->block != 256)
+    const bool q4 = t->type == gguf::Type::Q4_K, q5 = t->type == gguf::Type::Q5_K, q6 = t->type == gguf::Type::Q6_K;
+    if (!ti || (!q4 && !q5 && !q6) || ti->block != 256)
         throw std::runtime_error(std::string("dense_hybrid: ") + t->name + " is " +
                                  (ti ? ti->name : "an unknown quant") +
-                                 "; the embedding and the head must be Q4_K or Q5_K (the other kinds go through "
+                                 "; a K-quant table here must be Q4_K, Q5_K or Q6_K (the other kinds go through "
                                  "blocks::Linear - docs/reference/model-dense-hybrid.md)");
     if (t->shape.size() != 2) throw std::runtime_error("dense_hybrid: " + t->name + " is not a matrix");
     const int in = (int) t->shape[0], out = (int)(t->elements() / t->shape[0]);
@@ -107,7 +123,8 @@ Q8Table build_q8_table(const gguf::Tensor * t, cudaStream_t s)
     TRUSS_CUDA(cudaMemcpyAsync(src, t->data, t->bytes, cudaMemcpyHostToDevice, s));
     int8_t * q = engine::dmalloc<int8_t>(n, false);
     half * d = engine::dmalloc<half>(n / 32, false);
-    qk_to_q8_kernel<<<(unsigned) ((nblk + 7) / 8), 256, 0, s>>>(src, (long) nblk, ti->bytes, q5, q, d);
+    qk_to_q8_kernel<<<(unsigned) ((nblk + 7) / 8), 256, 0, s>>>(src, (long) nblk, ti->bytes, q6 ? 2 : (q5 ? 1 : 0),
+                                                                 q, d);
     TRUSS_CUDA(cudaGetLastError());
     TRUSS_CUDA(cudaStreamSynchronize(s));
     cudaFree(src);
@@ -123,10 +140,40 @@ Q8HostTensor::~Q8HostTensor()
 
 void Q8HostTensor::build(const gguf::Tensor * src)
 {
+    if (src->type == gguf::Type::Q4_K || src->type == gguf::Type::Q5_K || src->type == gguf::Type::Q6_K) {
+        if (src->shape.size() != 2) throw std::runtime_error("dense_hybrid: " + src->name + " is not a matrix");
+        const int in = (int) src->shape[0], out = (int) (src->elements() / src->shape[0]);
+        const size_t n = (size_t) in * out;
+        if (in % 64 || n % 256)
+            throw std::runtime_error("dense_hybrid: " + src->name + " has a shape this K-quant decode cannot read");
+        Q8Table t = build_q8_table(src, 0);
+        bytes_ = n / 32 * 34;   // sizeof(dense::BlockQ8_0): an fp16 scale and 32 int8 codes
+        buf_ = mmap(nullptr, bytes_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (buf_ == MAP_FAILED) throw std::runtime_error("dense_hybrid: cannot map the Q8 staging buffer for " + src->name);
+        std::vector<int8_t> q(n);
+        std::vector<half> dh(n / 32);
+        TRUSS_CUDA(cudaMemcpy(q.data(), t.q, n, cudaMemcpyDeviceToHost));
+        TRUSS_CUDA(cudaMemcpy(dh.data(), t.d, (n / 32) * sizeof(half), cudaMemcpyDeviceToHost));
+        char * dst = (char *) buf_;
+        for (size_t g = 0; g < n / 32; ++g, dst += 34) {
+            *(half *) dst = dh[g];
+            std::memcpy(dst + 2, q.data() + g * 32, 32);
+        }
+        t.clear();
+        t_.name = src->name;
+        t_.type = gguf::Type::Q8_0;
+        t_.shape = src->shape;
+        t_.shard = src->shard;
+        t_.file_offset = src->file_offset;
+        t_.bytes = bytes_;
+        t_.data = (const std::byte *) buf_;
+        t_.trellis = nullptr;
+        return;
+    }
     if (src->type != gguf::Type::F32 && src->type != gguf::Type::F16)
         throw std::runtime_error(std::string("dense_hybrid: ") + src->name + " is " +
                                  (gguf::type_info(src->type) ? gguf::type_info(src->type)->name : "an unknown type") +
-                                 "; a layer matrix is either a trellis group, Q8_0, or fp32/fp16 "
+                                 "; a layer matrix is either a trellis group, Q8_0, a K-quant, or fp32/fp16 "
                                  "(docs/reference/model-dense-hybrid.md)");
     if (src->shape.size() != 2) throw std::runtime_error("dense_hybrid: " + src->name + " is not a matrix");
     const int in = (int) src->shape[0], out = (int) (src->elements() / src->shape[0]);

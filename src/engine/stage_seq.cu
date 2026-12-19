@@ -5,12 +5,22 @@
 
 #include "engine/limits.h"
 
+#include <cstdio>
+
 namespace truss::engine {
 
 void Stage::select(int k)
 {
     require(k >= 0 && k < (int) slots_.size(), "select(" + std::to_string(k) + "): no such slot");
     if (k == slot_) return;
+    if (last_ && slots_[slot_].open) {   // which window leaked, and for which slot
+        std::fprintf(stderr, "engine: select(%d) with slot %d open (vw pos %d T %d last_T %d); open:", k, slot_,
+                     slots_[slot_].vw.pos0, slots_[slot_].vw.T, slots_[slot_].last_T);
+        for (int i = 0; i < (int) slots_.size(); ++i)
+            if (slots_[i].open) std::fprintf(stderr, " %d(pos %d T %d)", i, slots_[i].vw.pos0, slots_[i].vw.T);
+        std::fprintf(stderr, "\n");
+        std::fflush(stderr);
+    }
     require(!(last_ && slots_[slot_].open), "select() inside the last stage's verify window");
     if (Drafter * d = model_->drafter()) {
         d->park(*this, slot_);

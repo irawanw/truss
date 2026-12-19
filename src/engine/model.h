@@ -63,9 +63,9 @@ public:
     virtual void on_commit(Stage &, const Chunk &) = 0;
     // after accept(n) of a verify window: the n rows' commit may be deferred to the next draft()
     virtual void on_accept(Stage &, int slot, int n, const Window & w) = 0;
-    virtual void flush(Stage &, int slot) = 0;                       // run a deferred commit now
-    virtual void park(Stage &, int slot) = 0;                        // the stage switches away from / back to slot
-    virtual void unpark(Stage &, int slot) = 0;
+    virtual void flush(Stage &, int /*slot*/) {}                     // run a deferred commit now
+    virtual void park(Stage &, int /*slot*/) {}                      // the stage switches away from / back to slot
+    virtual void unpark(Stage &, int /*slot*/) {}
     // up to n drafts after `next` (the token at position pos) into out; returns how many
     struct Sampling {
         const void * params = nullptr;          // sampling::SampleParams, nullptr: greedy
@@ -141,6 +141,10 @@ public:
     virtual int n_vocab() const = 0;
     virtual int n_expert() const { return 0; }        // routed experts per layer (0: dense)
     virtual int res_width() const = 0;                // floats per residual row
+    virtual int max_spec_rows() const { return 8; }   // the widest verify window (8: moe::MAX_ROWS); <= FETCH_ROWS
+    // the time of a speculative round verifying `rows` rows, in any unit: the drafts' confidence then picks each
+    // round's width (pipeline_slots.cu). 0: every draft is verified
+    virtual float round_cost(int /*rows*/) const { return 0.f; }
     virtual int chunk_align() const { return 1; }     // prompt chunks are a multiple of this
     virtual bool has_drafter() const { return false; }
     virtual std::unique_ptr<StageModel> stage(int lb, int le, int n_ctx) const = 0;

@@ -46,7 +46,7 @@ struct truss_model {
     // these; sized on first use and grown when a larger batch comes.
     float * x_logits = nullptr;              // device [x_rows][n_vocab]
     int * x_next = nullptr;                  // device [x_rows], the rows' argmax
-    int x_rows = 0;                          // rows those two buffers hold
+    int x_rows = 0;                          // rows those buffers hold
     int n_ctx = 0, max_chunk = 0;
     // Per slot (TRUSS_SLOTS): the random stream of the next sampled row, and the running eval's progress (tokens run /
     // tokens asked, truss_progress). The device buffers above and below are shared: they are only used while the

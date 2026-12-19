@@ -89,4 +89,29 @@ Weights bind(const gguf::File & f, const Config & c)
     return w;
 }
 
+MtpWeights bind_mtp(const gguf::File & f, const Config & c)
+{
+    Binder b(f, "dense_hybrid-mtp");
+    MtpWeights m;
+    const int64_t d = c.d_model;
+    const std::string l = "mtp.layers.0.";
+    m.fc = b.need("mtp.fc.weight", { 2 * d, d });
+    m.pre_emb_norm = b.need("mtp.pre_fc_norm_embedding.weight", { d });
+    m.pre_hid_norm = b.need("mtp.pre_fc_norm_hidden.weight", { d });
+    m.input_norm = b.need(l + "input_layernorm.weight", { d });
+    m.post_norm = b.need(l + "post_attention_layernorm.weight", { d });
+    m.final_norm = b.need("mtp.norm.weight", { d });
+    m.attn.q = b.need(l + "self_attn.q_proj.weight", { d, 2 * c.q_all() });
+    m.attn.k = b.need(l + "self_attn.k_proj.weight", { d, c.kv_all() });
+    m.attn.v = b.need(l + "self_attn.v_proj.weight", { d, c.kv_all() });
+    m.attn.out = b.need(l + "self_attn.o_proj.weight", { c.q_all(), d });
+    m.attn.q_norm = b.need(l + "self_attn.q_norm.weight", { c.head_dim });
+    m.attn.k_norm = b.need(l + "self_attn.k_norm.weight", { c.head_dim });
+    m.mlp.gate = b.need(l + "mlp.gate_proj.weight", { d, c.d_ff });
+    m.mlp.up = b.need(l + "mlp.up_proj.weight", { d, c.d_ff });
+    m.mlp.down = b.need(l + "mlp.down_proj.weight", { c.d_ff, d });
+    b.check_all_used();
+    return m;
+}
+
 }  // namespace truss::dense_hybrid
