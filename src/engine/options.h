@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace truss::engine {
@@ -17,11 +18,17 @@ struct Options {
     runtime::MoeOptions moe;          // residency, CPU tier, doorbell, hints, admission (runtime/moe_exec.h)
     size_t ring_bytes_override = 0;   // TRUSS_RING_GB
     int spec_rows = 0;                // > 0: verify windows of up to spec_rows (<= Family::max_spec_rows()) rows
+    // Drafter selection (TRUSS_DRAFTER / TRUSS_DFLASH2; the server sets these from its own config): "dflash2" loads
+    // the DFlash2 block drafter from dflash2_path. Empty: the family's default (the MTP head when a drafter file is
+    // given). The bench forces the block's anchor + 7 window when this is "dflash2".
+    std::string drafter, dflash2_path;
     // rows the prompt path's buffers are sized for (0: max_chunk). They are carved from the expert ring's spare
     // region, so rows past the prompt's real length evict cached experts for the whole run (TRACKER #70)
     int prefill_rows = 0;
     bool kv_int8 = false;             // attention K/V as int8 + fp16 scale per 64 (Strata's KV, TRACKER #87)
     bool int8_prefill = true;         // int8 prompt GEMMs, in the families that support them (model-muse-glimmer.md)
+    bool tf_kv8 = false;              // X3.2 S7: TensorFold Row8 kv8 cache (TRUSS_TF_KV8; fused8 readers, TRUSS_TF_KV8_FUSE=0 = legacy kernels)
+    bool tf_kv8_fuse = true;          // S7 fused8 pipe/rows2/pairs8 readers (only with tf_kv8)
     bool direct_tables = true;        // per-token tables (PLE) read with O_DIRECT, not page faults (TRACKER #88)
     // E6 (TRACKER #114): the K/V caches' unused tail lent to the expert ring (one slot only)
     bool kv_lend = false;

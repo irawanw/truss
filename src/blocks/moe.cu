@@ -9,7 +9,10 @@ namespace truss::blocks {
 
 void route_softmax(const float * logits, const float *, int T, int E, int K, int * ids, float * wts, cudaStream_t s)
 {
-    ffn::route(logits, T, E, K, ids, wts, s);
+    // X3.2 S3: TensorFold topk port behind TRUSS_TF_ROUTE=1 (default: unchanged ffn::route).
+    static const bool tf_route = [] { const char * e = std::getenv("TRUSS_TF_ROUTE"); return e && std::atoi(e); }();
+    if (tf_route) ffn::route_tf(logits, T, E, K, ids, wts, s);
+    else ffn::route(logits, T, E, K, ids, wts, s);
 }
 
 void route_sigmoid_bias(const float * logits, const float * bias, int T, int E, int K, int * ids, float * wts,
@@ -31,7 +34,7 @@ void Moe::add_tensors(Linear & lin, const MoeWeights & w)
 }
 
 void Moe::forward(engine::Gpu & g, const float * in, const half * in16, int T, float * out, bool stream, void * moe_ws,
-                  int moe_rows)
+                  int moe_rows, const int * vl, int n_vl)
 {
     Scratch & sc = *g.sc;
     const size_t m = sc.mark();
@@ -49,8 +52,19 @@ void Moe::forward(engine::Gpu & g, const float * in, const half * in16, int T, f
         const size_t m2 = sc.mark();
         const Linear::Act ia = lin_.quant(in16, T, dm);
         lin_.lin_multi({ { w_.shexp_gate, gu }, { w_.shexp_up, uu } }, ia, T);
-        ffn::swiglu(gu, uu, T * F, mid16, g.s, d_.swiglu_limit);
-        lin_.lin(w_.shexp_down, mid16, T, y);
+        // X3.2 S4c: at T==1 with a plain8 down (and no swiglu clamp), swiglu also emits the down producer's
+        // codes (bit-identical to swiglu + plain8_produce); the down GEMV consumes them directly.
+        static const bool prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_PROD_FUSE"); return e && std::atoi(e); }();
+        if (prod_fuse && T == 1 && F == 512 && d_.swiglu_limit == 0.f && lin_.has_plain8(w_.shexp_down)) {
+            int8_t * xq = sc.alloc<int8_t>((size_t) F);
+            float * xamax = sc.alloc<float>(1);
+            int * xsum = sc.alloc<int>(1);
+            dense::plain8_swiglu_produce(gu, uu, 1, lin_.plain8_signs(w_.shexp_down), mid16, xq, xamax, xsum, g.s);
+            lin_.lin_p8_preprod(w_.shexp_down, xq, xamax, xsum, y);
+        } else {
+            ffn::swiglu(gu, uu, T * F, mid16, g.s, d_.swiglu_limit);
+            lin_.lin(w_.shexp_down, mid16, T, y);
+        }
         sc.release(m2);
     };
     // the router, the next layer's router on this input (pre-gating hint) and the shared-expert gate read the same
@@ -59,8 +73,8 @@ void Moe::forward(engine::Gpu & g, const float * in, const half * in16, int T, f
     float * pl = hint ? sc.alloc((size_t) T * E) : nullptr;
     // B2: the lone-router fast path (one T == 1 row, nothing batched with it): projection + route in one launch,
     // bit-identical logits/ids/wts. Anything else (shared gate, hint, prefill/verify rows) keeps the old path.
-    const bool fuse_route = T == 1 && !has_shared && !hint && dm >= 2048 && dm % 128 == 0 && E % 32 == 0 && E <= 1024
-                            && K <= 32 && K <= E && route_ == route_sigmoid_bias;
+    const bool fuse_route = T == 1 && !has_shared && !hint && n_vl == 0 && dm >= 2048 && dm % 128 == 0 && E % 32 == 0
+                            && E <= 1024 && K <= 32 && K <= E && route_ == route_sigmoid_bias;
     if (fuse_route) {
         ffn::route_sigmoid_gemv(lin_.f32(w_.router), dm, w_.exp_bias ? lin_.f32(w_.exp_bias) : nullptr, in, E, K,
                                 logits, ids, wts, exec_.route_arrive(), g.s);
@@ -77,6 +91,10 @@ void Moe::forward(engine::Gpu & g, const float * in, const half * in16, int T, f
     runtime::MoeExec::Call c{ sl_, in, T, logits, pl, bias, pbias, ids, wts, has_shared || scaled ? routed : out, stream,
                               moe_ws, moe_rows, route_, softmax_, fuse_route,
                               has_shared ? std::function<void()>(shared) : std::function<void()>() };
+    if (n_vl > 0) {
+        if (!bias_vl_) throw std::runtime_error("Moe: image rows without an image router bias (set_bias_vl)");
+        c.bias_vl = bias_vl_, c.vl = vl, c.n_vl = n_vl;
+    }
     exec_.run(c);
     if (gated) ffn::shared_add(routed, y, sg, T, dm, out, g.s);
     else if (has_shared || scaled) ffn::scaled_add(routed, d_.route_scale, has_shared ? y : nullptr, T, dm, out, g.s);

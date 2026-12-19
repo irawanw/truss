@@ -12,6 +12,7 @@
 #include "dsa_prefill.cuh"
 
 #include "core/cuda_check.h"
+#include "kernels/dense/plain8_gemm.cuh"   // X3.2 S4d: fused attn combine + producer
 #include "kernels/trellis/mma.cuh"
 
 #include <cub/block/block_scan.cuh>
@@ -37,7 +38,7 @@ template <class Shape, bool STAGED> struct AttnSmem {
     // int8 decode path (SPLIT): raw codes + per-group scales arrive here by cp.async, then dequantize into k/v.
     // Prefill keeps the direct path: the extra 16.5 KB halves occupancy (2 vs 3 CTAs/SM) and costs more than saves.
     int8_t kq8[STAGED ? TILE : 1][STAGED ? Shape::D : 1], vq8[STAGED ? TILE : 1][STAGED ? Shape::D : 1];
-    half ks8[STAGED ? TILE : 1][Shape::D / KV_GROUP], vs8[STAGED ? TILE : 1][Shape::D / KV_GROUP];
+    half ks8[STAGED ? TILE : 1][STAGED ? Shape::D / KV8_GROUP : 1], vs8[STAGED ? TILE : 1][STAGED ? Shape::D / KV8_GROUP : 1];
 };
 
 __device__ __forceinline__ void cp16(void * dst, const void * src)
@@ -87,7 +88,7 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
                                                                const int * blocks,
                                                                const int * n_blocks, int pos0, half * out,
                                                                int cells_per_split, float * part, const int * pos_arr,
-                                                               const KvCache * kvs)
+                                                               const KvCache * kvs, bool direct)
 {
     constexpr int H = Shape::H, HKV = Shape::HKV, D = Shape::D, R = Shape::RATIO, G = H / HKV;
     constexpr int NT = D / 8;   // output n8 tiles
@@ -127,26 +128,34 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
     float m[2] = { -INFINITY, -INFINITY }, l[2] = { 0.f, 0.f };   // rows g, g + 8
     for (int c0 = begin; c0 < n_cells; c0 += TILE) {
         __syncthreads();   // previous tile consumed (and q stored, first time)
-        if (kc.kq && SPLIT) {   // decode path: async gather of codes + scale rows; dequant from smem below
+        if ((kc.kq || kc.kv8()) && SPLIT && !direct) {   // decode path: async gather; direct (S11) skips to the dequant branch below
+            constexpr int RB8 = HKV * D + HKV * (D / KV8_GROUP) * 2;
             for (int i = tid; i < TILE * D / 8; i += 32 * ATTN_WARPS) {
                 const int r = i / (D / 8), c = 8 * (i % (D / 8)), cell = c0 + r;
                 if (cell < n_cells) {
                     const int p = cell < R * nsel ? R * sel[cell / R] + cell % R : R * seen + (cell - R * nsel);
-                    const size_t off = ((size_t) p * HKV + kv) * D + c;
-                    cp8(&sm.kq8[r][c], kc.kq + off);
-                    cp8(&sm.vq8[r][c], kc.vq + off);
+                    if (kc.kv8()) {   // X3.2 S7: Row8 codes staged (the T=1 decode reader; pairs8 grid is too small there)
+                        const size_t off = (size_t) p * RB8 + kv * D + c;
+                        cp8(&sm.kq8[r][c], kc.k8 + off);
+                        cp8(&sm.vq8[r][c], kc.v8 + off);
+                    } else {
+                        const size_t off = ((size_t) p * HKV + kv) * D + c;
+                        cp8(&sm.kq8[r][c], kc.kq + off);
+                        cp8(&sm.vq8[r][c], kc.vq + off);
+                    }
                 } else {
                     *reinterpret_cast<uint2 *>(&sm.kq8[r][c]) = make_uint2(0, 0);
                     *reinterpret_cast<uint2 *>(&sm.vq8[r][c]) = make_uint2(0, 0);
                 }
             }
-            for (int i = tid; i < TILE * 2; i += 32 * ATTN_WARPS) {   // one 8 B scale row per cell
+            for (int i = tid; i < TILE * 2; i += 32 * ATTN_WARPS) {   // one scale row per cell (8 B group-64, 16 B Row8)
                 const int r = i / 2, cell = c0 + r;
                 half * dst = (i & 1 ? sm.vs8 : sm.ks8)[r];
                 if (cell < n_cells) {
                     const int p = cell < R * nsel ? R * sel[cell / R] + cell % R : R * seen + (cell - R * nsel);
-                    cp8(dst, (i & 1 ? kc.vs : kc.ks) + (size_t) (p * HKV + kv) * (D / KV_GROUP));
-                } else *reinterpret_cast<uint2 *>(dst) = make_uint2(0, 0);
+                    if (kc.kv8()) cp16(dst, reinterpret_cast<const half *>((i & 1 ? kc.v8 : kc.k8) + (size_t) p * RB8 + HKV * D) + kv * (D / KV8_GROUP));
+                    else cp8(dst, (i & 1 ? kc.vs : kc.ks) + (size_t) (p * HKV + kv) * (D / KV_GROUP));
+                } else *reinterpret_cast<uint4 *>(dst) = make_uint4(0, 0, 0, 0);   // full 16 B row: 0 x stale-scale must stay 0, not NaN
             }
         } else {
             for (int i = tid; i < TILE * D / 8; i += 32 * ATTN_WARPS) {
@@ -157,6 +166,13 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
                     if (kc.kq) {   // prefill int8: direct fast dequant (staging halves occupancy: net loss here)
                         *reinterpret_cast<uint4 *>(&sm.k[r][c]) = dequant8(kc.kq + off, kc.ks[off / KV_GROUP]);
                         *reinterpret_cast<uint4 *>(&sm.v[r][c]) = dequant8(kc.vq + off, kc.vs[off / KV_GROUP]);
+                    } else if (kc.kv8()) {   // X3.2 S7 Row8 reader (legacy fallback): codes + per-32 scale from the row
+                        constexpr int RB = HKV * D + HKV * (D / KV8_GROUP) * 2;
+                        const size_t r8 = (size_t) p * RB + kv * D + c;
+                        const half * ksc = reinterpret_cast<const half *>(kc.k8 + (size_t) p * RB + HKV * D) + kv * (D / KV8_GROUP) + c / KV8_GROUP;
+                        const half * vsc = reinterpret_cast<const half *>(kc.v8 + (size_t) p * RB + HKV * D) + kv * (D / KV8_GROUP) + c / KV8_GROUP;
+                        *reinterpret_cast<uint4 *>(&sm.k[r][c]) = dequant8(reinterpret_cast<const int8_t *>(kc.k8 + r8), *ksc);
+                        *reinterpret_cast<uint4 *>(&sm.v[r][c]) = dequant8(reinterpret_cast<const int8_t *>(kc.v8 + r8), *vsc);
                     } else {
                         cp16(&sm.k[r][c], k + off);
                         cp16(&sm.v[r][c], v + off);
@@ -169,11 +185,11 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
         }
         asm volatile("cp.async.wait_all;\n" ::);
         __syncthreads();
-        if (kc.kq && SPLIT) {   // staged codes x scale -> fp16 tiles: same values, same order (bit-safe)
+        if ((kc.kq || kc.kv8()) && SPLIT && !direct) {   // staged codes x scale -> fp16 tiles: same values, same order (bit-safe)
             for (int i = tid; i < TILE * D / 8; i += 32 * ATTN_WARPS) {
                 const int r = i / (D / 8), c = 8 * (i % (D / 8));
-                *reinterpret_cast<uint4 *>(&sm.k[r][c]) = dequant8(&sm.kq8[r][c], sm.ks8[r][c / KV_GROUP]);
-                *reinterpret_cast<uint4 *>(&sm.v[r][c]) = dequant8(&sm.vq8[r][c], sm.vs8[r][c / KV_GROUP]);
+                *reinterpret_cast<uint4 *>(&sm.k[r][c]) = dequant8(&sm.kq8[r][c], sm.ks8[r][c / (kc.kv8() ? KV8_GROUP : KV_GROUP)]);
+                *reinterpret_cast<uint4 *>(&sm.v[r][c]) = dequant8(&sm.vq8[r][c], sm.vs8[r][c / (kc.kv8() ? KV8_GROUP : KV_GROUP)]);
             }
             __syncthreads();
         }
@@ -302,7 +318,11 @@ __global__ void __launch_bounds__(32 * ATTN_WARPS) attn_kernel(const half * q, c
 // tiles, all rows used) instead of 4 times. Each row masks the union's cells to its own query's set: its selected
 // blocks plus its tail (cells after its last complete block, up to its position). Cells stay in ascending position
 // order per query; tile boundaries differ from attn_kernel's, so results match to fp32 reassociation only.
-constexpr int MQ = 4, MQ_WARPS = 6, MQ_THREADS = 32 * MQ_WARPS;
+constexpr int MQ = 4;
+// Warps per MQ block: two cell halves per 16-row tile, ROWS = MQ * H / HKV (48 rows -> 6 warps for Flash-Next,
+// 32 rows -> 4 warps for Qwen4's 16 heads). Every loop below walks MQ_WARPS, so the geometry follows the shape.
+template <class Shape> constexpr int MQ_WARPS_V = MQ * (Shape::H / Shape::HKV) / 8;
+template <class Shape> constexpr int MQ_THREADS_V = 32 * MQ_WARPS_V<Shape>;
 constexpr int MQ_BM_WORDS = 2048;                       // bitmap words per query: n_ctx / RATIO <= 65536 blocks
 
 // attn_mq_kernel lays MQ queries' heads out as (MQ * H / HKV) / 16 m16 row tiles, two warps per tile: only shapes with
@@ -310,11 +330,12 @@ constexpr int MQ_BM_WORDS = 2048;                       // bitmap words per quer
 // KV heads - take the per-query kernel; `if constexpr` there keeps this one uninstantiated for them.
 template <class Shape> constexpr bool mq_eligible()
 {
-    return MQ * (Shape::H / Shape::HKV) % 16 == 0 && MQ * (Shape::H / Shape::HKV) / 16 == MQ_WARPS / 2;
+    return MQ * (Shape::H / Shape::HKV) % 16 == 0 && MQ * (Shape::H / Shape::HKV) / 16 == MQ_WARPS_V<Shape> / 2;
 }
 
 template <class Shape> struct MqSmem {
     static constexpr int STRIDE = Shape::D + 8, G = Shape::H / Shape::HKV, ROWS = MQ * G;
+    static constexpr int MQ_WARPS = MQ_WARPS_V<Shape>;
     static constexpr int MAXU = MQ * Shape::TOP_BLOCKS + 4;
     half q[ROWS][STRIDE];
     union U {
@@ -333,13 +354,13 @@ template <class Shape> struct MqSmem {
 };
 
 template <class Shape>
-__global__ void __launch_bounds__(MQ_THREADS) attn_mq_kernel(const half * q, const float * gate, KvCache kc,
+__global__ void __launch_bounds__(MQ_THREADS_V<Shape>) attn_mq_kernel(const half * q, const float * gate, KvCache kc,
                                                              const int * blocks, const int * n_blocks, int pos0,
                                                              int T, half * out)
 {
     const half * k16 = kc.k16, * v16 = kc.v16;
     constexpr int H = Shape::H, HKV = Shape::HKV, D = Shape::D, R = Shape::RATIO, G = H / HKV, NT = D / 8;
-    constexpr int ROWS = MqSmem<Shape>::ROWS;
+    constexpr int ROWS = MqSmem<Shape>::ROWS, MQ_WARPS = MQ_WARPS_V<Shape>, MQ_THREADS = MQ_THREADS_V<Shape>;
     static_assert(ROWS % 16 == 0 && ROWS / 16 == MQ_WARPS / 2, "row tiles x 2 cell halves = warps");
     extern __shared__ __align__(16) unsigned char smem_raw[];
     auto & sm = *reinterpret_cast<MqSmem<Shape> *>(smem_raw);
@@ -457,8 +478,17 @@ __global__ void __launch_bounds__(MQ_THREADS) attn_mq_kernel(const half * q, con
             const int p = cell < n_cells ? R * sm.ublk[cell / R] + cell % R : pos_max + 1;
             if (p <= pos_max) {
                 const size_t off = ((size_t) p * HKV + kv) * D + c;
-                cp16(&sm.u.kv.k[r][c], k16 + off);
-                cp16(&sm.u.kv.v[r][c], v16 + off);
+                if (kc.kv8()) {   // X3.2 S7 Row8 reader (legacy fallback; the fused8 pipe is the fast path)
+                    constexpr int RB = HKV * D + HKV * (D / KV8_GROUP) * 2;
+                    const size_t r8 = (size_t) p * RB + kv * D + c;
+                    const half * ksc = reinterpret_cast<const half *>(kc.k8 + (size_t) p * RB + HKV * D) + kv * (D / KV8_GROUP) + c / KV8_GROUP;
+                    const half * vsc = reinterpret_cast<const half *>(kc.v8 + (size_t) p * RB + HKV * D) + kv * (D / KV8_GROUP) + c / KV8_GROUP;
+                    *reinterpret_cast<uint4 *>(&sm.u.kv.k[r][c]) = dequant8(reinterpret_cast<const int8_t *>(kc.k8 + r8), *ksc);
+                    *reinterpret_cast<uint4 *>(&sm.u.kv.v[r][c]) = dequant8(reinterpret_cast<const int8_t *>(kc.v8 + r8), *vsc);
+                } else {
+                    cp16(&sm.u.kv.k[r][c], k16 + off);
+                    cp16(&sm.u.kv.v[r][c], v16 + off);
+                }
             } else {
                 *reinterpret_cast<uint4 *>(&sm.u.kv.k[r][c]) = make_uint4(0, 0, 0, 0);
                 *reinterpret_cast<uint4 *>(&sm.u.kv.v[r][c]) = make_uint4(0, 0, 0, 0);
@@ -593,6 +623,853 @@ __global__ void __launch_bounds__(256) combine_kernel(const float * part, int sp
 
 // splits per query: ranges of >= 2 tiles, at most MAX_SPLITS (declared with TILE above)
 
+// ---------------------------------------------------------------------------------------------------------
+// X3.2 S7: TensorFold kv8 fused attention (TRUSS_TF_KV8, fused readers on by default; TRUSS_TF_KV8_FUSE=0
+// keeps the legacy kernels above as the Row8 reader). Ports, line by line from TensorFold (Apache-2.0;
+// zig/kernels/cuda/flashnext_attn_fused8.cuh, flashnext_attn_kv8.cuh, flashnext_attn_pairs.cuh and the
+// common/qmm_frag.cuh + common/cp_async.cuh + common/glue_math.cuh helpers they use):
+//   fn_attn_fused8_g8_pipe     -> kv8_pipe_kernel    (prefill sparse rows, G <= 8)
+//   fn_attn_fused8_g8_rows2    -> kv8_rows2_kernel   (prefill dense rows, two rows a CTA)
+//   fn_attn_chunks_pairs8      -> kv8_pairs_kernel   (decode / short rows: 512-cell chunk partials)
+//   fn_attn_merge_body<true>   -> kv8_merge_kernel   (pairs8 chunk merge + gate)
+//   kv8::store                 -> dsa_prepare.cu qkv_kernel kv8 branch (writer)
+// Adaptations (everything else is verbatim): TF runs bf16 end to end on Blackwell; this engine is fp16, so
+//   - Q/K/V/P widen to fp16: kv8::two (bf16x2 via two exact fmas) becomes two16sel (the dequant8 offset-binary
+//     trick per byte pair: __byte_perm to fp16 1024+u, -1152, one HMUL2 by the fp16 scale: the same single
+//     rounding as dequant8, proven there), P is __floats2half2_rn, mma is f32.f16.f16.f32;
+//   - the gate is fused into the epilogues (TF: fn_attn_gate afterwards), sigmoid as the existing kernels do
+//     (__expf), because our out [T][H*D] fp16 already carries the gate;
+//   - cell ids come from our block selection (blocks/n_blocks: cells = R*sel[ki/R]+ki%R, then the tail after
+//     the last complete block) instead of TF's flat IDS list + SPR/NKR; n per row is that cell count;
+//   - the pairs8 early return (chunk past the row) writes a zero partial (PL = 0) instead of leaving the
+//     merge to never read it (TF's launcher sizes chunks so this is unreachable there);
+//   - launch_bounds occupancy floors (128,4)/(128,3)/(256,2) are TF's Blackwell tuning, kept as-is.
+
+namespace kv8f {
+
+constexpr int TK8 = 32;                    // keys a tile stages (TF TK)
+constexpr int RB8 = 272;                   // staged head row: 256 codes + 8 fp16 scales (TF Row8)
+typedef uint8_t Row8[RB8];
+typedef half QRow[264];                    // HD + 8 halfs (TF Row)
+
+__device__ __forceinline__ void cp16z(void * dst, const void * src, bool read)
+{
+    const unsigned d = (unsigned) __cvta_generic_to_shared(dst);
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(d), "l"(src), "r"(read ? 16 : 0));
+}
+__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+template <int N> __device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
+
+__device__ __forceinline__ void ldsm_x2(uint32_t (&r)[2], const void * row)
+{
+    const unsigned a = (unsigned) __cvta_generic_to_shared(row);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];\n" : "=r"(r[0]), "=r"(r[1]) : "r"(a));
+}
+
+// TF fn_fused8::mma_g8 with f16 operands: A rows 8..15 identically zero (G <= 8).
+__device__ __forceinline__ void mma_g8(float (&d)[2], const uint32_t (&a)[2], uint32_t b0, uint32_t b1)
+{
+    float z2, z3;
+    const float zero = 0.0f;
+    const uint32_t uz = 0u;
+    asm("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 "
+        "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %10, %10};\n"
+        : "+f"(d[0]), "+f"(d[1]), "=f"(z2), "=f"(z3)
+        : "r"(a[0]), "r"(uz), "r"(a[1]), "r"(uz), "r"(b0), "r"(b1), "f"(zero));
+}
+
+// fp16 kv8::two with precomputed PRMT selectors (TF two_sel): bytes i, j of the xor-0x80 word, widened to
+// fp16 1024+u, exact -1152, one HMUL2 by each byte's fp16 scale; packed code_i * si (low), code_j * sj (high).
+__device__ __forceinline__ uint32_t two16sel(uint32_t x, uint32_t sel_lo, uint32_t sel_hi, half si, half sj)
+{
+    union U { uint32_t u; half2 h; };
+    const half2 bias = __floats2half2_rn(1152.f, 1152.f);
+    const U t0{ __byte_perm(x, 0x64006400u, sel_lo) }, t1{ __byte_perm(x, 0x64006400u, sel_hi) };
+    const half lo = __low2half(__hmul2(__hsub2(t0.h, bias), __half2half2(si)));
+    const half hi = __low2half(__hmul2(__hsub2(t1.h, bias), __half2half2(sj)));
+    const half2 r = make_half2(lo, hi);
+    return *reinterpret_cast<const uint32_t *>(&r);
+}
+__device__ __forceinline__ uint32_t sel_byte(int k) { return 0x5000u | ((uint32_t) k << 8) | 0x50u | (uint32_t) k; }
+__device__ __forceinline__ uint32_t two16(uint32_t x, int i, int j, half si, half sj)
+{
+    return two16sel(x, sel_byte(i), sel_byte(j), si, sj);
+}
+
+// TF tf_exp (common/glue_math.cuh): e^x within one ulp, degree-7 Taylor in f after j*ln2 split.
+__device__ __forceinline__ float kv8_exp(float x)
+{
+    if (x != x) return x;
+    if (x > 104.0f) return __int_as_float(0x7f800000);
+    if (x < -104.0f) return 0.0f;
+    const float j = __fsub_rn(__fmaf_rn(x, 0x1.715476p+0f, 0x1.8p+23f), 0x1.8p+23f);
+    float f = __fmaf_rn(j, -0x1.62e4p-1f, x);
+    f = __fmaf_rn(j, -0x1.7f7d1cp-20f, f);
+    float p = 0x1.a01a02p-13f;
+    p = __fmaf_rn(p, f, 0x1.6c16c2p-10f);
+    p = __fmaf_rn(p, f, 0x1.111112p-7f);
+    p = __fmaf_rn(p, f, 0x1.555556p-5f);
+    p = __fmaf_rn(p, f, 0x1.555556p-3f);
+    p = __fmaf_rn(p, f, 0.5f);
+    p = __fmaf_rn(p, f, 1.0f);
+    p = __fmaf_rn(p, f, 1.0f);
+    const int i = static_cast<int>(j);
+    const float a = __int_as_float(i > 0 ? 0x7f000000 : 0x02000000);
+    const float b = __int_as_float(i > 0 ? i << 23 : (i + 250) << 23);
+    return __fmul_rn(__fmul_rn(p, a), b);
+}
+
+// tf_exp on log2-scaled scores is the same math; the kernels below call kv8_exp(s * SCALE) with
+// SCALE = 1/sqrt(D) (TF: 0.0625 at D = 256), as TF does.
+
+// kv8::value_at (flashnext_attn_kv8.cuh:91): feature of o[q]'s column n under the widened values.
+__device__ __forceinline__ int value_at(int warp, int q, int n) { return warp * 64 + 16 * (q / 2) + 2 * n + (q & 1); }
+
+// kvar8::keys (fp16): the B fragments ldmatrix4 takes from a widened key row for scores steps ks, ks + 1.
+__device__ __forceinline__ void keys16(uint32_t (&b)[4], const uint8_t * __restrict__ row, int ks, int t)
+{
+    const half s = reinterpret_cast<const half *>(row + 256)[ks / 2];
+    const int i = 2 * (t & 1);
+#pragma unroll
+    for (int h = 0; h < 2; ++h) {
+        const uint32_t * w = reinterpret_cast<const uint32_t *>(row + 16 * (ks + h));
+        b[2 * h] = two16(w[t >> 1] ^ 0x80808080u, i, i + 1, s, s);
+        b[2 * h + 1] = two16(w[2 + (t >> 1)] ^ 0x80808080u, i, i + 1, s, s);
+    }
+}
+
+// fn_pairs_values (fp16): p V's B fragments for step ks from staged value rows (stride RB8).
+__device__ __forceinline__ void pairs_values16(uint32_t (&b)[2][4], const uint8_t * rows, int ks, int band, int half_, int lane)
+{
+    const int t = lane & 3, k = ks * 16 + 2 * t;
+    half s[4];   // keys k, k + 1, k + 8, k + 9: the scale of the group the two pieces share
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const half2 h = reinterpret_cast<const half2 *>(rows + (k + (i & 1) + 8 * (i >> 1)) * RB8 + 256)[band];
+        s[i] = half_ ? __high2half(h) : __low2half(h);
+    }
+    uint32_t r[4];
+    ldsm_x4_t(r, rows + (ks * 16 + (lane & 7) + 8 * ((lane >> 3) & 1)) * RB8 + 16 * (4 * band + 2 * half_ + (lane >> 4)));
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const uint32_t lo = r[2 * j] ^ 0x80808080u, hi = r[2 * j + 1] ^ 0x80808080u;
+        b[j][0] = two16(lo, 0, 2, s[0], s[1]);
+        b[j][1] = two16(hi, 0, 2, s[2], s[3]);
+        b[j][2] = two16(lo, 1, 3, s[0], s[1]);
+        b[j][3] = two16(hi, 1, 3, s[2], s[3]);
+    }
+}
+
+// fn_fused8::load_kv8_128: division-free 128-thread cp.async load of a 32-key kv8 tile into Row8[TK8].
+__device__ __forceinline__ void load_kv8_128(Row8 * dst, const uint8_t * __restrict__ src_codes_base,
+                                             const uint8_t * __restrict__ src_scales_base, const long long * key_off,
+                                             int tid)
+{
+    const int k0 = tid >> 4, v = tid & 15;
+    uint8_t * dptr = dst[k0] + 16 * v;
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const long long off = key_off[k0 + 8 * i];
+        cp16z(dptr + i * (8 * RB8), src_codes_base + (off >= 0 ? off : 0LL), off >= 0);
+    }
+    if (tid < TK8) {
+        const long long off = key_off[tid];
+        cp16z(dst[tid] + 256, src_scales_base + (off >= 0 ? off : 0LL), off >= 0);
+    }
+    cp_commit();
+}
+
+// fn_fused8::qk_g8_smem (fp16 two16sel): software-pipelined Q @ K^T for G <= 8 (one LDS.128 of scales).
+__device__ __forceinline__ void qk_g8(float (&s)[2], const QRow * qs, const Row8 * kt, int warp,
+                                      int lane, int g, int t, uint32_t sel_lo, uint32_t sel_hi)
+{
+    const uint8_t * krow = kt[warp * 8 + g];
+    const uint8_t * kbase = krow + 4 * (t >> 1);
+    const uint4 sc_all = *reinterpret_cast<const uint4 *>(krow + 256);
+    const uint32_t sh_raw[4] = {sc_all.x, sc_all.y, sc_all.z, sc_all.w};
+    const half * qbase = &qs[lane & 7][((lane >> 3) & 1) * 8];
+#pragma unroll
+    for (int g2 = 0; g2 < 4; ++g2) {
+        const half2 sh2 = *reinterpret_cast<const half2 *>(&sh_raw[g2]);
+        const half sc[2] = { __low2half(sh2), __high2half(sh2) };
+#pragma unroll
+        for (int sub = 0; sub < 2; ++sub) {
+            const int ks = 4 * g2 + 2 * sub;
+            uint32_t a0[2], a1[2];
+            ldsm_x2(a0, qbase + ks * 16);
+            ldsm_x2(a1, qbase + (ks + 1) * 16);
+            const uint32_t w0 = *reinterpret_cast<const uint32_t *>(kbase + ks * 16) ^ 0x80808080u;
+            const uint32_t w1 = *reinterpret_cast<const uint32_t *>(kbase + ks * 16 + 8) ^ 0x80808080u;
+            const uint32_t w2 = *reinterpret_cast<const uint32_t *>(kbase + (ks + 1) * 16) ^ 0x80808080u;
+            const uint32_t w3 = *reinterpret_cast<const uint32_t *>(kbase + (ks + 1) * 16 + 8) ^ 0x80808080u;
+            mma_g8(s, a0, two16sel(w0, sel_lo, sel_hi, sc[sub], sc[sub]), two16sel(w1, sel_lo, sel_hi, sc[sub], sc[sub]));
+            mma_g8(s, a1, two16sel(w2, sel_lo, sel_hi, sc[sub], sc[sub]), two16sel(w3, sel_lo, sel_hi, sc[sub], sc[sub]));
+        }
+    }
+}
+
+// fn_fused8::pv_g8 (fp16): streamed P @ V for G <= 8.
+__device__ __forceinline__ void pv_g8(float (&o)[8][2], const half (*ps)[TK8 + 8], const Row8 * vt, int warp,
+                                      int lane, int t)
+{
+    const half * pbase = &ps[lane & 7][((lane >> 3) & 1) * 8];
+#pragma unroll
+    for (int ks = 0; ks < TK8 / 16; ++ks) {
+        uint32_t a[2];
+        ldsm_x2(a, pbase + ks * 16);
+        const int kbase = ks * 16 + 2 * t;
+        const int vrow = ks * 16 + (lane & 7) + 8 * ((lane >> 3) & 1);
+        half2 sh[4];
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            sh[i] = reinterpret_cast<const half2 *>(vt[kbase + (i & 1) + 8 * (i >> 1)] + 256)[warp];
+        }
+#pragma unroll
+        for (int grp = 0; grp < 2; ++grp) {
+            uint32_t r[4];
+            ldsm_x4_t(r, vt[vrow] + 16 * (4 * warp + 2 * grp + (lane >> 4)));
+            half sc[4];
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                sc[i] = grp == 0 ? __low2half(sh[i]) : __high2half(sh[i]);
+            }
+#pragma unroll
+            for (int j = 0; j < 2; ++j) {
+                const uint32_t lo = r[2 * j] ^ 0x80808080u;
+                const uint32_t hi = r[2 * j + 1] ^ 0x80808080u;
+                const uint32_t b0 = two16(lo, 0, 2, sc[0], sc[1]);
+                const uint32_t b1 = two16(hi, 0, 2, sc[2], sc[3]);
+                mma_g8(o[4 * grp + 2 * j], a, b0, b1);
+                const uint32_t b2 = two16(lo, 1, 3, sc[0], sc[1]);
+                const uint32_t b3 = two16(hi, 1, 3, sc[2], sc[3]);
+                mma_g8(o[4 * grp + 2 * j + 1], a, b2, b3);
+            }
+        }
+    }
+}
+
+// fn_fused8::qk_m16 (fp16): Q @ K^T for the full M=16 (rows2's two packed rows).
+__device__ __forceinline__ void qk_m16(float (&s)[4], const QRow * qs, const Row8 * kt, int warp,
+                                       int lane, int g, int t, uint32_t sel_lo, uint32_t sel_hi)
+{
+    const uint8_t * krow = kt[warp * 8 + g];
+    const uint8_t * kbase = krow + 4 * (t >> 1);
+    const uint4 sc_all = *reinterpret_cast<const uint4 *>(krow + 256);
+    const uint32_t sh_raw[4] = {sc_all.x, sc_all.y, sc_all.z, sc_all.w};
+    const half * qbase = &qs[lane & 15][(lane >> 4) * 8];
+#pragma unroll
+    for (int g2 = 0; g2 < 4; ++g2) {
+        const half2 sh2 = *reinterpret_cast<const half2 *>(&sh_raw[g2]);
+        const half sc[2] = { __low2half(sh2), __high2half(sh2) };
+#pragma unroll
+        for (int sub = 0; sub < 2; ++sub) {
+            const int ks = 4 * g2 + 2 * sub;
+            uint32_t a0[4], a1[4];
+            ldsm_x4(a0, qbase + ks * 16);
+            ldsm_x4(a1, qbase + (ks + 1) * 16);
+            const uint32_t w0 = *reinterpret_cast<const uint32_t *>(kbase + ks * 16) ^ 0x80808080u;
+            const uint32_t w1 = *reinterpret_cast<const uint32_t *>(kbase + ks * 16 + 8) ^ 0x80808080u;
+            const uint32_t w2 = *reinterpret_cast<const uint32_t *>(kbase + (ks + 1) * 16) ^ 0x80808080u;
+            const uint32_t w3 = *reinterpret_cast<const uint32_t *>(kbase + (ks + 1) * 16 + 8) ^ 0x80808080u;
+            mma_f32(a0, two16sel(w0, sel_lo, sel_hi, sc[sub], sc[sub]),
+                    two16sel(w1, sel_lo, sel_hi, sc[sub], sc[sub]), s);
+            mma_f32(a1, two16sel(w2, sel_lo, sel_hi, sc[sub], sc[sub]),
+                    two16sel(w3, sel_lo, sel_hi, sc[sub], sc[sub]), s);
+        }
+    }
+}
+
+// fn_fused8::pv_m16 (fp16): P @ V for the full M=16.
+__device__ __forceinline__ void pv_m16(float (&o)[8][4], const half (*ps)[TK8 + 8], const Row8 * vt, int warp,
+                                       int lane, int t)
+{
+    const half * pbase = &ps[lane & 15][(lane >> 4) * 8];
+#pragma unroll
+    for (int ks = 0; ks < TK8 / 16; ++ks) {
+        uint32_t a[4];
+        ldsm_x4(a, pbase + ks * 16);
+        const int kbase = ks * 16 + 2 * t;
+        const int vrow = ks * 16 + (lane & 7) + 8 * ((lane >> 3) & 1);
+        half2 sh[4];
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            sh[i] = reinterpret_cast<const half2 *>(vt[kbase + (i & 1) + 8 * (i >> 1)] + 256)[warp];
+        }
+#pragma unroll
+        for (int grp = 0; grp < 2; ++grp) {
+            uint32_t r[4];
+            ldsm_x4_t(r, vt[vrow] + 16 * (4 * warp + 2 * grp + (lane >> 4)));
+            half sc[4];
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                sc[i] = grp == 0 ? __low2half(sh[i]) : __high2half(sh[i]);
+            }
+#pragma unroll
+            for (int j = 0; j < 2; ++j) {
+                const uint32_t lo = r[2 * j] ^ 0x80808080u;
+                const uint32_t hi = r[2 * j + 1] ^ 0x80808080u;
+                const uint32_t b0 = two16(lo, 0, 2, sc[0], sc[1]);
+                const uint32_t b1 = two16(hi, 0, 2, sc[2], sc[3]);
+                mma_f32(a, b0, b1, o[4 * grp + 2 * j]);
+                const uint32_t b2 = two16(lo, 1, 3, sc[0], sc[1]);
+                const uint32_t b3 = two16(hi, 1, 3, sc[2], sc[3]);
+                mma_f32(a, b2, b3, o[4 * grp + 2 * j + 1]);
+            }
+        }
+    }
+}
+
+}  // namespace kv8f
+
+// fn_attn_fused8_g8_pipe: G <= 8 exact kv8 fused prompt attention over a row range (sparse selection from
+// blocks/n_blocks; adaptions in the section header). One CTA per (row, KV head); out = gated fp16.
+template <class Shape>
+__global__ void __launch_bounds__(128, 4)
+kv8_pipe_kernel(const half * __restrict__ q, const float * __restrict__ gate, KvCache kc,
+                const int * __restrict__ blocks, const int * __restrict__ n_blocks, int pos0,
+                half * __restrict__ out)
+{
+    using namespace kv8f;
+    static_assert(Shape::D == 256 && Shape::H / Shape::HKV <= 8, "S7 pipe port: D = 256, G <= 8");
+    constexpr int HD = Shape::D, H = Shape::H, HKV = Shape::HKV, G = H / HKV, R = Shape::RATIO, CH = 512;
+    constexpr float SCALE = 0.0625f;   // 1 / sqrt(HD), as TF's launcher passes for HD = 256
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    QRow * qs = reinterpret_cast<QRow *>(smem_raw);
+    Row8 * kt = reinterpret_cast<Row8 *>(qs + 8);
+    Row8 * vt = kt + TK8;
+    half (*ps)[TK8 + 8] = reinterpret_cast<half (*)[TK8 + 8]>(vt + TK8);
+    __shared__ float red_m[4][8], red_l[4][8];
+    __shared__ int key_ids[2][TK8];
+    __shared__ long long key_off[2][TK8];
+
+    const int r = blockIdx.x, hk = blockIdx.y;
+    const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31, g = lane >> 2, t = lane & 3;
+    const int pos = pos0 + r, seen = (pos + 1) / R, nsel = n_blocks[r];
+    const int * sel = blocks + (size_t) r * Shape::TOP_BLOCKS;
+    const int n = R * nsel + (pos + 1 - R * seen);   // cells this row attends (selected blocks, then its tail)
+    auto cell_id = [&](int ki) { return ki < R * nsel ? R * sel[ki / R] + ki % R : R * seen + (ki - R * nsel); };
+    if (n <= 0) return;
+
+    for (int e = tid; e < 8 * (HD / 8); e += 128) {
+        const int i = e >> 5, v = e & 31;
+        cp16z(&qs[i][8 * v], q + (static_cast<long long>(r) * H + hk * G + min(i, G - 1)) * HD + 8 * v, i < G);
+    }
+    cp_commit();
+    cp_wait<0>();
+    __syncthreads();
+
+    const long long rb = (long long) HKV * HD + HKV * (HD / 32) * 2;
+    const int v_col = tid & 15;
+    const uint8_t * kc_codes = kc.k8 + hk * HD + 16 * v_col;
+    const uint8_t * kc_scales = kc.k8 + HKV * HD + hk * (HD / 32) * 2;
+    const uint8_t * vc_codes = kc.v8 + hk * HD + 16 * v_col;
+    const uint8_t * vc_scales = kc.v8 + HKV * HD + hk * (HD / 32) * 2;
+    const int idx_i = 2 * (t & 1);
+    const uint32_t sel_lo = sel_byte(idx_i);
+    const uint32_t sel_hi = sel_byte(idx_i + 1);
+
+    float mm = -INFINITY, ll = 0.0f, oo[8][2] = {};
+    const int c_end = (n + CH - 1) / CH;
+
+    for (int cc = 0; cc < c_end; ++cc) {
+        const int start = cc * CH;
+        const int tiles = min(n - start, CH);
+        float m = -INFINITY, l = 0.0f;
+        float o[8][2] = {};
+
+        if (tid < TK8) {
+            const int ki = start + tid;
+            const int key = ki < n ? cell_id(ki) : -1;
+            key_ids[0][tid] = key;
+            key_off[0][tid] = key >= 0 ? static_cast<long long>(key) * rb : -1LL;
+        }
+        __syncthreads();
+        load_kv8_128(kt, kc_codes, kc_scales, key_off[0], tid);
+
+        for (int t0 = 0, it = 0; t0 < tiles; t0 += TK8, ++it) {
+            const int cur = it & 1, nxt = cur ^ 1;
+            const bool ahead = t0 + TK8 < tiles;
+
+            if (ahead && tid < TK8) {
+                const int ki = start + t0 + TK8 + tid;
+                const int key = ki < n ? cell_id(ki) : -1;
+                key_ids[nxt][tid] = key;
+                key_off[nxt][tid] = key >= 0 ? static_cast<long long>(key) * rb : -1LL;
+            }
+            load_kv8_128(vt, vc_codes, vc_scales, key_off[cur], tid);
+            cp_wait<1>();
+            __syncthreads();
+
+            float s[2] = {0.0f, 0.0f};
+            qk_g8(s, qs, kt, warp, lane, g, t, sel_lo, sel_hi);
+
+            const int * keys = key_ids[cur];
+            const int k0 = warp * 8 + 2 * t;
+            s[0] = keys[k0] >= 0 ? __fmul_rn(s[0], SCALE) : -INFINITY;
+            s[1] = keys[k0 + 1] >= 0 ? __fmul_rn(s[1], SCALE) : -INFINITY;
+            float tile_m = fmaxf(s[0], s[1]);
+            tile_m = fmaxf(tile_m, __shfl_xor_sync(0xffffffffu, tile_m, 1));
+            tile_m = fmaxf(tile_m, __shfl_xor_sync(0xffffffffu, tile_m, 2));
+            if (t == 0) red_m[warp][g] = tile_m;
+            __syncthreads();
+
+            if (ahead) load_kv8_128(kt, kc_codes, kc_scales, key_off[nxt], tid);
+
+            const float tm = fmaxf(fmaxf(red_m[0][g], red_m[1][g]), fmaxf(red_m[2][g], red_m[3][g]));
+            const bool active = tm != -INFINITY;
+            const float next_m = active ? fmaxf(m, tm) : m;
+            const float alpha = active ? (m == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(m, next_m))) : 1.0f;
+            const float p0 = s[0] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(s[0], next_m));
+            const float p1 = s[1] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(s[1], next_m));
+            const half2 pb = __floats2half2_rn(p0, p1);
+            *reinterpret_cast<uint32_t *>(&ps[g][k0]) = *reinterpret_cast<const uint32_t *>(&pb);
+            float rows = __fadd_rn(p0, p1);
+            rows = __fadd_rn(rows, __shfl_xor_sync(0xffffffffu, rows, 1));
+            rows = __fadd_rn(rows, __shfl_xor_sync(0xffffffffu, rows, 2));
+            if (t == 0) red_l[warp][g] = rows;
+
+#pragma unroll
+            for (int qq = 0; qq < 8; ++qq) {
+                o[qq][0] = __fmul_rn(o[qq][0], alpha);
+                o[qq][1] = __fmul_rn(o[qq][1], alpha);
+            }
+
+            if (ahead) cp_wait<1>();
+            else cp_wait<0>();
+            __syncthreads();
+
+            const float sum = __fadd_rn(__fadd_rn(__fadd_rn(red_l[0][g], red_l[1][g]), red_l[2][g]), red_l[3][g]);
+            l = __fmaf_rn(l, alpha, sum);
+            m = next_m;
+
+            pv_g8(o, ps, vt, warp, lane, t);
+            __syncthreads();
+        }
+
+        const bool active = l > 0.0f;
+        const float next = active ? fmaxf(mm, m) : mm;
+        const float a = active ? (mm == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(mm, next))) : 1.0f;
+        const float bb = active ? kv8_exp(__fsub_rn(m, next)) : 0.0f;
+#pragma unroll
+        for (int qq = 0; qq < 8; ++qq) {
+            oo[qq][0] = __fmaf_rn(o[qq][0], bb, __fmul_rn(oo[qq][0], a));
+            oo[qq][1] = __fmaf_rn(o[qq][1], bb, __fmul_rn(oo[qq][1], a));
+        }
+        ll = __fmaf_rn(l, bb, __fmul_rn(ll, a));
+        mm = next;
+    }
+
+    // store_out_g8, gated (adaptation): oo / ll, then / (1 + __expf(-gate)) as the legacy kernels do.
+    if (g >= G) return;
+    const long long row = (static_cast<long long>(r) * H + hk * G + g) * HD;
+#pragma unroll
+    for (int qq = 0; qq < 8; qq += 2) {
+        const int f0 = value_at(warp, qq, 2 * t);
+        const float4 gv = *reinterpret_cast<const float4 *>(gate + row + f0);
+        const half2 p0 = __floats2half2_rn((oo[qq][0] / ll) / (1.f + __expf(-gv.x)), (oo[qq + 1][0] / ll) / (1.f + __expf(-gv.y)));
+        const half2 p1 = __floats2half2_rn((oo[qq][1] / ll) / (1.f + __expf(-gv.z)), (oo[qq + 1][1] / ll) / (1.f + __expf(-gv.w)));
+        uint2 v;
+        v.x = *reinterpret_cast<const uint32_t *>(&p0);
+        v.y = *reinterpret_cast<const uint32_t *>(&p1);
+        *reinterpret_cast<uint2 *>(out + row + f0) = v;
+    }
+}
+
+// fn_attn_fused8_g8_rows2: dense 2-row packed kv8 prompt attention (keys 0 .. pos), G <= 8, reverse CTA order.
+// M rows at pos0 ..; out gated fp16 (adaptations as the pipe).
+template <class Shape>
+__global__ void __launch_bounds__(128, 3)
+kv8_rows2_kernel(const half * __restrict__ q, const float * __restrict__ gate, KvCache kc, int pos0, int M,
+                 half * __restrict__ out)
+{
+    using namespace kv8f;
+    static_assert(Shape::D == 256 && Shape::H / Shape::HKV <= 8, "S7 rows2 port: D = 256, G <= 8");
+    constexpr int HD = Shape::D, H = Shape::H, HKV = Shape::HKV, G = H / HKV, CH = 512;
+    constexpr float SCALE = 0.0625f;
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    QRow * qs = reinterpret_cast<QRow *>(smem_raw);
+    Row8 * kt = reinterpret_cast<Row8 *>(qs + 16);
+    Row8 * vt = kt + TK8;
+    half (*ps)[TK8 + 8] = reinterpret_cast<half (*)[TK8 + 8]>(vt + TK8);
+    __shared__ float red_m[4][16], red_l[4][16];
+    __shared__ long long key_off[2][TK8];
+
+    const int r0 = (gridDim.x - 1 - blockIdx.x) * 2, r1 = r0 + 1, hk = blockIdx.y;
+    const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31, g = lane >> 2, t = lane & 3;
+    const int p0 = pos0;
+    const int n2[2] = {r0 < M ? p0 + r0 + 1 : 0, r1 < M ? p0 + r1 + 1 : 0};
+    const int nhi = max(n2[0], n2[1]);
+    if (nhi <= 0) return;
+
+    for (int e = tid; e < 16 * (HD / 8); e += 128) {
+        const int row_i = e >> 5, v = e & 31;
+        const int h = row_i >> 3, qi = row_i & 7;
+        const int rr = r0 + h;
+        const bool live = rr < M && qi < G;
+        cp16z(&qs[row_i][8 * v], q + (static_cast<long long>(min(rr, M - 1)) * H + hk * G + min(qi, G - 1)) * HD + 8 * v, live);
+    }
+    cp_commit();
+    cp_wait<0>();
+    __syncthreads();
+
+    const long long rb = (long long) HKV * HD + HKV * (HD / 32) * 2;
+    const int v_col = tid & 15;
+    const uint8_t * kc_codes = kc.k8 + hk * HD + 16 * v_col;
+    const uint8_t * kc_scales = kc.k8 + HKV * HD + hk * (HD / 32) * 2;
+    const uint8_t * vc_codes = kc.v8 + hk * HD + 16 * v_col;
+    const uint8_t * vc_scales = kc.v8 + HKV * HD + hk * (HD / 32) * 2;
+    const int idx_i = 2 * (t & 1);
+    const uint32_t sel_lo = sel_byte(idx_i);
+    const uint32_t sel_hi = sel_byte(idx_i + 1);
+
+    float mm[2] = {-INFINITY, -INFINITY}, ll[2] = {0.0f, 0.0f}, oo[8][4] = {};
+    const int c_end = (nhi + CH - 1) / CH;
+
+    for (int cc = 0; cc < c_end; ++cc) {
+        const int start = cc * CH;
+        const int tiles = min(nhi - start, CH);
+        float m[2] = {-INFINITY, -INFINITY}, l[2] = {0.0f, 0.0f};
+        float o[8][4] = {};
+
+        if (tid < TK8) {
+            const int ki = start + tid;
+            key_off[0][tid] = ki < nhi ? static_cast<long long>(ki) * rb : -1LL;
+        }
+        __syncthreads();
+        load_kv8_128(kt, kc_codes, kc_scales, key_off[0], tid);
+
+        for (int t0 = 0, it = 0; t0 < tiles; t0 += TK8, ++it) {
+            const int cur = it & 1, nxt = cur ^ 1;
+            const bool ahead = t0 + TK8 < tiles;
+
+            if (ahead && tid < TK8) {
+                const int ki = start + t0 + TK8 + tid;
+                key_off[nxt][tid] = ki < nhi ? static_cast<long long>(ki) * rb : -1LL;
+            }
+            load_kv8_128(vt, vc_codes, vc_scales, key_off[cur], tid);
+            cp_wait<1>();
+            __syncthreads();
+
+            float s[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            qk_m16(s, qs, kt, warp, lane, g, t, sel_lo, sel_hi);
+
+            const int k0 = warp * 8 + 2 * t;
+            const int ki0 = start + t0 + k0;
+            float tile_m[2] = {-INFINITY, -INFINITY};
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                s[2 * h] = ki0 < n2[h] ? __fmul_rn(s[2 * h], SCALE) : -INFINITY;
+                s[2 * h + 1] = (ki0 + 1) < n2[h] ? __fmul_rn(s[2 * h + 1], SCALE) : -INFINITY;
+                tile_m[h] = fmaxf(s[2 * h], s[2 * h + 1]);
+                tile_m[h] = fmaxf(tile_m[h], __shfl_xor_sync(0xffffffffu, tile_m[h], 1));
+                tile_m[h] = fmaxf(tile_m[h], __shfl_xor_sync(0xffffffffu, tile_m[h], 2));
+                if (t == 0) red_m[warp][g + 8 * h] = tile_m[h];
+            }
+            __syncthreads();
+
+            if (ahead) load_kv8_128(kt, kc_codes, kc_scales, key_off[nxt], tid);
+
+            float next_m[2], alpha[2];
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                const int row = g + 8 * h;
+                const float tm = fmaxf(fmaxf(red_m[0][row], red_m[1][row]), fmaxf(red_m[2][row], red_m[3][row]));
+                const bool active = tm != -INFINITY;
+                next_m[h] = active ? fmaxf(m[h], tm) : m[h];
+                alpha[h] = active ? (m[h] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(m[h], next_m[h]))) : 1.0f;
+                const float p0v = s[2 * h] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(s[2 * h], next_m[h]));
+                const float p1v = s[2 * h + 1] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(s[2 * h + 1], next_m[h]));
+                const half2 pb = __floats2half2_rn(p0v, p1v);
+                *reinterpret_cast<uint32_t *>(&ps[row][k0]) = *reinterpret_cast<const uint32_t *>(&pb);
+                float rows = __fadd_rn(p0v, p1v);
+                rows = __fadd_rn(rows, __shfl_xor_sync(0xffffffffu, rows, 1));
+                rows = __fadd_rn(rows, __shfl_xor_sync(0xffffffffu, rows, 2));
+                if (t == 0) red_l[warp][row] = rows;
+            }
+
+#pragma unroll
+            for (int qq = 0; qq < 8; ++qq) {
+                o[qq][0] = __fmul_rn(o[qq][0], alpha[0]);
+                o[qq][1] = __fmul_rn(o[qq][1], alpha[0]);
+                o[qq][2] = __fmul_rn(o[qq][2], alpha[1]);
+                o[qq][3] = __fmul_rn(o[qq][3], alpha[1]);
+            }
+
+            if (ahead) cp_wait<1>();
+            else cp_wait<0>();
+            __syncthreads();
+
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                const int row = g + 8 * h;
+                const float sum = __fadd_rn(__fadd_rn(__fadd_rn(red_l[0][row], red_l[1][row]), red_l[2][row]), red_l[3][row]);
+                l[h] = __fmaf_rn(l[h], alpha[h], sum);
+                m[h] = next_m[h];
+            }
+
+            pv_m16(o, ps, vt, warp, lane, t);
+            __syncthreads();
+        }
+
+#pragma unroll
+        for (int h = 0; h < 2; ++h) {
+            const bool active = l[h] > 0.0f;
+            const float next = active ? fmaxf(mm[h], m[h]) : mm[h];
+            const float a = active ? (mm[h] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(mm[h], next))) : 1.0f;
+            const float bb = active ? kv8_exp(__fsub_rn(m[h], next)) : 0.0f;
+#pragma unroll
+            for (int qq = 0; qq < 8; ++qq) {
+                oo[qq][2 * h] = __fmaf_rn(o[qq][2 * h], bb, __fmul_rn(oo[qq][2 * h], a));
+                oo[qq][2 * h + 1] = __fmaf_rn(o[qq][2 * h + 1], bb, __fmul_rn(oo[qq][2 * h + 1], a));
+            }
+            ll[h] = __fmaf_rn(l[h], bb, __fmul_rn(ll[h], a));
+            mm[h] = next;
+        }
+    }
+
+    // gated epilogue (adaptation of TF's rows2 store)
+#pragma unroll
+    for (int h = 0; h < 2; ++h) {
+        const int rr = r0 + h;
+        if (rr >= M || g >= G) continue;
+        const long long row = (static_cast<long long>(rr) * H + hk * G + g) * HD;
+#pragma unroll
+        for (int qq = 0; qq < 8; qq += 2) {
+            const int f0 = value_at(warp, qq, 2 * t);
+            const float4 gv = *reinterpret_cast<const float4 *>(gate + row + f0);
+            const half2 p0 = __floats2half2_rn((oo[qq][2 * h] / ll[h]) / (1.f + __expf(-gv.x)),
+                                               (oo[qq + 1][2 * h] / ll[h]) / (1.f + __expf(-gv.y)));
+            const half2 p1 = __floats2half2_rn((oo[qq][2 * h + 1] / ll[h]) / (1.f + __expf(-gv.z)),
+                                               (oo[qq + 1][2 * h + 1] / ll[h]) / (1.f + __expf(-gv.w)));
+            uint2 v;
+            v.x = *reinterpret_cast<const uint32_t *>(&p0);
+            v.y = *reinterpret_cast<const uint32_t *>(&p1);
+            *reinterpret_cast<uint2 *>(out + row + f0) = v;
+        }
+    }
+}
+
+// fn_attn_chunks_pairs8 (fn_attn_chunks8_pairs): a row, KV head and 512-cell chunk over kv8 caches, on eight
+// warps (two score tiles, then P @ V tile by tile in order). Writes fp32 partials PO/PM/PL (merged by
+// kv8_merge_kernel). Adaptions in the section header; the chunk past a row writes a zero partial.
+template <class Shape>
+__global__ void __launch_bounds__(256, 2)
+kv8_pairs_kernel(const half * __restrict__ q, const float * __restrict__ gate, KvCache kc,
+                 const int * __restrict__ blocks, const int * __restrict__ n_blocks, int pos0,
+                 float * __restrict__ PO, float * __restrict__ PM, float * __restrict__ PL, int NCH)
+{
+    using namespace kv8f;
+    static_assert(Shape::D == 256 && Shape::H / Shape::HKV <= 8, "S7 pairs8 port: D = 256, G <= 8");
+    constexpr int HD = Shape::D, H = Shape::H, HKV = Shape::HKV, G = H / HKV, R = Shape::RATIO, QR = 16, CH = 512;
+    constexpr float SCALE = 0.0625f;
+    (void) gate;   // the gate rides kv8_merge_kernel (TF: fn_attn_gate after the merge)
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    QRow * qs = reinterpret_cast<QRow *>(smem_raw);   // [G + 1] the query heads, a zero row
+    Row8 * kv = reinterpret_cast<Row8 *>(smem_raw + (G + 1) * sizeof(QRow));   // [2 bufs][2 tiles][keys, values][TK8]
+    half (*ps)[QR][TK8 + 8] = reinterpret_cast<half (*)[QR][TK8 + 8]>(kv + 2 * 2 * 2 * TK8);
+    int * ids = reinterpret_cast<int *>(ps + 2);   // [CHMAX] the chunk's cell ids
+    __shared__ float red_m[2][4][QR], red_l[2][4][QR];
+    const int r = blockIdx.x, hk = blockIdx.y, c = blockIdx.z;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+    const int tl = warp >> 2, gw = warp & 3;       // scores: the pair's tile and the four-warp CTA's warp
+    const int band = warp >> 1, half_ = warp & 1;   // p V: the four-warp CTA's warp and which half of its features
+    const int pos = pos0 + r, seen = (pos + 1) / R, nsel = n_blocks[r];
+    const int * sel = blocks + (size_t) r * Shape::TOP_BLOCKS;
+    const int n = R * nsel + (pos + 1 - R * seen);
+    const int start = c * CH;
+    if (start >= n) {   // adaptation: a zero partial (TF's launcher never launches this chunk)
+        float * dst = PO + ((static_cast<long long>(r) * NCH + c) * H + hk * G) * HD;
+        for (int i = threadIdx.x; i < G * HD; i += blockDim.x) dst[i] = 0.0f;
+        if (threadIdx.x < G) {
+            PM[(static_cast<long long>(r) * NCH + c) * H + hk * G + threadIdx.x] = -INFINITY;
+            PL[(static_cast<long long>(r) * NCH + c) * H + hk * G + threadIdx.x] = 0.0f;
+        }
+        return;
+    }
+    const int tiles = (min(n - start, CH) + TK8 - 1) / TK8;
+    for (int e = threadIdx.x; e < (G + 1) * HD / 8; e += blockDim.x) {
+        const int i = e / (HD / 8), v = e % (HD / 8);
+        cp16z(&qs[i][8 * v], q + (static_cast<long long>(r) * H + hk * G + min(i, G - 1)) * HD + 8 * v, i < G);
+    }
+    const int qrow = min(lane % 16, G);   // rows G..15 of the A fragments: zeros, as attn_chunks stages them
+    for (int k = threadIdx.x; k < tiles * TK8; k += blockDim.x) {
+        const int ki = start + k;
+        ids[k] = ki < n ? (ki < R * nsel ? R * sel[ki / R] + ki % R : R * seen + (ki - R * nsel)) : -1;
+    }
+    __syncthreads();
+    const long long rb = (long long) HKV * HD + HKV * (HD / 32) * 2;
+    // pair p0 / 2's two tiles of keys and values into buffer buf: a row's 16 code pieces, then its scales
+    auto load = [&](int p0, int buf) {
+        for (int e = threadIdx.x; e < 2 * 2 * TK8 * (HD / 16 + 1); e += blockDim.x) {
+            const int piece = e % (HD / 16 + 1), row = e / (HD / 16 + 1);
+            const int k = row % TK8, which = (row / TK8) & 1, ti = p0 + row / (2 * TK8);
+            const int key = ti < tiles ? ids[ti * TK8 + k] : -1;
+            const uint8_t * src = (which ? kc.v8 : kc.k8) + static_cast<long long>(max(key, 0)) * rb;
+            uint8_t * dst = kv[buf * 4 * TK8 + row];
+            if (piece < HD / 16) cp16z(dst + 16 * piece, src + hk * HD + 16 * piece, key >= 0);
+            else cp16z(dst + HD, src + HKV * HD + hk * (HD / 32) * 2, key >= 0);
+        }
+        cp_commit();
+    };
+    float m[2] = {-INFINITY, -INFINITY}, l[2] = {0.0f, 0.0f};
+    float o[4][4] = {};   // the eight-warp CTA's o[4 half .. 4 half + 3] of warp `band`
+    load(0, 0);
+    for (int p0 = 0, it = 0; p0 < tiles; p0 += 2, ++it) {
+        const int buf = it & 1;
+        const bool ahead = p0 + 2 < tiles, two = p0 + 1 < tiles;
+        if (ahead) load(p0 + 2, buf ^ 1);
+        if (ahead) cp_wait<1>(); else cp_wait<0>();
+        __syncthreads();
+        const bool mine = tl == 0 || two;   // a lone last tile: the second group waits
+        float s[4] = {};
+        float tile_m[2] = {-INFINITY, -INFINITY};
+        if (mine) {
+            const Row8 * kt = kv + (buf * 2 + tl) * 2 * TK8;
+#pragma unroll 4
+            for (int ks = 0; ks < HD / 16; ks += 2) {
+                uint32_t a0[4], a1[4], b[4];
+                ldsm_x4(a0, &qs[qrow][ks * 16 + (lane / 16) * 8]);
+                ldsm_x4(a1, &qs[qrow][(ks + 1) * 16 + (lane / 16) * 8]);
+                keys16(b, kt[gw * 8 + g], ks, t);
+                mma_f32(a0, b[0], b[1], s);
+                mma_f32(a1, b[2], b[3], s);
+            }
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+                const bool valid = ids[(p0 + tl) * TK8 + gw * 8 + 2 * t + (e & 1)] >= 0;
+                s[e] = valid ? __fmul_rn(s[e], SCALE) : -INFINITY;
+                tile_m[e >> 1] = fmaxf(tile_m[e >> 1], s[e]);
+            }
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                tile_m[h] = fmaxf(tile_m[h], __shfl_xor_sync(0xffffffffu, tile_m[h], 1));
+                tile_m[h] = fmaxf(tile_m[h], __shfl_xor_sync(0xffffffffu, tile_m[h], 2));
+                if (t == 0) red_m[tl][gw][g + 8 * h] = tile_m[h];
+            }
+        }
+        __syncthreads();
+        // the running max through the pair's first tile, then its second (attn_chunks' step, in order)
+        float next_m[2][2], alpha[2][2];
+#pragma unroll
+        for (int h = 0; h < 2; ++h) {
+            const int row = g + 8 * h;
+            float mm = m[h];
+#pragma unroll
+            for (int u = 0; u < 2; ++u) {
+                next_m[u][h] = mm;
+                alpha[u][h] = 1.0f;
+                if (u == 1 && !two) break;
+                const float tm = fmaxf(fmaxf(red_m[u][0][row], red_m[u][1][row]), fmaxf(red_m[u][2][row], red_m[u][3][row]));
+                const bool active = tm != -INFINITY;
+                next_m[u][h] = active ? fmaxf(mm, tm) : mm;
+                alpha[u][h] = active ? (mm == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(mm, next_m[u][h]))) : 1.0f;
+                mm = next_m[u][h];
+            }
+        }
+        if (mine) {
+            float rows[2] = {0.0f, 0.0f};
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+                const int h = e >> 1;
+                const float p = s[e] == -INFINITY ? 0.0f : kv8_exp(__fsub_rn(s[e], next_m[tl][h]));
+                rows[h] = __fadd_rn(rows[h], p);
+                ps[tl][g + 8 * h][gw * 8 + 2 * t + (e & 1)] = __float2half(p);
+            }
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                rows[h] = __fadd_rn(rows[h], __shfl_xor_sync(0xffffffffu, rows[h], 1));
+                rows[h] = __fadd_rn(rows[h], __shfl_xor_sync(0xffffffffu, rows[h], 2));
+                if (t == 0) red_l[tl][gw][g + 8 * h] = rows[h];
+            }
+        }
+        __syncthreads();
+#pragma unroll
+        for (int u = 0; u < 2; ++u) {
+            if (u == 1 && !two) break;
+#pragma unroll
+            for (int h = 0; h < 2; ++h) {
+                const int row = g + 8 * h;
+                const float sum = __fadd_rn(__fadd_rn(__fadd_rn(red_l[u][0][row], red_l[u][1][row]), red_l[u][2][row]), red_l[u][3][row]);
+                l[h] = __fmaf_rn(l[h], alpha[u][h], sum);
+                m[h] = next_m[u][h];
+            }
+#pragma unroll
+            for (int qq = 0; qq < 4; ++qq)
+#pragma unroll
+                for (int e = 0; e < 4; ++e) o[qq][e] = __fmul_rn(o[qq][e], alpha[u][e >> 1]);
+            const Row8 * vt = kv + ((buf * 2 + u) * 2 + 1) * TK8;
+#pragma unroll
+            for (int ks = 0; ks < TK8 / 16; ++ks) {
+                uint32_t a[4], b[2][4];
+                ldsm_x4(a, &ps[u][lane % 16][ks * 16 + (lane / 16) * 8]);
+                pairs_values16(b, vt[0], ks, band, half_, lane);
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    mma_f32(a, b[j][0], b[j][1], o[2 * j]);
+                    mma_f32(a, b[j][2], b[j][3], o[2 * j + 1]);
+                }
+            }
+        }
+        __syncthreads();
+    }
+#pragma unroll
+    for (int h = 0; h < 2; ++h) {
+        const int i = g + 8 * h;
+        if (i >= G) continue;
+        const long long base = (static_cast<long long>(r) * NCH + c) * H + hk * G + i;
+#pragma unroll
+        for (int qq = 0; qq < 4; qq += 2) {   // the CTA's o[4 half + qq], o[4 half + qq + 1]
+            const float4 v = make_float4(o[qq][2 * h], o[qq + 1][2 * h], o[qq][2 * h + 1], o[qq + 1][2 * h + 1]);
+            *reinterpret_cast<float4 *>(PO + base * HD + kv8f::value_at(band, 4 * half_ + qq, 2 * t)) = v;
+        }
+        if (warp == 0 && t == 0) {
+            PM[base] = m[h];
+            PL[base] = l[h];
+        }
+    }
+}
+
+// fn_attn_merge_body<true> (gated): a row's chunk partials merged in chunk order, o / l, gate fused
+// (adaptation: fp32 merged / (1 + __expf(-gate)) to fp16 out, as the legacy combine_kernel does).
+template <class Shape>
+__global__ void __launch_bounds__(256) kv8_merge_kernel(const float * __restrict__ PO, const float * __restrict__ PM,
+                                                        const float * __restrict__ PL, const float * __restrict__ gate,
+                                                        half * __restrict__ out, int NCH)
+{
+    constexpr int HD = Shape::D, H = Shape::H;
+    const int r = blockIdx.x, head = blockIdx.y, d = threadIdx.x;
+    float m = -INFINITY, l = 0.0f, o = 0.0f;
+    for (int c = 0; c < NCH; ++c) {
+        const long long base = (static_cast<long long>(r) * NCH + c) * H + head;
+        const float cm = PM[base], cl = PL[base], co = PO[base * HD + d];
+        const bool active = cl > 0.0f;
+        const float next = active ? fmaxf(m, cm) : m;
+        const float a = active ? (m == -INFINITY ? 0.0f : kv8f::kv8_exp(__fsub_rn(m, next))) : 1.0f;
+        const float b = active ? kv8f::kv8_exp(__fsub_rn(cm, next)) : 0.0f;
+        o = __fmaf_rn(co, b, __fmul_rn(o, a));
+        l = __fmaf_rn(cl, b, __fmul_rn(l, a));
+        m = next;
+    }
+    const float merged = __fdiv_rn(o, l);
+    const float gt = gate[(static_cast<long long>(r) * H + head) * HD + d];
+    out[(static_cast<long long>(r) * H + head) * HD + d] = __float2half(__fdiv_rn(merged, 1.f + __expf(-gt)));
+}
+
+// Dynamic shared-memory sizes (bytes), TF's shapes at D = 256.
+template <class Shape> constexpr int kv8_pipe_smem() { return 8 * (256 + 8) * 2 + 2 * kv8f::TK8 * kv8f::RB8 + 8 * (kv8f::TK8 + 8) * 2; }
+template <class Shape> constexpr int kv8_rows2_smem() { return 16 * (256 + 8) * 2 + 2 * kv8f::TK8 * kv8f::RB8 + 16 * (kv8f::TK8 + 8) * 2; }
+template <class Shape> constexpr int kv8_pairs_smem()
+{
+    constexpr int G = Shape::H / Shape::HKV;
+    return (G + 1) * (256 + 8) * 2 + 2 * 2 * 2 * kv8f::TK8 * kv8f::RB8 + 2 * 16 * (kv8f::TK8 + 8) * 2 + 512 * 4;
+}
+
+bool kv8_fuse_on()   // TRUSS_TF_KV8_FUSE=0 keeps the legacy kernels as the Row8 reader (default: fused)
+{
+    static const bool v = [] { const char * e = std::getenv("TRUSS_TF_KV8_FUSE"); return !e || std::atoi(e); }();
+    return v;
+}
+
 bool mq_on()   // the multi-query prefill kernel; TRUSS_DSA_MQ=0 restores attn_kernel (A/B switch, read once)
 {
     static const bool v = [] { const char * e = std::getenv("TRUSS_DSA_MQ"); return !e || std::atoi(e); }();
@@ -626,46 +1503,96 @@ void attention(const half * q, const float * gate, const half * k, const half * 
 
 template <class Shape>
 void attention(const half * q, const float * gate, const KvCache & kc, const int * blocks, const int * n_blocks,
-               int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream)
+               int pos0, int T, half * out, void * ws, size_t ws_bytes, cudaStream_t stream,
+               const uint32_t * prod_isign, int8_t * prod_xq, float * prod_amax, int * prod_xsum)
 {
     if (T <= 0 || pos0 < 0) throw std::invalid_argument("dsa::attention: bad chunk");
     const size_t smem_split = sizeof(AttnSmem<Shape, true>), smem_full = sizeof(AttnSmem<Shape, false>);
     // the shared-memory attribute is per device: once on each (a layer split runs layers on two devices)
     int dev = 0;
     TRUSS_CUDA(cudaGetDevice(&dev));
-    static std::atomic<uint64_t> attr_done{ 0 }, mq_done{ 0 };
+    static std::atomic<uint64_t> attr_done{ 0 }, mq_done{ 0 }, kv8_done{ 0 };
     const uint64_t bit = 1ull << (dev & 63);
     if (!(attr_done.load() & bit)) {
         TRUSS_CUDA(cudaFuncSetAttribute(attn_kernel<Shape, false>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_full));
         TRUSS_CUDA(cudaFuncSetAttribute(attn_kernel<Shape, true>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_split));
         attr_done.fetch_or(bit);
     }
+    // X3.2 S7: TensorFold fused8 readers over the Row8 cache (TRUSS_TF_KV8_FUSE=0 keeps the legacy kernels).
+    if constexpr (Shape::D == 256 && Shape::H / Shape::HKV <= 8) {
+        if (kc.kv8() && kv8_fuse_on() && T > 1) {   // T = 1 decode: the split kernel above (staged Row8 reader)
+            if (!(kv8_done.load() & bit)) {
+                TRUSS_CUDA(cudaFuncSetAttribute(kv8_pipe_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                                kv8_pipe_smem<Shape>()));
+                TRUSS_CUDA(cudaFuncSetAttribute(kv8_rows2_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                                kv8_rows2_smem<Shape>()));
+                TRUSS_CUDA(cudaFuncSetAttribute(kv8_pairs_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                                kv8_pairs_smem<Shape>()));
+                kv8_done.fetch_or(bit);
+            }
+            constexpr int H = Shape::H, D = Shape::D, R = Shape::RATIO;
+            if (T <= SPLIT_ROWS) {   // decode / verify window: pairs8 chunk partials + merge (TF's ahead rows)
+                const int ceil_pos = T == 1 ? decode_ceiling() : 0;
+                const int max_cells = max_query_cells<Shape>(ceil_pos > pos0 ? ceil_pos : pos0, T);
+                const int NCH = (max_cells + 511) / 512;
+                const size_t need = ((size_t) T * NCH * H * D + 2 * (size_t) T * NCH * H) * sizeof(float);
+                if (ws_bytes < need) throw std::invalid_argument("dsa::attention: kv8 pairs workspace too small");
+                auto * PO = static_cast<float *>(ws);
+                float * PM = PO + (size_t) T * NCH * H * D, * PL = PM + (size_t) T * NCH * H;
+                kv8_pairs_kernel<Shape><<<dim3(T, Shape::HKV, NCH), 256, kv8_pairs_smem<Shape>(), stream>>>(
+                    q, gate, kc, blocks, n_blocks, pos0, PO, PM, PL, NCH);
+                kv8_merge_kernel<Shape><<<dim3(T, H), 256, 0, stream>>>(PO, PM, PL, gate, out, NCH);
+            } else {   // prefill: dense prefix rows (selection = every block) on rows2, the rest on the pipe
+                const int dense_end = std::max(0, std::min(T, R * (Shape::TOP_BLOCKS + 1) - 1 - pos0));
+                if (dense_end > 0)
+                    kv8_rows2_kernel<Shape><<<dim3((dense_end + 1) / 2, Shape::HKV), 128, kv8_rows2_smem<Shape>(), stream>>>(
+                        q, gate, kc, pos0, dense_end, out);
+                if (dense_end < T) {
+                    const int rows = T - dense_end;
+                    kv8_pipe_kernel<Shape><<<dim3(rows, Shape::HKV), 128, kv8_pipe_smem<Shape>(), stream>>>(
+                        q + (size_t) dense_end * H * D, gate + (size_t) dense_end * H * D, kc,
+                        blocks + (size_t) dense_end * Shape::TOP_BLOCKS, n_blocks + dense_end, pos0 + dense_end,
+                        out + (size_t) dense_end * H * D);
+                }
+            }
+            TRUSS_CUDA(cudaGetLastError());
+            return;
+        }
+    }
+    const bool use_mq = mq_eligible<Shape>() && mq_on();
     if (T <= SPLIT_ROWS) {
         if (ws_bytes < attention_workspace_bytes<Shape>(T))
             throw std::invalid_argument("dsa::attention: split workspace too small");
-        const int max_cells = max_query_cells<Shape>(pos0, T), S = split_count(max_cells);
+        const int ceil_pos = T == 1 ? decode_ceiling() : 0;   // graph decode: splits that cover the ceiling's cells
+        const int max_cells = max_query_cells<Shape>(ceil_pos > pos0 ? ceil_pos : pos0, T), S = split_count(max_cells);
         const int per = ((max_cells + S - 1) / S + TILE - 1) / TILE * TILE;   // whole tiles per split
         auto * part = static_cast<float *>(ws);
+        // X3.2 S11 (TRUSS_TF_KV8_DIRECT=1): at T==1 read Row8 codes+scales directly (dequant global ->
+        // fp16 tile) instead of staging codes in smem first; same values, same split grid.
+        static const bool kv8_direct = [] { const char * e = std::getenv("TRUSS_TF_KV8_DIRECT"); return e && std::atoi(e); }();
+        const bool direct = kv8_direct && kc.kv8() && T == 1;
         attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
-            q, gate, kc, blocks, n_blocks, pos0, out, per, part, nullptr, nullptr);
-        combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
-    } else if constexpr (mq_eligible<Shape>()) {
-        if (!mq_on()) {
-            attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
-                q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr);
-        } else {
-            if (!(mq_done.load() & bit)) {
-                TRUSS_CUDA(cudaFuncSetAttribute(attn_mq_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                                (int) sizeof(MqSmem<Shape>)));
-                mq_done.fetch_or(bit);
-            }
-            if ((pos0 + T) / Shape::RATIO > 32 * MQ_BM_WORDS) throw std::invalid_argument("dsa::attention: context over the MQ bitmap");
-            attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS, sizeof(MqSmem<Shape>), stream>>>(
-                q, gate, kc, blocks, n_blocks, pos0, T, out);
+            q, gate, kc, blocks, n_blocks, pos0, out, per, part, nullptr, nullptr, direct);
+        if (prod_isign && T == 1 && Shape::H * Shape::D == 4096 && Shape::D == 256)   // X3.2 S4d: combine + out-proj producer
+            dense::plain8_attn_combine_produce(part, S, gate, out, Shape::H, Shape::HKV, Shape::D,
+                                               (int) Partial<Shape>::FLOATS, prod_isign, prod_xq, prod_amax, prod_xsum,
+                                               stream);
+        else
+            combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
+    } else if (use_mq) {
+        if constexpr (mq_eligible<Shape>()) {
+        if (!(mq_done.load() & bit)) {
+            TRUSS_CUDA(cudaFuncSetAttribute(attn_mq_kernel<Shape>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                            (int) sizeof(MqSmem<Shape>)));
+            mq_done.fetch_or(bit);
         }
-    } else {   // the shape does not fit the MQ kernel's row tiles: one CTA per query (the path TRUSS_DSA_MQ=0 takes)
+        if ((pos0 + T) / Shape::RATIO > 32 * MQ_BM_WORDS) throw std::invalid_argument("dsa::attention: context over the MQ bitmap");
+        attn_mq_kernel<Shape><<<dim3((T + MQ - 1) / MQ, Shape::HKV), MQ_THREADS_V<Shape>, sizeof(MqSmem<Shape>), stream>>>(
+            q, gate, kc, blocks, n_blocks, pos0, T, out);
+        }
+    } else {   // also the shapes the MQ kernel does not fit
         attn_kernel<Shape, false><<<dim3(T, Shape::HKV), 32 * ATTN_WARPS, smem_full, stream>>>(
-            q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr);
+            q, gate, kc, blocks, n_blocks, pos0, out, 0, nullptr, nullptr, nullptr, false);
     }
     TRUSS_CUDA(cudaGetLastError());
 }
@@ -699,23 +1626,39 @@ void attention_rows(const half * q, const float * gate, const KvCache * kvs, con
     for (int t = 0; t < T; ++t) S = std::max(S, split_count(max_query_cells<Shape>(pos_h[t], 1)));
     auto * part = static_cast<float *>(ws);
     attn_kernel<Shape, true><<<dim3(T, Shape::HKV, S), 32 * ATTN_WARPS, smem_split, stream>>>(
-        q, gate, KvCache{}, blocks, n_blocks, 0, out, 0, part, pos, kvs);
+        q, gate, KvCache{}, blocks, n_blocks, 0, out, 0, part, pos, kvs, false);
     combine_kernel<Shape><<<dim3(T, Shape::HKV, Shape::H / Shape::HKV), 256, 0, stream>>>(part, S, gate, out);
     TRUSS_CUDA(cudaGetLastError());
 }
 
 
+template <class Shape> void attention_pos_kernels(PosKernel * out, int & n)
+{
+    // S7: graph decode is T = 1, which keeps the split kernel (staged Row8 reader); pairs8 (T >= 2) runs
+    // eager only, so the pos0 registration is attn_kernel's in both modes.
+    out[n++] = { (void *) attn_kernel<Shape, true>, 5, 12 };   // pos0 is argument 5 of 12
+}
+template void attention_pos_kernels<FlashNext>(PosKernel *, int &);
+template void attention_pos_kernels<Q4Lite>(PosKernel *, int &);
+
 template size_t attention_workspace_bytes<FlashNext>(int);
 template void attention<FlashNext>(const half *, const float *, const half *, const half *, const int *, const int *,
                                    int, int, half *, void *, size_t, cudaStream_t);
 template void attention<FlashNext>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
-                                   half *, void *, size_t, cudaStream_t);
+                                   half *, void *, size_t, cudaStream_t, const uint32_t *, int8_t *, float *, int *);
 // dense_hybrid's attention shape (src/model/dense_hybrid/attn.cu): every causal cell selected through the block list,
 // so the sparse path is the dense one and attention_rows (the batched cross-slot kernel) is never called for it.
 template size_t attention_workspace_bytes<PawDense>(int);
 template void attention<PawDense>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
-                                  half *, void *, size_t, cudaStream_t);
+                                  half *, void *, size_t, cudaStream_t, const uint32_t *, int8_t *, float *, int *);
 template void attention_rows<FlashNext>(const half *, const float *, const KvCache *, const int *, const int *,
                                         const int *, const int *, int, half *, void *, size_t, cudaStream_t);
+template void attention_rows<Q4Lite>(const half *, const float *, const KvCache *, const int *, const int *,
+                                        const int *, const int *, int, half *, void *, size_t, cudaStream_t);
+template size_t attention_workspace_bytes<Q4Lite>(int);
+template void attention<Q4Lite>(const half *, const float *, const half *, const half *, const int *, const int *,
+                                int, int, half *, void *, size_t, cudaStream_t);
+template void attention<Q4Lite>(const half *, const float *, const KvCache &, const int *, const int *, int, int,
+                                half *, void *, size_t, cudaStream_t, const uint32_t *, int8_t *, float *, int *);
 
 }  // namespace truss::dsa

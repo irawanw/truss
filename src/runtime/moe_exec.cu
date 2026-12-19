@@ -3,6 +3,7 @@
 #include "runtime/moe_exec_state.h"
 
 #include "engine/limits.h"
+#include "kernels/dense/q8_gemm.cuh"
 #include "kernels/ffn/ffn_ops.cuh"
 #include "runtime/doorbell.cuh"
 
@@ -38,6 +39,13 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     window_ws_ = g_.alloc<unsigned char>(k_.window_ws());
     route_arrive_ = g_.alloc<unsigned>(1);   // B2: the fused lone-router kernel's self-resetting CTA counter (zeroed)
     k_.window_init(window_ws_, g_.s);
+    const auto side_env_on = [](const char * n) { const char * e = std::getenv(n); return e && std::atoi(e); };
+    if (side_env_on("TRUSS_SHARED_SIDE") || side_env_on("TRUSS_TF_DEC_STREAMS")) {   // X3.2: before any capture
+        TRUSS_CUDA(cudaStreamCreateWithFlags(&side_, cudaStreamNonBlocking));
+        TRUSS_CUDA(cudaEventCreateWithFlags(&side_fork_, cudaEventDisableTiming));
+        TRUSS_CUDA(cudaEventCreateWithFlags(&side_join_, cudaEventDisableTiming));
+        dense::reserve_split_ws(side_);
+    }
     TRUSS_CUDA(cudaMallocHost(&ids_host_, sizeof(int) * 2 * std::max(engine::FETCH_ROWS, o_.split_rows) * K_));
     std::vector<ExpertLayer> tables;
     for (const MoeLayer & L : layers_) tables.push_back(L.tables);
@@ -45,14 +53,23 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     if (!budget) {
         size_t free_b, total_b;
         TRUSS_CUDA(cudaMemGetInfo(&free_b, &total_b));
-        constexpr size_t MARGIN = 768ull << 20;   // cuBLAS workspaces, the CUDA context's growth
+        size_t MARGIN = 768ull << 20;   // cuBLAS workspaces, the CUDA context's growth
+        if (const char * e = std::getenv("TRUSS_VRAM_MARGIN_MB"); e && std::atoi(e) > 0)   // X3.2 opt-in
+            MARGIN = (size_t) std::atoi(e) << 20;
         require(free_b > MARGIN, "no device memory left for the routed experts");
         budget = (size_t) ((double) (free_b - MARGIN) * std::min(1.0, std::max(0.05, o_.budget_frac)));
         const double gb = 1073741824.0;
         std::fprintf(stderr, "VRAM: %.2f GiB total, %.2f GiB in use before the experts; routed experts get %.2f GiB "
                              "(margin %.2f)\n", total_b / gb, (total_b - free_b) / gb, budget / gb, MARGIN / gb);
     }
+    load_far();
     ExpertStore::Sizes z;
+    if (!far_.empty()) {
+        z.far = &far_;
+        z.far_cache_bytes = o_.far_drop ? 0 : (size_t) (o_.far_cache_bytes * far_share_);   // drop: no slots
+        z.far_threads = o_.far_threads;
+        z.far_piece_bytes = (size_t) o_.far_piece_kb << 10;
+    }
     z.ring_bytes = o_.ring_bytes;
     z.plan_alpha = o_.plan_alpha;
     z.stream_extra = stream_extra;
@@ -62,6 +79,9 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
     engine::load_mark("expert plan");
     std::vector<std::pair<int, int>> fill;
     if (z.pin_fill) fill = ExpertStore::fill_order(tables, hot, usage, z.plan_alpha);
+    if (!far_.empty())   // the refill copies from the host copy, which far experts are not in
+        fill.erase(std::remove_if(fill.begin(), fill.end(), [&](const auto & x) { return far_[x.first][x.second] != 0; }),
+                   fill.end());
     store_ = std::make_unique<ExpertStore>(tables, hot, z, std::move(fill));
     engine::load_mark("expert store (hot upload + cold copy; page-locking continues in the background)");
     if (!o_.cpu_dir.empty()) load_cpu_tier(hot, usage);
@@ -97,7 +117,11 @@ MoeExec::MoeExec(engine::Gpu & g, const MoeKernels & k, std::vector<MoeLayer> la
 MoeExec::~MoeExec()
 {
     if (g_.device >= 0) cudaSetDevice(g_.device);
+    if (side_) cudaStreamSynchronize(side_), cudaStreamDestroy(side_);
+    if (side_fork_) cudaEventDestroy(side_fork_);
+    if (side_join_) cudaEventDestroy(side_join_);
     if (route_trace_) std::fclose(route_trace_);
+    if (store_ && store_->has_far()) std::fprintf(stderr, "%s\n", store_->far_report().c_str());
     if (driver_.joinable()) {
         {
             std::lock_guard<std::mutex> l(dq_mu_);
@@ -115,6 +139,8 @@ MoeExec::~MoeExec()
                           (void *) b.doorbell, (void *) b.cpu_done, (void *) b.plan, (void *) b.need_copy })
             if (p) cudaFreeHost(p);
     if (ids_host_) cudaFreeHost(ids_host_);
+    for (uint8_t * p : far_dev_) cudaFree(p);
+    for (auto & a : far_bias_) for (float * p : a) if (p) cudaFree(p);
     if (cpu_tier_)
         for (void * p : { (void *) cpu_tier_->x, (void *) cpu_tier_->w, (void *) cpu_tier_->y, (void *) cpu_tier_->ids })
             if (p) cudaFreeHost(p);
@@ -161,17 +187,76 @@ void MoeExec::run(const Call & c)
     const bool door = !resident && !c.stream && o_.doorbell && T <= cpu::MAX_ROWS;   // no host sync: the driver serves this FFN
     const bool cpu_on = cpu_tier_ && layers_[l].cpu_ok;
     static const bool route_publish = [] { const char * e = std::getenv("TRUSS_ROUTE_PUBLISH"); return e && std::atoi(e); }();
-    const bool fused = door && route_publish && c.fused_route_ok;
-    if (!fused && !c.pre_routed) c.route(c.logits, c.bias, T, E_, K_, c.ids, c.wts, g_.s);   // fused launches do it
+    const bool fused = door && route_publish && c.fused_route_ok && !(o_.far_drop && !far_.empty());   // it has no mask
+    // a prompt chunk with a far tier (every call with far_drop): the far experts' bias is masked, so the router picks
+    // the next experts instead
+    const bool far_chunk = (c.stream || o_.far_drop) && !far_.empty() && !far_[l].empty();
+    const float * bias = far_chunk ? far_masked_bias(l, c.bias) : c.bias;
+    // S10c (TRUSS_TF_DEC_STREAMS=1): FITQ fork points moved before the router -- the producer-early fork
+    // (cuda_batch_blocks.zig:271-272, joined :317) over the shared-expert fork (cuda_batch_side.zig:156-159,
+    // cuda_moe_native.zig:52/68-69): the shared expert's input (c.x) and gate (computed with the router
+    // projection in moe.cu) are ready before route_softmax, so it runs on the side stream beside the router
+    // and the window kernel; the join is waited after the window, as in the default TRUSS_SHARED_SIDE path.
+    static const int dec_streams = [] { const char * e = std::getenv("TRUSS_TF_DEC_STREAMS"); return e ? std::atoi(e) : 0; }();
+    static const int shared_side_pre = [] { const char * e = std::getenv("TRUSS_SHARED_SIDE"); return e ? std::atoi(e) : 0; }();
+    const bool early_fork = dec_streams && resident && shared_side_pre && side_ && c.shared && T == 1 && !fused &&
+                            !c.pre_routed && !far_chunk && c.n_vl == 0 && !(layers_[l].profiled && prof_ && prof_->on());
+    if (early_fork) {
+        TRUSS_CUDA(cudaEventRecord(side_fork_, g_.s));
+        TRUSS_CUDA(cudaStreamWaitEvent(side_, side_fork_, 0));
+        const cudaStream_t main = g_.s;
+        g_.s = side_;
+        try {
+            c.shared();
+        } catch (...) {
+            g_.s = main;
+            throw;
+        }
+        g_.s = main;
+        TRUSS_CUDA(cudaEventRecord(side_join_, side_));
+    }
+    if (!fused && !c.pre_routed) c.route(c.logits, bias, T, E_, K_, c.ids, c.wts, g_.s);   // fused launches do it
+    if (far_chunk && (c.pre_routed || !bias)) mask_far_ids(c.ids, T * K_, far_dev_[l], g_.s);   // no bias to mask
+    if (c.n_vl > 0) {   // image rows: the same rule over their rows with the image bias
+        require(!fused && !c.pre_routed && c.bias_vl, "MoeExec: image rows need the plain route with bias_vl");
+        const float * bv = far_chunk ? far_masked_bias(l, c.bias_vl) : c.bias_vl;
+        for (int i = 0; i < c.n_vl; ++i) {
+            const int a = c.vl[2 * i], b = c.vl[2 * i + 1];
+            require(0 <= a && a < b && b <= T, "MoeExec: image rows out of the call's rows");
+            c.route(c.logits + (size_t) a * E_, bv, b - a, E_, K_, c.ids + (size_t) a * K_, c.wts + (size_t) a * K_, g_.s);
+        }
+    }
     if (route_counts_) ffn::count(c.ids, T * K_, route_counts_ + (size_t) l * E_, g_.s);
-    bool shared_done = false;
+    bool shared_done = early_fork;
     auto shared = [&] {
         if (c.shared) c.shared();
         shared_done = true;
     };
     const int ml = layers_[l].model_layer;
     engine::Profile * const pf = layers_[l].profiled ? prof_ : nullptr;
-    if (resident) {
+    // (window-kernel-first launch order measured the same: 131.2 vs 131.0 tok/s, 12-10)
+    static const int shared_side = [] { const char * e = std::getenv("TRUSS_SHARED_SIDE"); return e ? std::atoi(e) : 0; }();
+    if (early_fork) {   // S10c: window on main beside the already-forked shared expert; join waited after it
+        k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);
+        TRUSS_CUDA(cudaStreamWaitEvent(g_.s, side_join_, 0));
+        shared_done = true;
+    } else if (resident && shared_side && side_ && c.shared && T == 1 && !(pf && pf->on())) {   // X3.2: fork / join around the window
+        TRUSS_CUDA(cudaEventRecord(side_fork_, g_.s));
+        TRUSS_CUDA(cudaStreamWaitEvent(side_, side_fork_, 0));
+        const cudaStream_t main = g_.s;
+        g_.s = side_;   // the shared expert's launches (Linear and the ffn ops read g.s per call) go to the side stream
+        try {
+            c.shared();
+        } catch (...) {
+            g_.s = main;
+            throw;
+        }
+        g_.s = main;
+        TRUSS_CUDA(cudaEventRecord(side_join_, side_));
+        k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);   // no scratch alloc here
+        TRUSS_CUDA(cudaStreamWaitEvent(g_.s, side_join_, 0));
+        shared_done = true;
+    } else if (resident) {
         k_.window(store_->weights(l), c.x, c.ids, c.wts, T, c.routed, window_ws_, g_.s);
     } else if (door) {
         run_doorbell(c, cpu_on, fused, hint);
@@ -260,6 +345,7 @@ bool MoeExec::set_option(const std::string & name, double v)
         if (admit_idle_ > 0 && admit_u_.empty()) admit_u_.assign((size_t) n_store() * E_, 0.f);
     }
     else if (name == "hint_min_rows") o_.hint_min_rows = (int) v;
+    else if (name == "hint_far_only") o_.hint_far_only = v != 0;
     else if (name == "adapt_every") {
         o_.adapt_every = (int) v;
         if (o_.adapt_every > 0 && route_usage_.empty()) route_usage_.assign((size_t) n_store() * E_, 0.f);
@@ -356,6 +442,79 @@ void MoeExec::kv_reserve(int upto, bool shrink, int n_ctx)
     for (const auto & [j, row] : kv_seg_) store_->reclaim(j, (size_t) R * row);
     if (R > kv_reserved_) store_->fence(g_.s);   // copies into the reclaimed rows land before the caches are written
     kv_reserved_ = R;
+}
+
+// ---- the far tier (ExpertStore far experts, docs/PLAN-20261024-ds41-nvme-tier.md) ----
+
+namespace {
+__global__ void mask_far_kernel(int * ids, int n, const uint8_t * far)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n && ids[i] >= 0 && far[ids[i]]) ids[i] = -1;   // -1: the expert kernels skip the pair (term 0)
+}
+}  // namespace
+
+void MoeExec::mask_far_ids(int * ids, int n, const uint8_t * far_dev, cudaStream_t s)
+{
+    mask_far_kernel<<<(n + 255) / 256, 256, 0, s>>>(ids, n, far_dev);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+void MoeExec::load_far()
+{
+    if (o_.far_path.empty()) return;
+    FILE * f = std::fopen(o_.far_path.c_str(), "rb");
+    require(f != nullptr, "TRUSS_FAR: cannot open " + o_.far_path);
+    std::vector<uint8_t> m;
+    for (int ch; (ch = std::fgetc(f)) != EOF;) m.push_back((uint8_t) ch);
+    std::fclose(f);
+    require(!m.empty() && m.size() % E_ == 0, "TRUSS_FAR: " + o_.far_path + " is not n_layer x " + std::to_string(E_) + " bytes");
+    const int n_layer = (int) (m.size() / E_);
+    long total = 0, mine = 0;
+    for (uint8_t v : m) total += v != 0;
+    far_.assign(n_store(), {});
+    for (int l = 0; l < n_store(); ++l) {
+        const int ml = layers_[l].model_layer;
+        if (ml >= n_layer || !layers_[l].cpu_ok) continue;   // a drafter's layer: never far
+        far_[l].assign(m.begin() + (size_t) ml * E_, m.begin() + (size_t) (ml + 1) * E_);
+        for (uint8_t & v : far_[l]) v = v != 0, mine += v;
+    }
+    if (!mine) {   // none on this stage
+        far_.clear();
+        return;
+    }
+    far_share_ = (double) mine / (double) total;
+    far_dev_.assign(n_store(), nullptr);
+    far_bias_.assign(n_store(), { nullptr, nullptr });
+    far_bias_src_.assign(n_store(), { nullptr, nullptr });
+    for (int l = 0; l < n_store(); ++l) {
+        if (far_[l].empty()) far_[l].assign(E_, 0);
+        TRUSS_CUDA(cudaMalloc(&far_dev_[l], E_));
+        TRUSS_CUDA(cudaMemcpy(far_dev_[l], far_[l].data(), E_, cudaMemcpyHostToDevice));
+    }
+    std::fprintf(stderr, "far tier: %ld of %ld far experts on this stage (%s), %.2f GB of slots\n", mine, total,
+                 o_.far_path.c_str(), o_.far_drop ? 0.0 : o_.far_cache_bytes * far_share_ / 1e9);   // drop: none
+}
+
+const float * MoeExec::far_masked_bias(int l, const float * bias)
+{
+    if (!bias) return nullptr;
+    auto & src = far_bias_src_[l];
+    int k = 0;
+    while (k < 2 && src[k] && src[k] != bias) ++k;
+    require(k < 2, "MoeExec: more than two selection biases on one layer");
+    if (src[k] != bias) {   // once per (layer, bias): the block's biases are weights, they do not change
+        std::vector<float> h(E_);
+        TRUSS_CUDA(cudaMemcpyAsync(h.data(), bias, sizeof(float) * E_, cudaMemcpyDeviceToHost, g_.s));
+        TRUSS_CUDA(cudaStreamSynchronize(g_.s));
+        for (int e = 0; e < E_; ++e)
+            if (far_[l][e]) h[e] = -1e30f;
+        if (!far_bias_[l][k]) TRUSS_CUDA(cudaMalloc(&far_bias_[l][k], sizeof(float) * E_));
+        TRUSS_CUDA(cudaMemcpyAsync(far_bias_[l][k], h.data(), sizeof(float) * E_, cudaMemcpyHostToDevice, g_.s));
+        TRUSS_CUDA(cudaStreamSynchronize(g_.s));   // h leaves scope
+        src[k] = bias;
+    }
+    return far_bias_[l][k];
 }
 
 }  // namespace truss::runtime

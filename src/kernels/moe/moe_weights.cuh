@@ -18,6 +18,12 @@ struct Lfm2 {                              // LFM2.5-24B-A2B: 64 experts, top-4
     static constexpr const char * NAME = "Lfm2";
     static constexpr float SWIGLU_LIMIT = 0.0f;
 };
+
+struct Q4Lite {                            // Qwen4-35B-A3B: 256 experts, top-8
+    static constexpr int D_MODEL = 2048, D_FF = 512, TOPK = 8;
+    static constexpr const char * NAME = "Q4Lite";
+    static constexpr float SWIGLU_LIMIT = 0.0f;   // config has no swiglu_limit
+};
 struct DsV41 {                             // DeepSeek-V4.1-Flash-1017: 384 experts (256 kept by the pack), top-6
     static constexpr int D_MODEL = 5120, D_FF = 2304, TOPK = 6;
     static constexpr const char * NAME = "DsV41";

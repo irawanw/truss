@@ -63,7 +63,7 @@ void StageModel::add_tensors(engine::Stage & st)
         else blocks::Gdn::add_tensors(lin, L.gdn);
         blocks::DenseFfn::add_tensors(lin, L.dense);
     }
-    if (pack_ && le_ == c_.n_layer) dflash2::Drafter::add_tensors(st, pack_->weights);
+    if (pack_ && le_ == c_.n_layer) dflash2::BlockDrafter::add_tensors(st, pack_->weights);
     if (mw_ && le_ == c_.n_layer) {
         const MtpWeights & m = *mw_;
         lin.add(m.fc), lin.add(m.pre_emb_norm), lin.add(m.pre_hid_norm), lin.add(m.input_norm);
@@ -80,7 +80,7 @@ size_t StageModel::scratch_bytes(int T, bool) const
     const size_t per_row = base + std::max({ c_.gdn_dims().scratch_per_row(), AttnPaw::scratch_per_row(),
                                              blocks::DenseFfn::scratch_per_row(c_.d_model, c_.d_ff) });
     const size_t head_part = le_ == c_.n_layer ? (size_t) T * blocks::Q8_HEAD_TILE * 4 : 0;   // the head's prompt tile
-    const size_t drafter = pack_ ? dflash2::Drafter::scratch_bytes(T) : 0;
+    const size_t drafter = pack_ ? dflash2::BlockDrafter::scratch_bytes(T) : 0;
     return (size_t) T * per_row + AttnPaw::scratch_fixed(T) + head_part + drafter + (32ull << 20);   // + slack
 }
 
@@ -114,7 +114,7 @@ void StageModel::build(engine::Stage & st)
     if (pack_) {
         require(lb_ == 0 && le_ == c_.n_layer,
                 "dense_hybrid: a DFlash2 drafter needs the target's 5 tapped layers on one stage (no layer split)");
-        dflash_ = std::make_unique<dflash2::Drafter>(st, *this, pack_->config, pack_->weights);
+        dflash_ = std::make_unique<dflash2::BlockDrafter>(st, *this, pack_->config, pack_->weights);
     }
     if (mw_) {
         require(lb_ == 0 && le_ == c_.n_layer,

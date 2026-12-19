@@ -2,7 +2,7 @@
 
 ---
 
-## `src/runtime/expert_store.h`, `expert_store.cu` (core, stream mode, load), `expert_store_plan.cu` (sizes, hot-set plan, page-locking), `cold_keep.{h,cc}` (kept cold copy), `expert_store_ring.cu` (decode ring, fetch, admission), `expert_store_util.h` — which experts live where
+## `src/runtime/expert_store.h`, `expert_store.cu` (core, stream mode, load), `expert_store_plan.cu` (sizes, hot-set plan, page-locking, stream profile), `cold_keep.{h,cc}` (kept cold copy), `expert_store_ring.cu` (decode ring, fetch, admission), `expert_store_far.cu` + `expert_far.{h,cc}` (far tier on the NVMe), `expert_store_util.h` — which experts live where
 
 **Hot-set ranking (TRACKER #90).** `plan()` ranks by `usage / bytes^Sizes::plan_alpha` (default 0: by usage). Per byte
 (alpha 1, the old rule) is the knapsack optimum for the profile's own counts, but on real 256K routing that set covered
@@ -117,6 +117,34 @@ prefill-only memory into the cache.
 **Limits / next.** Fetch is synchronous per layer (routing read back to the host); misses cost PCIe time on the
 critical path (~9.5 ms per token at 94 misses). Next: MTP windows, a CPU tier for misses.
 
+**Far tier (`expert_far.{h,cc}`, `expert_store_far.cu`, TRUSS_FAR; 10-24, docs/PLAN-20261024-ds41-nvme-tier.md).**
+A fourth tier below host: `Sizes::far` ([layer][expert] = 1) names cold experts that get **no host copy**. They stay in
+the mapped pack on the NVMe and are read on demand into a `FarCache`: `n_slots` pinned slots (`Sizes::far_cache_bytes`
+/ largest far expert), LRU over unheld slots, `far_threads` reader threads doing `gguf::read_direct` (O_DIRECT through
+a 4 MiB bounce buffer), a demand queue ahead of a hint queue (hints capped at 64, oldest dropped; a slot filled by a
+demand read is not evicted by a hint before its first acquire). Effects on the store:
+- `plan()` never makes a far expert hot; `ring_size()` and the stream slots leave them out; the cold copy, the cold
+  keeper's key, claims, admissions and the E7 refill skip them; the CPU tier never takes one (it has no bytes to read).
+- `far_ready(l, e, deadline)` (driver): true when the expert sits in a slot, which it holds for the layer's next
+  `fetch()`; else it queues the read as demand and waits until `deadline` at most. `ring_put` copies a far expert from
+  its held slot and records a pooled event behind that copy (`far_copied`); `far_poll_release()` releases the slots
+  whose events have passed (called by `far_ready` and while `far_src` waits). Never `cudaLaunchHostFunc` here: it
+  takes a context-wide driver write lock that a blocking device-to-host copy on the enqueuing thread holds while the
+  GPU waits for this fetch (10-25 E2 bench deadlock, TRACKER 281). `fetch()` of a far expert nobody
+  readied (fetch path, short prompts) waits for its read in 1 ms steps, releasing landed slots between them
+  (`fetch waits`); holds left unused (a skip rule dropped the
+  expert) are released at the end of the layer's `fetch()` and at `begin_stream()` (which also drops queued hints).
+- `prefetch_hint` copies a hinted far expert only if its slot is ready, else queues an NVMe hint read.
+- MoeExec: decode (`serve`) first queues every routed far expert that is not on the device, then waits up to
+  `TRUSS_FAR_WAIT_US` (2000) for all of them together and skips the rest (term 0, like `tail_skip`; their reads go on).
+  Prompt chunks (stream / split) route with the far experts' bias at -1e30 (`far_masked_bias`), so a chunk picks the
+  next experts (E1's routing) and the slots never need them; a layer without a bias has its far ids masked to -1.
+  `TRUSS_FAR_DROP=1` applies that mask on every call and makes no slots: the pack without its far set.
+- `far_report()` (printed when MoeExec is destroyed): far routed, already in the ring, slot ready, waited in time,
+  skipped, fetch waits, wait ms, then the cache's reads / evictions / hint drops / GB/s per reader.
+F1 (`20261019_truss_port/scripts/f1_far_sim.py`, DS41 reasoning routing): 6 GB of slots -> 2.94 misses/token for E2's
+far set (1.04 GB/s at 40 tok/s); LRU beat LFU with decay. Host test: `expert_far_test`. Not yet run on a GPU.
+
 ---
 
 ## `include/truss/truss.h`, `src/api/truss_c.cu` (open, eval, slots, checkpoints), `truss_sampling.cu` (sampling, spec steps), `api_internal.h` — C API (`libtruss.so`)
@@ -153,7 +181,7 @@ dispatch on `general.architecture` inside `truss_open`.
 
 ## `server/` — OpenAI-compatible HTTP server (Python)
 
-Files: `app.py` (FastAPI routes, request parsing, `main`), `engine.py` (model + sequence slots + fair gates), `generate.py` (one request's prompt reuse and decode loop; the loop guard: every 64 generated tokens it checks for back-to-back copies of a >= 64-token block - 3 (or 2 of a >= 200-token block) in the reasoning feeds `</think>`, 5 in the answer ends the reply; a near-loop in the reasoning (distinct 6-token phrases < 0.45 of the last 512 tokens; calibrated on the agent's reasoning: near-loops 0.30-0.36, normal 0.99-1.0) also feeds `</think>`; `TRUSS_LOOP_GUARD=0` off; DS41's unset sampling fields: temperature 1.0, top_p 1.0 (DeepInfer's defaults) plus min_p 0.05 (junk tail tokens at 1.0 / 1.0); added 10-21 after the DS41 agent repeated one reasoning paragraph until max_tokens), `engine_debug.py` (dumps, stop logs, /debug/probe), `seq.py` (prefix matching, raw ids, `FairGate`, `Slot`), `words.py` (the word-repeat penalty, 10-22: in a sampled reasoning block a token that spells the same word as the token before it ("Maybe" then " maybe") loses `TRUSS_WORD_REPEAT` logits (default 8, 0 off); classes = 2+ ASCII letters lowercased, digits / symbols / single letters / CJK never, glued pieces count as the previous word but are never penalized; device side: `truss_set_word_classes` + `truss_sampling.word_repeat/word_lift` (lifted at `</think>`, per verify row), `sampling::word_repeat`; added after the DS41 agent wrote 14,512 reasoning tokens drifting into "Maybe maybe maybe." at skip 0.20; test `tests/server/word_repeat_test.py`; a failed checkpoint restore is logged as `checkpoint restore gave X, expected Y`; the prompt-end checkpoint sits `CK_BACK` = 4 tokens before the last turn marker because a client note inserted there merges with the text token before it (`>` + `\n\n` -> `>\n\n`, oh-my-pi's loop guard): 111 of 111 such turns re-read the whole prompt, 23 s at 36K, before 10-22), `reasoning.py` (think-block ban and splitting), `chat.py`, `tools.py`, `truss_ctypes.py`.
+Files: `app.py` (FastAPI routes, request parsing, `main`), `engine.py` (model + sequence slots + fair gates), `generate.py` (one request's prompt reuse and decode loop; the loop guard: every 64 generated tokens it checks for back-to-back copies of a >= 64-token block - 3 (or 2 of a >= 200-token block) in the reasoning feeds `</think>`, 5 in the answer ends the reply; a near-loop in the reasoning (distinct 6-token phrases < 0.45 of the last 512 tokens; calibrated on the agent's reasoning: near-loops 0.30-0.36, normal 0.99-1.0) also feeds `</think>`; `TRUSS_LOOP_GUARD=0` off; DS41's unset sampling fields: temperature 1.0, top_p 1.0 (DeepInfer's defaults) plus min_p 0.05 (junk tail tokens at 1.0 / 1.0); added 10-21 after the DS41 agent repeated one reasoning paragraph until max_tokens), `engine_debug.py` (dumps, stop logs, /debug/probe), `seq.py` (prefix matching, raw ids, `FairGate`, `Slot`), `words.py` (the word-repeat penalty, 10-22: in a sampled reasoning block a token that spells the same word as the token before it ("Maybe" then " maybe") loses `TRUSS_WORD_REPEAT` logits (default 8, 0 off); classes = 2+ ASCII letters lowercased, digits / symbols / single letters / CJK never, glued pieces count as the previous word but are never penalized; device side: `truss_set_word_classes` + `truss_sampling.word_repeat/word_lift` (lifted at `</think>`, per verify row), `sampling::word_repeat`; plus the filler recency penalty (10-22, "Hmm ... Hmm ... Hmm" at 67K and in Flash-Next): every spelling of `FILLERS` as its token sequence (`filler_seqs`: " Hmm" is " H" + "mm" in DS41's vocab; `truss_set_filler_seqs`), per use of a sequence in the window a row loses `TRUSS_WORD_FILLER` (6; dose test 10-22 on the title loop prompt, 6 samples: off 4 loops + 9.5 fillers per 100 words, 6: 1 + 4.9, 12: 0 + 5.5; in 63K tokens of agent reasoning " H"/"H" began "Hmm" 1,099 times and another word 3 times) logits on its FIRST token (the word is chosen there: once " H" is out "mm" is near certain; 10-22 fix, the first version penalized only the last token and did nothing) and, when the context ends with the prefix, on its last token, counting uses in the row's last `TRUSS_WORD_FILLER_WINDOW` (64) tokens, reasoning only; added after the DS41 agent wrote 14,512 reasoning tokens drifting into "Maybe maybe maybe." at skip 0.20; test `tests/server/word_repeat_test.py`; a failed checkpoint restore is logged as `checkpoint restore gave X, expected Y`; the prompt-end checkpoint sits `CK_BACK` = 4 tokens before the last turn marker because a client note inserted there merges with the text token before it (`>` + `\n\n` -> `>\n\n`, oh-my-pi's loop guard): 111 of 111 such turns re-read the whole prompt, 23 s at 36K, before 10-22), `reasoning.py` (think-block ban and splitting), `chat.py`, `tools.py`, `truss_ctypes.py`.
 
 | file | role |
 |---|---|
@@ -193,7 +221,7 @@ at every call, plain and speculative, both rules).
 **Chat dialects.** `engine.dialect` is None for a model served through its template and the generic parsers, or an object for a
 model with its own format: `server/ds41.py` (DeepSeek-V4.1) and `server/muse.py` (Muse Glimmer, ported from Basalt).
 It has `prompt()`, `stream()` and `parse()`, and the attributes `sampling` (request defaults), `efforts` (reasoning effort
-names to the model's), `think_tag`, `turn_token` (where the prompt-end checkpoint goes) and `stop_tokens`. `app.py`,
+names to the model's), `image_spans` (takes every image of a prompt as placeholder spans), `think_tag`, `turn_token` (where the prompt-end checkpoint goes) and `stop_tokens`. `app.py`,
 `engine.py` and `generate.py` use only this interface. A GGUF without a template takes `chat_template.jinja` from the
 tokenizer's folder.
 

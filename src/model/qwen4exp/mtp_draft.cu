@@ -1,4 +1,4 @@
-// MtpDrafter::draft: n drafts after `next` (the token at position pos), a chain of single-row MTP steps, each from
+// MtpDrafterT<S>::draft: n drafts after `next` (the token at position pos), a chain of single-row MTP steps, each from
 // the previous step's residual and argmax (or a sample of q with draft sampling). The chain's cache rows and indexer
 // block are tentative: the snapshot is restored at the end, and the next commit rewrites those positions from the
 // target's states. A chain stops early when the block's top probability drops below min_p.
@@ -16,7 +16,7 @@ namespace truss::qwen4exp {
 
 using engine::require;
 
-int MtpDrafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & smp,
+template <class S> int MtpDrafterT<S>::draft(engine::Stage & st, int slot, int32_t next, int pos, int n, int32_t * out, const Sampling & smp,
                       int rope_delta)
 {
     constexpr int W = moe::MAX_ROWS + 1;
@@ -90,5 +90,9 @@ int MtpDrafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int n
     std::copy(draft_host_, draft_host_ + made, out);
     return made;
 }
+
+// Only draft() lives in this TU; the class is instantiated in mtp.cu.
+template int MtpDrafterT<FlashNextShapes>::draft(engine::Stage &, int, int32_t, int, int, int32_t *, const Sampling &, int);
+template int MtpDrafterT<Q4LiteShapes>::draft(engine::Stage &, int, int32_t, int, int, int32_t *, const Sampling &, int);
 
 }  // namespace truss::qwen4exp

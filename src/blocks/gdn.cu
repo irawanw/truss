@@ -1,6 +1,8 @@
 #include "blocks/gdn.h"
 
 #include "engine/stage.h"
+
+#include <cstdlib>
 #include "kernels/gdn/gdn_prefill.cuh"
 #include "kernels/gdn/gdn_prepare.cuh"
 
@@ -73,7 +75,7 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
     const Linear::Proj all[4] = { { w_.qkv, qkv }, { w_.gate, z }, { w_.alpha, alpha }, { w_.beta, beta_raw } };
     std::vector<Linear::Proj> up, f32;
     for (const Linear::Proj & p : all)
-        (lin_.has_q8(p.first) || lin_.has_trellis(p.first) ? up : f32).push_back(p);
+        (lin_.has_q8(p.first) || lin_.has_plain8(p.first) || lin_.has_trellis(p.first) ? up : f32).push_back(p);
     lin_.lin_multi(up, ia, T);
     if (!f32.empty()) {
         float * in32 = sc.alloc((size_t) T * d_.d_model);
@@ -103,6 +105,17 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
             g.copy(L.raw_beta, beta_raw, (size_t) T * Hv);
         }
     }
+    // X3.2 port P-A: TensorFold TPR chain (TRUSS_GDN_TPR=1, prefill rows only; decode/graph keeps delta_rule)
+    static const bool gdn_tpr = [] { const char * e = std::getenv("TRUSS_GDN_TPR"); return e && std::atoi(e); }();
+    // X3.2 S2 (PLAYBOOK 11.3): TensorFold front+norm port (TRUSS_TF_GDN_FRONT=1) feeding the TPR chain its gb
+    // pairs directly; only the (16,32) geometry, prefill non-tentative (same gate as TPR). Default path unchanged.
+    static const bool tf_front = [] { const char * e = std::getenv("TRUSS_TF_GDN_FRONT"); return e && std::atoi(e); }();
+    const bool use_tf = tf_front && gdn_tpr && T > 1 && d_.state == 128 && d_.groups == 16 && Hv == 32 && !tentative;
+    // X3.2 S4c: at T==1 with a plain8 out, the decode norm also emits the out producer's codes (TF launches
+    // its rot_4096_32 standalone after fn_gdn_norm; fused here). Prefill (use_tf) unchanged.
+    static const bool prod_fuse = [] { const char * e = std::getenv("TRUSS_TF_PROD_FUSE"); return e && std::atoi(e); }();
+    static const bool rows8 = [] { const char * e = std::getenv("TRUSS_TF_GDN_ROWS8"); return e && std::atoi(e); }();   // X3.2 S12
+    bool fuse_ssm = false;
     if (rows && rows->batched) {   // I5: one launch per kernel for the whole chunk, each row on its own slot's buffers
         engine::require(rows->T == T, "Gdn: RowMap T does not match the chunk");
         std::vector<float *> st, cv;
@@ -129,19 +142,43 @@ void Gdn::forward(engine::Gpu & g, int slot, const half * in16, int T, float * o
                             beta + (size_t) t * Hv, s_in, s_out, core + (size_t) t * vd, 1, d_.groups, Hv,
                             g.s);
         }
+    } else if (use_tf) {
+        float * gb = sc.alloc((size_t) T * Hv * 2);
+        gdn::front_tf(dm, qkv, L.conv, lin_.f32(w_.conv1d), alpha, beta_raw, lin_.f32(w_.dt_bias), lin_.f32(w_.a), T,
+                      d_.eps, q, k, v, gb, g.s);
+        gdn::conv_shift(dm, qkv, L.conv, T, g.s);
+        gdn::delta_rule_gb(q, k, v, gb, L.state(), L.state(), core, T, d_.groups, Hv, g.s);
+        gdn::output_norm_tf(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
     } else {
         gdn::prepare(dm, qkv, lin_.f32(w_.conv1d), L.conv, alpha, beta_raw, lin_.f32(w_.dt_bias), lin_.f32(w_.a), T,
                      d_.eps, q, k, v, gt, beta, g.s);
-        gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T,
-                        d_.groups, Hv, g.s);
+        if (gdn_tpr && T > 1 && d_.state == 128 && d_.groups == 16 && (Hv == 32 || Hv == 48) && !tentative) {
+            float * gb = sc.alloc((size_t) T * Hv * 2);
+            gdn::make_gb(gt, beta, gb, T * Hv, g.s);
+            gdn::delta_rule_gb(q, k, v, gb, L.state(), L.state(), core, T, d_.groups, Hv, g.s);
+        } else if (rows8 && T == 1 && !tentative && d_.state == 128 && d_.groups == 16 && Hv == 32)
+            gdn::delta_rule_rows8(q, k, v, gt, beta, L.state(), L.state(), core, d_.groups, Hv, g.s);
+        else
+            gdn::delta_rule(q, k, v, gt, beta, L.state(), tentative ? L.state_buf[1 - L.cur] : L.state(), core, T,
+                            d_.groups, Hv, g.s);
+        fuse_ssm = prod_fuse && T == 1 && !tentative && vd == 4096 && lin_.has_plain8(w_.out);
+        if (fuse_ssm) {
+            int8_t * xq = sc.alloc<int8_t>((size_t) vd);
+            float * xamax = sc.alloc<float>(1);
+            int * xsum = sc.alloc<int>(1);
+            dense::plain8_norm_produce(core, z, lin_.f32(w_.norm), d_.eps, 1, lin_.plain8_signs(w_.out), o16, xq, xamax,
+                                       xsum, g.s);
+            lin_.lin_p8_preprod(w_.out, xq, xamax, xsum, out);
+        } else
+            gdn::output_norm(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
     }
+    if (rows) gdn::output_norm(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
+    if (!fuse_ssm) lin_.lin(w_.out, o16, T, out);
     sink(41, q, kd, false);
     sink(42, k, kd, false);
     sink(43, v, vd, false);
     sink(6, core, vd, false);
-    gdn::output_norm(dm, core, z, lin_.f32(w_.norm), T, d_.eps, o16, g.s);
     sink(7, o16, vd, true);
-    lin_.lin(w_.out, o16, T, out);
     sink(8, out, d_.d_model, false);
     sc.release(m);
 }

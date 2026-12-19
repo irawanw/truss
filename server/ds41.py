@@ -32,6 +32,7 @@ class Ds41Chat:
     # for the agent's reasoning loops
     sampling = dict(temperature=1.0, top_p=1.0, top_k=0, min_p=0.05)
     efforts = {"minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "max", "max": "max"}
+    image_spans = True   # every image of the prompt, as spans of placeholder rows (server/vision_ds41.py)
     think_tag = True   # the prompt opens the reasoning, </think> closes it
     turn_token = enc.ASSISTANT_SP_TOKEN
     stop_tokens = ("<｜end▁of▁sentence｜>",)

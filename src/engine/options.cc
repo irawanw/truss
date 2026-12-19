@@ -25,6 +25,7 @@ void apply_env(Options & o)
     f("TRUSS_ADAPT_DECAY", m.adapt_decay);
     f("TRUSS_HINT_K", m.hint_k);               // pre-gated prefetch width
     f("TRUSS_HINT_MIN_ROWS", m.hint_min_rows);
+    f("TRUSS_HINT_FAR_ONLY", m.hint_far_only); // 1: the hints only start far experts' NVMe reads
     f("TRUSS_TAIL_SKIP", m.tail_skip);         // route tail skip rank (0 off; CPU tier decode only, #192)
     f("TRUSS_SKIP_WEIGHT", m.skip_weight);     // weight-share skip: missed expert under this share of its row's K weights, every row (PolyStrata #34, D10)
     f("TRUSS_ADMIT_IDLE", m.admit_idle);       // admission on the idle link, experts per pass
@@ -34,10 +35,20 @@ void apply_env(Options & o)
     f("TRUSS_SPLIT_ROWS", m.split_rows);       // E7: short prompt chunks split cold experts CPU / PCIe
     f("TRUSS_SPLIT_T", m.split_t);
     f("TRUSS_SPLIT_MS_ROW", m.split_ms_row);
+    // the far tier (docs/PLAN-20261024-ds41-nvme-tier.md): TRUSS_FAR = the far set, n_layer x n_expert uint8 (1: read
+    // from the NVMe, no host copy; model layers, expert order); unset: no far tier, the engine as before
+    if (const char * e = std::getenv("TRUSS_FAR")) m.far_path = e;
+    if (const char * e = std::getenv("TRUSS_FAR_CACHE_GB")) m.far_cache_bytes = (size_t) (std::atof(e) * 1e9);
+    f("TRUSS_FAR_THREADS", m.far_threads);
+    f("TRUSS_FAR_PIECE_KB", m.far_piece_kb);   // far read pieces (0: one reader per expert)
+    f("TRUSS_FAR_WAIT_US", m.far_wait_us);     // decode: how long a layer waits for its far reads before skipping
+    f("TRUSS_FAR_DROP", m.far_drop);           // 1: never route to the far set (E2's file as E1)
     f("TRUSS_KV_LEND", o.kv_lend);             // E6
     f("TRUSS_PREFILL_ROWS", o.prefill_rows);
     f("TRUSS_PREFILL_INT8", o.int8_prefill);   // 0: fp16 prompt GEMMs
     f("TRUSS_KV_INT8", o.kv_int8);             // Strata's int8 KV
+    f("TRUSS_TF_KV8", o.tf_kv8);               // X3.2 S7: TensorFold Row8 kv8 cache
+    if (const char * e = std::getenv("TRUSS_TF_KV8_FUSE"); e && !std::atoi(e)) o.tf_kv8_fuse = false;   // S7: legacy-kernel kv8 reader
     if (const char * e = std::getenv("TRUSS_ACT"))   // dense activations: fp16 (W8A16, KL 0.040) or else q8_1 (0.065)
         o.act = std::string(e) == "fp16" ? blocks::Activations::FP16 : blocks::Activations::Q8_1;
     f("TRUSS_LAYER_SPLIT", o.layer_split);             // two devices: layers [0, N) on TRUSS_LAYER_SPLIT_DEVICE
@@ -73,6 +84,9 @@ void apply_env(Options & o)
     // E7 (E6 option c, D8): GiB of the ring kept as a FIFO cache; the rest is refilled with the plan's next cold
     // experts as pinned residents after a prompt. Unset = 0 = off: the ring is FIFO-only, byte-identical to before.
     if (const char * e = std::getenv("TRUSS_PIN_FILL")) m.pin_fill = (size_t) (std::atof(e) * (1ull << 30));
+    // the drafter selection: "dflash2" + the block drafter's own GGUF (the benches; the server sets these from config)
+    if (const char * e = std::getenv("TRUSS_DRAFTER")) o.drafter = e;
+    if (const char * e = std::getenv("TRUSS_DFLASH2")) o.dflash2_path = e;
 }
 
 }  // namespace truss::engine

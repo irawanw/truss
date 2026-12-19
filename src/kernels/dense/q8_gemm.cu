@@ -13,6 +13,7 @@
 #include <cublas_v2.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -195,6 +196,133 @@ __global__ __launch_bounds__(THREADS) void gemm_kernel(Q8Matrix W, const int8_t 
             }
 }
 
+// X3.2 AR11/E4.1 V2 (opt-in TRUSS_Q8GEMM_V2: 1 = 2-stage, 2 = 3-stage): same tile/math/order as gemm_kernel
+// (per-32-block int32 dots folded acc += c*dw*dx in kb order), but A/B fragments come from ldmatrix and the
+// next kb's fragments are loaded while the current kb's mma runs. Non-grouped path only; dynamic smem.
+__device__ __forceinline__ void ldmat_a(uint32_t (&a)[4], const int8_t * A, int lane)
+{
+    const int row = ((lane >> 3) & 1) * 8 + (lane & 7);
+    const int col = ((lane >> 3) >= 2) ? 16 : 0;
+    const unsigned addr = (unsigned) __cvta_generic_to_shared(A + row * SK + col);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+                 : "=r"(a[0]), "=r"(a[1]), "=r"(a[2]), "=r"(a[3]) : "r"(addr));
+}
+__device__ __forceinline__ void ldmat_b(uint32_t (&b)[2], const int8_t * B, int lane)
+{
+    const int row = lane & 7;
+    const int col = ((lane >> 3) & 1) * 16;
+    const unsigned addr = (unsigned) __cvta_generic_to_shared(B + row * SK + col);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];\n"
+                 : "=r"(b[0]), "=r"(b[1]) : "r"(addr));
+}
+__device__ __forceinline__ void cpwait(int n)
+{
+    if (n <= 0) asm volatile("cp.async.wait_group 0;\n" ::);
+    else if (n == 1) asm volatile("cp.async.wait_group 1;\n" ::);
+    else asm volatile("cp.async.wait_group 2;\n" ::);
+}
+
+template <int STAGES>
+__global__ __launch_bounds__(THREADS) void gemm_kernel_v2(Q8Matrix W, const int8_t * __restrict__ xq,
+                                                          const half * __restrict__ xd, int rows,
+                                                          float * __restrict__ y, int sw)
+{
+    extern __shared__ __align__(16) int8_t smem[];
+    int8_t * sq = smem;                                            // [STAGES][STAGE]
+    float * sd = (float *) (smem + (size_t) STAGES * STAGE);       // [STAGES][BM+BN][KC/32]
+    int bx = blockIdx.x, by = blockIdx.y;
+    if (sw > 0) {
+        const int pid = blockIdx.y * gridDim.x + blockIdx.x, per = sw * gridDim.x;
+        const int first = pid / per * sw, gs = min((int) gridDim.y - first, sw);
+        by = first + (pid % per) % gs, bx = (pid % per) / gs;
+    }
+    const int o0 = bx * BM, t0 = by * BN;
+    const int K = W.in, KB = K / 32;
+    const int wid = threadIdx.x / 32, lane = threadIdx.x % 32;
+    const int wm = (wid / (BN / WN)) * WM, wn = (wid % (BN / WN)) * WN;
+    const int g = lane >> 2, q = lane & 3;
+
+    auto issue = [&](int kc, int s) {
+        for (int i = threadIdx.x; i < (BM + BN) * (KC / 16); i += THREADS) {
+            const int r = i / (KC / 16), v = i % (KC / 16);
+            const bool is_w = r < BM;
+            const int row = is_w ? o0 + r : t0 + r - BM;
+            const bool ok = row < (is_w ? W.out : rows);
+            const int8_t * src = (is_w ? W.q : xq) + (size_t) (ok ? row : 0) * K + kc * KC + v * 16;
+            cp16(&sq[(size_t) s * STAGE + r * SK + v * 16], src, ok);
+        }
+        for (int i = threadIdx.x; i < (BM + BN) * (KC / 32); i += THREADS) {
+            const int r = i / (KC / 32), b = i % (KC / 32);
+            const bool is_w = r < BM;
+            const int row = is_w ? o0 + r : t0 + r - BM;
+            const bool ok = row < (is_w ? W.out : rows);
+            sd[((size_t) s * (BM + BN) + r) * (KC / 32) + b] =
+                ok ? __half2float((is_w ? W.d : xd)[(size_t) (ok ? row : 0) * KB + kc * (KC / 32) + b]) : 0.f;
+        }
+        asm volatile("cp.async.commit_group;\n" ::);
+    };
+
+    float acc[WM / 16][WN / 8][4] = {};
+    const int NK = K / KC;
+    int committed = 0;
+    for (int s0 = 0; s0 < STAGES && s0 < NK; ++s0) { issue(s0, s0); ++committed; }
+    for (int kc = 0; kc < NK; ++kc) {
+        const int s = kc % STAGES;
+        const int waitn = min(STAGES - 1, committed - kc - 1);
+        cpwait(waitn);
+        __syncthreads();
+        const int8_t * A = sq + (size_t) s * STAGE + wm * SK;
+        const int8_t * B = sq + (size_t) s * STAGE + (BM + wn) * SK;
+        const float * SDS = sd + (size_t) s * (BM + BN) * (KC / 32);
+        uint32_t fa[2][WM / 16][4], fb[2][WN / 8][2];
+        auto load_frag = [&](int kb, int buf) {
+#pragma unroll
+            for (int m = 0; m < WM / 16; ++m) ldmat_a(fa[buf][m], A + (m * 16) * SK + kb * 32, lane);
+#pragma unroll
+            for (int n = 0; n < WN / 8; ++n) ldmat_b(fb[buf][n], B + (n * 8) * SK + kb * 32, lane);
+        };
+        load_frag(0, 0);
+#pragma unroll
+        for (int kb = 0; kb < KC / 32; ++kb) {
+            if (kb + 1 < KC / 32) load_frag(kb + 1, (kb + 1) & 1);
+            float dw[WM / 16][2], dx[WN / 8][2];
+#pragma unroll
+            for (int m = 0; m < WM / 16; ++m) {
+                dw[m][0] = SDS[(wm + m * 16 + g) * (KC / 32) + kb];
+                dw[m][1] = SDS[(wm + m * 16 + g + 8) * (KC / 32) + kb];
+            }
+#pragma unroll
+            for (int n = 0; n < WN / 8; ++n) {
+                dx[n][0] = SDS[(BM + wn + n * 8 + 2 * q) * (KC / 32) + kb];
+                dx[n][1] = SDS[(BM + wn + n * 8 + 2 * q + 1) * (KC / 32) + kb];
+            }
+            const int buf = kb & 1;
+#pragma unroll
+            for (int m = 0; m < WM / 16; ++m)
+#pragma unroll
+                for (int n = 0; n < WN / 8; ++n) {
+                    int c[4];
+                    mma_s8(fa[buf][m], fb[buf][n], c);
+                    acc[m][n][0] += (float) c[0] * (dw[m][0] * dx[n][0]);
+                    acc[m][n][1] += (float) c[1] * (dw[m][0] * dx[n][1]);
+                    acc[m][n][2] += (float) c[2] * (dw[m][1] * dx[n][0]);
+                    acc[m][n][3] += (float) c[3] * (dw[m][1] * dx[n][1]);
+                }
+        }
+        __syncthreads();
+        if (kc + STAGES < NK) { issue(kc + STAGES, s); ++committed; }
+    }
+#pragma unroll
+    for (int m = 0; m < WM / 16; ++m)
+#pragma unroll
+        for (int n = 0; n < WN / 8; ++n)
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                const int o = o0 + wm + m * 16 + g + (i >> 1) * 8, t = t0 + wn + n * 8 + 2 * q + (i & 1);
+                if (o < W.out && t < rows) y[(size_t) t * W.out + o] = acc[m][n][i];
+            }
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // W8A16: dequantize to fp16 scratch, then cuBLAS (fp16 in, fp32 accumulate). An own fused kernel (int8 staged,
 // converted in shared memory, per-block fp32 fold) reached 38-42 TFLOPS vs cuBLAS 57-66 (TRACKER #44); the dequant
@@ -304,6 +432,31 @@ void q8_gemm(const Q8Matrix & W, const int8_t * xq, const half * xd, int rows, f
 {
     if (W.in % KC) throw std::runtime_error("q8_gemm: in must be a multiple of 64, got " + std::to_string(W.in));
     const dim3 grid((W.out + BM - 1) / BM, (rows + BN - 1) / BN);
+    // X3.2 AR11: TRUSS_Q8GEMM_V2=1 -> ldmatrix 2-stage, =2 -> ldmatrix 3-stage (default: old kernel)
+    static const int q8v2 = [] { const char * e = std::getenv("TRUSS_Q8GEMM_V2"); return e ? std::atoi(e) : 0; }();
+    if (q8v2) {
+        const int sw = W.out >= 8192 ? 8 : W.out >= 4096 ? 16 : 0;
+        const int swv = (int) grid.y > sw ? sw : 0;
+        if (q8v2 >= 2) {
+            constexpr size_t smem3 = 3 * STAGE + 3 * (BM + BN) * (KC / 32) * sizeof(float);
+            static const bool init3 = [] {
+                cudaFuncSetAttribute(gemm_kernel_v2<3>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem3);
+                return true;
+            }();
+            (void) init3;
+            gemm_kernel_v2<3><<<grid, THREADS, smem3, stream>>>(W, xq, xd, rows, y, swv);
+        } else {
+            constexpr size_t smem2 = 2 * STAGE + 2 * (BM + BN) * (KC / 32) * sizeof(float);
+            static const bool init2 = [] {
+                cudaFuncSetAttribute(gemm_kernel_v2<2>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem2);
+                return true;
+            }();
+            (void) init2;
+            gemm_kernel_v2<2><<<grid, THREADS, smem2, stream>>>(W, xq, xd, rows, y, swv);
+        }
+        TRUSS_CUDA(cudaGetLastError());
+        return;
+    }
     // measured on the 8K-row shapes (tools/tk-bench/g128_gemm_bench): 10-12K outputs x1.25 at 8, 6K x1.06 at 16, a
     // 2.5K output with a 6K input slower grouped
     const int sw = W.out >= 8192 ? 8 : W.out >= 4096 ? 16 : 0;

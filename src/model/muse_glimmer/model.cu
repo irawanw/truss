@@ -41,7 +41,7 @@ void StageModel::add_tensors(engine::Stage & st)
         blocks::AttnGatedGqa::add_tensors(lin, L.attn);
         blocks::DenseFfn::add_tensors(lin, L.ffn);
     }
-    if (pack_) dflash2::Drafter::add_tensors(st, pack_->weights);
+    if (pack_) dflash2::BlockDrafter::add_tensors(st, pack_->weights);
 }
 
 size_t StageModel::scratch_bytes(int T, bool) const
@@ -52,7 +52,7 @@ size_t StageModel::scratch_bytes(int T, bool) const
                                                           blocks::DenseFfn::scratch_per_row(c_.d_model, c_.d_ff));
     const size_t head = le_ == c_.n_layer ? (size_t) T * (blocks::Q8_HEAD_TILE * 4 + d * 2) : 0;
     return (size_t) T * per_row + blocks::AttnGatedGqa::scratch_fixed(full, T, n_ctx_) + head +
-           (pack_ ? dflash2::Drafter::scratch_bytes(T) : 0) + (32ull << 20);
+           (pack_ ? dflash2::BlockDrafter::scratch_bytes(T) : 0) + (32ull << 20);
 }
 
 void StageModel::build(engine::Stage & st)
@@ -78,7 +78,7 @@ void StageModel::build(engine::Stage & st)
     if (pack_) {
         require(lb_ == 0 && le_ == c_.n_layer, "muse_glimmer: the drafter needs every tapped layer on one stage");
         lin.set_a16_rows(dense::GEMV_ROWS_A16);   // the drafter's block is 16 rows; its matrices are the stage's only Q8 ones
-        dflash_ = std::make_unique<dflash2::Drafter>(st, *this, pack_->config, pack_->weights);
+        dflash_ = std::make_unique<dflash2::BlockDrafter>(st, *this, pack_->config, pack_->weights);
     }
 }
 

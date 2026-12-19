@@ -31,12 +31,13 @@ class Sampling(ctypes.Structure):   # truss_sampling; penalties off unless set (
                 ("presence_penalty", ctypes.c_float), ("penalty_last_n", ctypes.c_int),
                 ("history", ctypes.POINTER(ctypes.c_int32)), ("n_history", ctypes.c_int),
                 ("ban", ctypes.POINTER(ctypes.c_int32)), ("n_ban", ctypes.c_int), ("ban_lift", ctypes.c_int32),
-                ("word_repeat", ctypes.c_float), ("word_lift", ctypes.c_int32)]
+                ("word_repeat", ctypes.c_float), ("word_lift", ctypes.c_int32),
+                ("filler", ctypes.c_float), ("filler_window", ctypes.c_int)]
 
     def __init__(self, temperature, top_p, top_k, min_p, seed, repetition_penalty=1.0, frequency_penalty=0.0,
                  presence_penalty=0.0, penalty_last_n=64):
         super().__init__(temperature, top_p, top_k, min_p, seed, repetition_penalty, frequency_penalty,
-                         presence_penalty, penalty_last_n, None, 0, None, 0, -1, 0.0, -1)
+                         presence_penalty, penalty_last_n, None, 0, None, 0, -1, 0.0, -1, 0.0, 0)
         self._hist = None
         self._ban = None
 
@@ -55,6 +56,10 @@ class Sampling(ctypes.Structure):   # truss_sampling; penalties off unless set (
         """Logits taken off a word that repeats the previous token's word, until `lift` is fed; 0: off (truss.h)."""
         self.word_repeat, self.word_lift = float(pen), lift
 
+    def set_filler(self, pen: float, window: int = 64):
+        """Filler recency: logits off a filler word per use in the last `window` tokens (history + fed); 0: off."""
+        self.filler, self.filler_window = float(pen), int(window)
+
     def set_history(self, tokens):
         """The tokens the penalties count (the last PENALTY_CAP are kept); the array lives until the next call."""
         self._hist = np.ascontiguousarray(tokens[-PENALTY_CAP:], dtype=np.int32)
@@ -63,7 +68,7 @@ class Sampling(ctypes.Structure):   # truss_sampling; penalties off unless set (
 
 
 class Vision:
-    """The vision tower from flashnext-mmproj-f16.gguf on one device: host pixel_values -> host f32 rows."""
+    """The vision tower of an mmproj gguf (Flash-Next or DS41, truss.h) on one device: host pixel_values -> host f32 rows."""
 
     def __init__(self, mmproj_path: str, device: int = 0, lib_path: str = _DEFAULT_LIB):
         lib = ctypes.CDLL(os.path.abspath(lib_path))
@@ -71,6 +76,7 @@ class Vision:
         lib.truss_vision_open.restype, lib.truss_vision_open.argtypes = p, [ctypes.c_char_p, c_int]
         lib.truss_vision_close.restype, lib.truss_vision_close.argtypes = None, [p]
         lib.truss_vision_width.restype, lib.truss_vision_width.argtypes = c_int, [p]
+        lib.truss_vision_rows.restype, lib.truss_vision_rows.argtypes = c_int, [p, c_int, c_int]
         lib.truss_vision_forward.restype = c_int
         lib.truss_vision_forward.argtypes = [p, f32p, c_int, c_int, f32p]
         lib.truss_last_error.restype, lib.truss_last_error.argtypes = ctypes.c_char_p, []
@@ -82,7 +88,7 @@ class Vision:
 
     def forward(self, pixel_values, gh: int, gw: int) -> np.ndarray:
         px = np.ascontiguousarray(pixel_values, dtype=np.float32)
-        out = np.empty((gh * gw // 4, self.width), dtype=np.float32)
+        out = np.empty((max(self._lib.truss_vision_rows(self._v, gh, gw), 0), self.width), dtype=np.float32)
         rc = self._lib.truss_vision_forward(self._v, px.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), gh, gw,
                                             out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
         if rc < 0:
@@ -153,12 +159,17 @@ class Model:
             "truss_round_trace_mark": (None, [c_int]),
             "truss_set_option": (c_int, [p, ctypes.c_char_p, ctypes.c_double]),
             "truss_set_word_classes": (c_int, [p, ctypes.POINTER(ctypes.c_int32), c_int]),
+            "truss_set_filler_seqs": (c_int, [p, ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(ctypes.c_int32), c_int]),
             "truss_expert_counts": (None, [p, ctypes.POINTER(ctypes.c_longlong)]),
             "truss_wait_ready": (c_int, [p]),
             "truss_eval_img_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, c_int, c_int, c_int, f32p]),
             "truss_eval_img_argmax_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, c_int, c_int, c_int, i32p]),
             "truss_eval_img_sample_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, c_int, c_int, c_int,
                                                 ctypes.POINTER(Sampling), i32p]),
+            "truss_eval_imgs_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, i32p, i32p, f32p]),
+            "truss_eval_imgs_argmax_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, i32p, i32p, i32p]),
+            "truss_eval_imgs_sample_s": (c_int, [p, c_int, i32p, c_int, f32p, c_int, c_int, i32p, i32p,
+                                                 ctypes.POINTER(Sampling), i32p]),
             "truss_vision_open": (p, [ctypes.c_char_p, c_int]),
             "truss_vision_close": (None, [p]),
             "truss_vision_width": (c_int, [p]),
@@ -191,6 +202,16 @@ class Model:
         self.drafts = lib.truss_drafts(self._m)
         self.slots = lib.truss_slots(self._m)   # TRUSS_SLOTS; n_ctx above is per slot
         self._emitted = (ctypes.c_int32 * (self.drafts + 1))()
+        # X3.2 overlapped decode (truss_eval_begin/wait): optional, an older library has neither
+        self.has_begin = hasattr(lib, "truss_eval_begin_s")
+        if self.has_begin:
+            sp_p = ctypes.POINTER(Sampling)
+            for name, args in (("truss_eval_begin_s", [ctypes.c_void_p, ctypes.c_int, ctypes.c_int32, sp_p]),
+                               ("truss_eval_wait_s", [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int32)]),
+                               ("truss_eval_begin", [ctypes.c_void_p, ctypes.c_int32, sp_p]),
+                               ("truss_eval_wait", [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32)])):
+                f = getattr(lib, name)
+                f.restype, f.argtypes = ctypes.c_int, args
         self._cur = 0
         # vision bindings are optional (a text-only build still serves); eval_img* raise if they are missing
         self.vision_ok = all(hasattr(lib, k) for k in
@@ -267,6 +288,46 @@ class Model:
                              e.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), e.shape[0], e.shape[1], img_row0, nh, nw,
                              *extra)
 
+    def _eval_imgs_s(self, libfn, slot, tokens, spans, *extra):
+        """spans: [(rows f32 [n][width], row0 in this call)], in order (DS41 1-D images, truss_eval_imgs_s)."""
+        arr = np.ascontiguousarray(tokens, dtype=np.int32)
+        e = np.ascontiguousarray(np.concatenate([r for r, _ in spans]), dtype=np.float32)
+        r0 = np.array([a for _, a in spans], dtype=np.int32)
+        ln = np.array([r.shape[0] for r, _ in spans], dtype=np.int32)
+        i32 = ctypes.POINTER(ctypes.c_int32)
+        rc = libfn(self._m, slot, arr.ctypes.data_as(i32), len(arr), e.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+                   e.shape[1], len(spans), r0.ctypes.data_as(i32), ln.ctypes.data_as(i32), *extra)
+        self._check(rc)
+        return arr, e, r0, ln
+
+    def eval_imgs(self, tokens, spans):
+        self._eval_imgs_s(self._lib.truss_eval_imgs_s, self._cur, tokens, spans,
+                          self._logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+
+    def eval_imgs_s(self, slot: int, tokens, spans):
+        self._eval_imgs_s(self._lib.truss_eval_imgs_s, slot, tokens, spans,
+                          self._logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+
+    def eval_imgs_argmax(self, tokens, spans) -> int:
+        out = ctypes.c_int32()
+        self._eval_imgs_s(self._lib.truss_eval_imgs_argmax_s, self._cur, tokens, spans, ctypes.byref(out))
+        return out.value
+
+    def eval_imgs_argmax_s(self, slot: int, tokens, spans) -> int:
+        out = ctypes.c_int32()
+        self._eval_imgs_s(self._lib.truss_eval_imgs_argmax_s, slot, tokens, spans, ctypes.byref(out))
+        return out.value
+
+    def eval_imgs_sample(self, tokens, spans, sp: Sampling) -> int:
+        out = ctypes.c_int32()
+        self._eval_imgs_s(self._lib.truss_eval_imgs_sample_s, self._cur, tokens, spans, ctypes.byref(sp), ctypes.byref(out))
+        return out.value
+
+    def eval_imgs_sample_s(self, slot: int, tokens, spans, sp: Sampling) -> int:
+        out = ctypes.c_int32()
+        self._eval_imgs_s(self._lib.truss_eval_imgs_sample_s, slot, tokens, spans, ctypes.byref(sp), ctypes.byref(out))
+        return out.value
+
     def eval_img(self, tokens, embeds, img_row0: int, nh: int, nw: int) -> np.ndarray:
         """Append a prompt containing one image; logits of the last token."""
         lp = self._logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
@@ -322,6 +383,23 @@ class Model:
         n, new = ctypes.c_int(), ctypes.c_int32()
         self._check(self._lib.truss_spec_step(self._m, nxt, self._emitted, ctypes.byref(n), ctypes.byref(new)))
         return list(self._emitted[:n.value]), new.value
+
+    def eval_begin(self, tok: int, sp=None):
+        """Feed one token and queue its argmax (sp None) or sample; eval_wait() returns it (X3.2 overlap)."""
+        self._check(self._lib.truss_eval_begin(self._m, tok, ctypes.byref(sp) if sp is not None else None))
+
+    def eval_wait(self) -> int:
+        out = ctypes.c_int32()
+        self._check(self._lib.truss_eval_wait(self._m, ctypes.byref(out)))
+        return out.value
+
+    def eval_begin_s(self, slot: int, tok: int, sp=None):
+        self._check(self._lib.truss_eval_begin_s(self._m, slot, tok, ctypes.byref(sp) if sp is not None else None))
+
+    def eval_wait_s(self, slot: int) -> int:
+        out = ctypes.c_int32()
+        self._check(self._lib.truss_eval_wait_s(self._m, slot, ctypes.byref(out)))
+        return out.value
 
     def eval_sample(self, tokens, sp: Sampling) -> int:
         """Append tokens; returns a sample (on the device) of the next token."""
@@ -448,6 +526,13 @@ class Model:
         """Every token's word class for Sampling.word_repeat (truss_set_word_classes; server/words.py builds it)."""
         a = np.ascontiguousarray(cls, dtype=np.int32)
         self._check(self._lib.truss_set_word_classes(self._m, a.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), len(a)))
+
+    def set_filler_seqs(self, seqs):
+        """The filler words' token sequences (server/words.py filler_seqs) for Sampling.set_filler."""
+        flat = np.ascontiguousarray([t for q in seqs for t in q], dtype=np.int32)
+        lens = np.ascontiguousarray([len(q) for q in seqs], dtype=np.int32)
+        i32p = ctypes.POINTER(ctypes.c_int32)
+        self._check(self._lib.truss_set_filler_seqs(self._m, flat.ctypes.data_as(i32p), lens.ctypes.data_as(i32p), len(seqs)))
 
     def set_option(self, name: str, value: float):
         """A runtime knob between calls (truss_set_option: drafts and the decode-tier knobs; tools/tk-bench/arms.py)."""

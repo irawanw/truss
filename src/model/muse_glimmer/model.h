@@ -7,7 +7,7 @@
 #include "blocks/ffn_dense.h"
 #include "blocks/norm.h"
 #include "engine/model.h"
-#include "model/dflash2/drafter.h"
+#include "model/dflash2/block_drafter.h"
 #include "model/muse_glimmer/config.h"
 #include "model/muse_glimmer/weights.h"
 
@@ -70,7 +70,7 @@ private:
     const int lb_, le_, n_ctx_;
     std::vector<std::unique_ptr<Block>> blocks_;   // [l - lb]
     std::unique_ptr<blocks::RmsNorm> embd_norm_, final_norm_;
-    std::unique_ptr<dflash2::Drafter> dflash_;     // null without a drafter
+    std::unique_ptr<dflash2::BlockDrafter> dflash_;     // null without a drafter
     half * head_w16_ = nullptr;                    // the head's dequantized tile (prompt path)
 };
 

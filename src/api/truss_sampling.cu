@@ -53,7 +53,8 @@ void ban_rows(truss_model & m, const truss_sampling & sp, const int32_t * feed, 
 // (nfeed 0: history's last token), and stops at the first row whose fed tokens include word_lift, as the ban does.
 void word_rows(truss_model & m, const truss_sampling & sp, const int32_t * feed, int nfeed, int rows)
 {
-    if (!(sp.word_repeat > 0.f) || !m.word_cls) return;
+    const bool fill = sp.filler > 0.f && !m.filler_seqs.empty();
+    if ((!(sp.word_repeat > 0.f) && !fill) || !m.word_cls) return;
     if (rows > sampling::WORD_ROWS) throw std::invalid_argument("truss sampling: too many rows for word_repeat");
     int k = rows;
     if (sp.word_lift >= 0)
@@ -65,7 +66,39 @@ void word_rows(truss_model & m, const truss_sampling & sp, const int32_t * feed,
         const int i = r + nfeed - rows;
         const int32_t t = i >= 0 && i < nfeed ? feed[i] : (sp.history && sp.n_history > 0 ? sp.history[sp.n_history - 1] : -1);
         const int c = t >= 0 && t < V ? m.word_cls_host[t] : -1;
-        prev.c[r] = c <= -2 ? -c - 2 : c;   // a glued piece (<= -2) still names the word it spells
+        prev.c[r] = !(sp.word_repeat > 0.f) ? -1 : c <= -2 ? -c - 2 : c;   // a glued piece (<= -2) names its word
+    }
+    if (fill) {   // row r's context: (history, feed[0 .. r + nfeed - rows]); its window: the last filler_window of it
+        const int W = sp.filler_window > 0 ? sp.filler_window : 64, nh = sp.history ? std::max(0, sp.n_history) : 0;
+        std::vector<int32_t> ctx;
+        for (int r = 0; r < k; ++r) {
+            const int nfr = std::max(0, std::min(nfeed, r + nfeed - rows + 1)), total = nh + nfr;
+            ctx.clear();
+            for (int i = std::max(0, total - W); i < total; ++i) ctx.push_back(i < nh ? sp.history[i] : feed[i - nh]);
+            const int L = (int) ctx.size();
+            for (const auto & q : m.filler_seqs) {
+                const int ql = (int) q.size();
+                int uses = 0;   // the sequence's uses in the window
+                for (int i = 0; i + ql <= L; ++i) {
+                    int j = 0;
+                    while (j < ql && ctx[i + j] == q[j]) ++j;
+                    uses += j == ql;
+                }
+                if (!uses) continue;
+                // the word is chosen at its first token (" Hmm" = " H" + "mm": once " H" is out, "mm" is near certain),
+                // so the first token carries the penalty; the last one too when the context ends with the prefix
+                bool pre = ql - 1 <= L;   // the context ends with the sequence's prefix
+                for (int j = 0; j < ql - 1 && pre; ++j) pre = ctx[L - (ql - 1) + j] == q[j];
+                if (ql > 1 && prev.nf[r] < sampling::FILL_MAX) {
+                    prev.ft[r][prev.nf[r]] = q[0];
+                    prev.fp[r][prev.nf[r]++] = sp.filler * uses;
+                }
+                if (pre && prev.nf[r] < sampling::FILL_MAX) {
+                    prev.ft[r][prev.nf[r]] = q[ql - 1];
+                    prev.fp[r][prev.nf[r]++] = sp.filler * uses;
+                }
+            }
+        }
     }
     sampling::word_repeat(m.logits, m.n_vocab, k, m.word_cls, prev, sp.word_repeat, m.fwd->stream());
 }
@@ -74,6 +107,46 @@ void word_rows(truss_model & m, const truss_sampling & sp, const int32_t * feed,
 using namespace truss::api;
 
 extern "C" {
+
+int truss_eval_begin_s(truss_model * m, int slot, int32_t tok, const truss_sampling * sp)
+{
+    return guarded(
+        [&] {
+            if (m->begin_slot >= 0) throw std::logic_error("truss_eval_begin: the previous begin has no wait yet");
+            if (!m->begin_host) TRUSS_CUDA(cudaMallocHost(&m->begin_host, sizeof(int)));
+            const sampling::SampleParams p = sp ? params_of(sp) : sampling::SampleParams{};
+            eval(*m, slot, &tok, 1, [&] {
+                if (sp) {
+                    penalize_rows(*m, *sp, nullptr, 0, 1);
+                    ban_rows(*m, *sp, &tok, 1, 1);
+                    word_rows(*m, *sp, &tok, 1, 1);
+                    sampling::sample(m->logits, m->n_vocab, 1, p, m->counter[slot]++, m->next, m->fwd->stream());
+                } else {
+                    sampling::argmax(m->logits, m->n_vocab, m->next, m->fwd->stream());
+                }
+                TRUSS_CUDA(cudaMemcpyAsync(m->begin_host, m->next, sizeof(int), cudaMemcpyDeviceToHost, m->fwd->stream()));
+            });
+            m->begin_slot = slot;
+            return 0;
+        },
+        -1);
+}
+
+int truss_eval_wait_s(truss_model * m, int slot, int32_t * next)
+{
+    return guarded(
+        [&] {
+            if (m->begin_slot != slot) throw std::logic_error("truss_eval_wait: no begin on this slot");
+            m->begin_slot = -1;
+            sync(*m);
+            *next = *m->begin_host;
+            return 0;
+        },
+        -1);
+}
+
+int truss_eval_begin(truss_model * m, int32_t tok, const truss_sampling * sp) { return truss_eval_begin_s(m, m->cur, tok, sp); }
+int truss_eval_wait(truss_model * m, int32_t * next) { return truss_eval_wait_s(m, m->cur, next); }
 
 int truss_eval_sample_s(truss_model * m, int slot, const int32_t * tokens, int n, const truss_sampling * sp,
                         int32_t * next)
@@ -112,6 +185,26 @@ int truss_eval_img_sample_s(truss_model * m, int slot, const int32_t * tokens, i
                 TRUSS_CUDA(cudaMemcpyAsync(next, m->next, sizeof(int), cudaMemcpyDeviceToHost, m->fwd->stream()));
                 sync(*m);
             }, 0, &img);
+            return 0;
+        },
+        -1);
+}
+
+int truss_eval_imgs_sample_s(truss_model * m, int slot, const int32_t * tokens, int n, const float * embeds, int cols,
+                             int n_img, const int * rows0, const int * lens, const truss_sampling * sp, int32_t * next)
+{
+    return guarded(
+        [&] {
+            const auto imgs = images_in(embeds, cols, n_img, rows0, lens);
+            const sampling::SampleParams p = params_of(sp);
+            eval(*m, slot, tokens, n, [&] {
+                penalize_rows(*m, *sp, nullptr, 0, 1);
+                ban_rows(*m, *sp, tokens, n, 1);
+                word_rows(*m, *sp, tokens, n, 1);
+                sampling::sample(m->logits, m->n_vocab, 1, p, m->counter[slot]++, m->next, m->fwd->stream());
+                TRUSS_CUDA(cudaMemcpyAsync(next, m->next, sizeof(int), cudaMemcpyDeviceToHost, m->fwd->stream()));
+                sync(*m);
+            }, 0, imgs.data(), n_img);
             return 0;
         },
         -1);

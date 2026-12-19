@@ -98,6 +98,28 @@ __global__ void qkv_kernel(const float * qfull, const float * k, const float * v
     if (!is_v) norm_rope<E, Shape::ROPE_DIMS>(x, k_norm, cs + t * HALF, eps);
     // (cell, kv head); row already carries the token, so a per-row position shifts by (pos[t] - t)
     const int64_t cell_row = (int64_t) (pos_arr ? pos_arr[t] - (int) t : pos0) * HKV + row;
+    if (kv.kv8()) {
+        // X3.2 S7: TensorFold Row8 (fn_attn_prep8 / kv8::store): lane holds dims 32 j + lane, so group j (32 dims)
+        // is one warp absmax; quantize the storage-rounded value (TF: the bf16-rounded out; here: the fp16 value
+        // the fp16 cache would hold) with scale = fp16(absmax / 127), code = clamp(round(x / scale), -127, 127).
+        static_assert(KV8_GROUP == 32 && E == D / 32, "one group per lane stride");
+        constexpr int RB = HKV * D + HKV * (D / KV8_GROUP) * 2;
+        uint8_t * base = (is_v ? kv.v8 : kv.k8) + (int64_t) (pos_arr ? pos_arr[t] : pos0 + t) * RB;
+        uint8_t * code = base + (row % HKV) * D;
+        half * scale = reinterpret_cast<half *>(base + HKV * D) + (row % HKV) * (D / KV8_GROUP);
+#pragma unroll
+        for (int j = 0; j < E; ++j) {
+            const float xv = __half2float(__float2half(x[j]));
+            float m = fabsf(xv);
+            for (int o = 16; o; o /= 2) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
+            const half sh = __float2half(__fdiv_rn(m, 127.0f));
+            const float sc = __half2float(sh);
+            const int q = sc > 0.0f ? max(-127, min(127, __float2int_rn(__fdiv_rn(xv, sc)))) : 0;
+            code[32 * j + lane] = static_cast<uint8_t>(static_cast<int8_t>(q));
+            if (lane == 0) scale[j] = sh;
+        }
+        return;
+    }
     if (!kv.int8()) {
         half * dst = (is_v ? kv.v16 : kv.k16) + cell_row * D;
 #pragma unroll
@@ -319,6 +341,16 @@ template <class Shape> void carry_partial(const float * idx_k, int pos0, int T, 
 }
 
 template void carry_partial<FlashNext>(const float *, int, int, float *, cudaStream_t);
+template <class Shape> void prepare_pos_kernels(PosKernel * out, int & n)
+{
+    out[n++] = { (void *) rope_table_kernel<Shape>, 0, 9 };
+    out[n++] = { (void *) qkv_kernel<Shape>, 6, 12 };
+    out[n++] = { (void *) index_kernel<Shape>, 6, 16 };
+    out[n++] = { (void *) partial_kernel<Shape>, 1, 4 };
+}
+template void prepare_pos_kernels<FlashNext>(PosKernel *, int &);
+template void prepare_pos_kernels<Q4Lite>(PosKernel *, int &);
+
 template void rope_table<FlashNext>(int, int, float, float2 *, const RopePos &, cudaStream_t);
 template void prepare_qkv<FlashNext>(const float *, const float *, const float *, const float *, const float *,
                                      const float2 *, int, int, float, half *, float *, half *, half *, cudaStream_t);
@@ -334,8 +366,23 @@ template void prepare_index<FlashNext>(const float *, const float *, const float
 template void prepare_qkv_rows<FlashNext>(const float *, const float *, const float *, const float *, const float *,
                                           const float2 *, const int *, const KvCache *, int, float, half *, float *,
                                           cudaStream_t);
+template void prepare_qkv_rows<Q4Lite>(const float *, const float *, const float *, const float *, const float *,
+                                          const float2 *, const int *, const KvCache *, int, float, half *, float *,
+                                          cudaStream_t);
 template void prepare_index_rows<FlashNext>(const float *, const float *, const float *, const float *, const float2 *,
                                             float, const int *, const int *, float * const *, half * const *, int,
                                             float, half *, cudaStream_t);
+template void prepare_index_rows<Q4Lite>(const float *, const float *, const float *, const float *, const float2 *,
+                                            float, const int *, const int *, float * const *, half * const *, int,
+                                            float, half *, cudaStream_t);
+// Qwen4-35B-A3B: same entry points, 16 heads (the kernels take H from Shape and never assume 24).
+template void carry_partial<Q4Lite>(const float *, int, int, float *, cudaStream_t);
+template void rope_table<Q4Lite>(int, int, float, float2 *, const RopePos &, cudaStream_t);
+template void prepare_qkv<Q4Lite>(const float *, const float *, const float *, const float *, const float *,
+                                  const float2 *, int, int, float, half *, float *, half *, half *, cudaStream_t);
+template void prepare_qkv<Q4Lite>(const float *, const float *, const float *, const float *, const float *,
+                                  const float2 *, int, int, float, half *, float *, const KvCache &, cudaStream_t);
+template void prepare_index<Q4Lite>(const float *, const float *, const float *, const float *, const float2 *,
+                                    float, int, int, float, float *, half *, half *, const RopePos &, cudaStream_t);
 
 }  // namespace truss::dsa

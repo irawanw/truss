@@ -16,6 +16,11 @@ namespace truss::ffn {
 
 // logits [T][E] -> ids, wts [T][k]. E % 32 == 0, E <= 1024, k <= 32.
 void route(const float * logits, int T, int E, int k, int * ids, float * wts, cudaStream_t stream);
+// X3.2 S3: TensorFold tf_route_topk_warp port (route_tf.cu; fp32 weights, no shared slot). E <= 512, k <= 32.
+void route_tf(const float * logits, int T, int E, int k, int * ids, float * wts, cudaStream_t stream);
+// X3.2 S3b: TF tf_route_logits_wide tiling with tf32x3 f32-exact adaptation (route_logits_tf.cu).
+// OUT [M][E] = X [M][D] . W [E][D]^T, row-major; requires D % 64 == 0.
+void route_logits_tf32x3(const float * X, const float * W, float * OUT, int M, int D, int E, cudaStream_t stream);
 
 // biased router (route_sigmoid.cu): s = score(logit); top k of s + bias (nullptr: none) choose, the chosen s weigh,
 // / (sum + eps) when renorm, x scale. Sigmoid: LFM2-MoE / DeepSeek-V3; SqrtSoftplus: DeepSeek-V4 (eps 1e-20, x1.5).

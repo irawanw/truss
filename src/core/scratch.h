@@ -2,6 +2,7 @@
 // nothing is freed individually. Exhaustion throws (sizes are known up front; no silent growth).
 #pragma once
 #include "core/cuda_check.h"
+#include "engine/util.h"   // alloc_log (X3.2 E0.1 audit)
 
 #include <cstddef>
 #include <stdexcept>
@@ -10,9 +11,16 @@ namespace truss {
 
 class Scratch {
 public:
-    explicit Scratch(size_t bytes) : cap_(bytes), owned_(true) { TRUSS_CUDA(cudaMalloc(&base_, bytes)); }
+    explicit Scratch(size_t bytes) : cap_(bytes), owned_(true)
+    {
+        TRUSS_CUDA(cudaMalloc(&base_, bytes));
+        engine::alloc_log("scratch-owned", bytes, engine::alloc_label_tls());
+    }
     // over memory owned elsewhere (e.g. a prompt chunk's share of runtime::ExpertStore's ring)
-    Scratch(void * base, size_t bytes) : base_(base), cap_(bytes) {}
+    Scratch(void * base, size_t bytes) : base_(base), cap_(bytes)
+    {
+        engine::alloc_log("scratch-view", bytes, engine::alloc_label_tls());
+    }
     ~Scratch()
     {
         if (owned_) cudaFree(base_);

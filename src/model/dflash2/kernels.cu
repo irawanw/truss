@@ -5,6 +5,16 @@
 namespace truss::dflash2 {
 namespace {
 
+__device__ __forceinline__ float warp_sum(float v)
+{
+    v += __shfl_xor_sync(0xffffffffu, v, 1);
+    v += __shfl_xor_sync(0xffffffffu, v, 2);
+    v += __shfl_xor_sync(0xffffffffu, v, 4);
+    v += __shfl_xor_sync(0xffffffffu, v, 8);
+    v += __shfl_xor_sync(0xffffffffu, v, 16);
+    return v;
+}
+
 __device__ __forceinline__ void rope_pair(float & a, float & b, float c, float s)
 {
     const float x = a, y = b;
@@ -59,8 +69,8 @@ __global__ void q_prepare_kernel(const float * __restrict__ q, const float * __r
 
 __global__ void kv_prepare_kernel(const float * __restrict__ k, const float * __restrict__ v,
                                   const float * __restrict__ w, half * __restrict__ k16, half * __restrict__ v16,
-                                  half * __restrict__ k_cache, half * __restrict__ v_cache, int cap, int T,
-                                  int HKV, int D, int rd, float base, int pos0, float eps)
+                                  half * __restrict__ k_cache, half * __restrict__ v_cache, int cache_pos, int ring,
+                                  int T, int HKV, int D, int rd, float base, int pos0, float eps)
 {
     const int row = blockIdx.x / HKV, h = blockIdx.x % HKV;
     const int t = threadIdx.x;
@@ -88,12 +98,13 @@ __global__ void kv_prepare_kernel(const float * __restrict__ k, const float * __
     }
     if (t < D) {
         const size_t off = (size_t) row * HKV * D + (size_t) h * D + t;
-        const size_t at = ((size_t) ((pos0 + row) % cap) * HKV + h) * D + t;
+        // the ring wraps: position p lives at slot p % ring
+        const size_t slot = ring > 0 ? ((size_t) cache_pos + row) % (size_t) ring : (size_t) cache_pos + row;
         if (k16) k16[off] = __float2half_rn(kv);
-        if (k_cache) k_cache[at] = __float2half_rn(kv);
+        if (k_cache) k_cache[slot * HKV * D + (size_t) h * D + t] = __float2half_rn(kv);
         const float vv = v[off];
         if (v16) v16[off] = __float2half_rn(vv);
-        if (v_cache) v_cache[at] = __float2half_rn(vv);
+        if (v_cache) v_cache[slot * HKV * D + (size_t) h * D + t] = __float2half_rn(vv);
     }
 }
 
@@ -136,11 +147,11 @@ __global__ void conv_kernel_h(const In * __restrict__ x, const float * __restric
 }  // namespace
 
 void qkv_prepare(const float * q, const float * k, const float * v, const float * q_norm, const float * k_norm,
-                 half * q16, half * k16, half * v16, half * k_cache, half * v_cache, int cap, int T, int H,
-                 int HKV, int D, int rope_dims, float base, int pos0, float eps, cudaStream_t s)
+                 half * q16, half * k16, half * v16, half * k_cache, half * v_cache, int cache_pos, int ring, int T,
+                 int H, int HKV, int D, int rope_dims, float base, int pos0, float eps, cudaStream_t s)
 {
     if (q) q_prepare_kernel<<<T * H, D, 0, s>>>(q, q_norm, q16, T, H, D, rope_dims, base, pos0, eps);
-    kv_prepare_kernel<<<T * HKV, D, 0, s>>>(k, v, k_norm, k16, v16, k_cache, v_cache, cap, T, HKV, D,
+    kv_prepare_kernel<<<T * HKV, D, 0, s>>>(k, v, k_norm, k16, v16, k_cache, v_cache, cache_pos, ring, T, HKV, D,
                                             rope_dims, base, pos0, eps);
 }
 
@@ -156,6 +167,100 @@ void conv_apply_f(const float * x, const float * dyn, const float * base, int si
     conv_kernel<float><<<dim3((D + 255) / 256, T), 256, 0, s>>>(x, dyn, base, side, T, D, K, G, out);
 }
 
+// The block attention runs split-K over the ring keys: each CTA is one warp = one (row, query head, key chunk),
+// reduces its chunk to an online-softmax partial (acc[D], max, sum), and a combine kernel merges the chunks in order
+// (each rescaled by exp(max_chunk - max_all), summed, divided by the summed weights). The old serial per-warp loop
+// over up to `ring` keys cost 1.6 ms/call at 31K; the chunks are independent CTAs. Online softmax is associative, so
+// the merge equals the serial ring-then-block order up to float rounding — the causal block rows ride the LAST chunk
+// to keep that order. docs/reference/model-dflash2.md.
+__global__ void attention_split_kernel(const half * __restrict__ q, const half * __restrict__ k_cache,
+                                       const half * __restrict__ v_cache, int np, int ring,
+                                       const half * __restrict__ k_blk, const half * __restrict__ v_blk, int H, int HKV,
+                                       int D, int window, int per, float * __restrict__ part)
+{
+    const int bx = blockIdx.x, split = blockIdx.y;
+    const int row = bx / H, h = bx % H;   // one warp per (row, query head, chunk)
+    const int lane = threadIdx.x, hkv = h / (H / HKV);
+    const int qpos = np + row;
+    float qv[4];
+    const half * qp = q + ((size_t) row * H + h) * D;
+    for (int j = 0; j < 4; ++j) qv[j] = __half2float(qp[lane * 4 + j]);
+
+    float m = -INFINITY, l = 0.f, acc[4] = { 0.f, 0.f, 0.f, 0.f };
+    auto attend = [&](const half * kp, const half * vp) {
+        float dot = 0.f;
+        for (int j = 0; j < 4; ++j) dot += qv[j] * __half2float(kp[lane * 4 + j]);
+        dot = warp_sum(dot) * rsqrtf((float) D);
+        if (dot > m) {
+            const float e = expf(m - dot);
+            l = l * e + 1.f;
+            for (int j = 0; j < 4; ++j) acc[j] *= e;
+            m = dot;
+        } else {
+            l += expf(dot - m);
+        }
+        const float e = expf(dot - m);
+        for (int j = 0; j < 4; ++j) acc[j] += e * __half2float(vp[lane * 4 + j]);
+    };
+
+    // this chunk's ring range: slot i holds the largest committed position p < np with p % ring == i; the window drops
+    // the rest. A chunk is a range of slot indices (the ring wraps), not of positions.
+    const int nring = np < ring ? np : ring;
+    const int lo = split * per, hi = lo + per < nring ? lo + per : nring;
+    for (int i = lo; i < hi; ++i) {
+        const int kpos = i + ring * ((np - 1 - i) / ring);
+        if (window > 0 && kpos < qpos - window + 1) continue;
+        attend(k_cache + ((size_t) i * HKV + hkv) * D, v_cache + ((size_t) i * HKV + hkv) * D);
+    }
+    // the block: causal — this row attends the block rows up to and including its own (last chunk only)
+    if (split == gridDim.y - 1) {
+        for (int i = 0; i <= row; ++i)
+            attend(k_blk + ((size_t) i * HKV + hkv) * D, v_blk + ((size_t) i * HKV + hkv) * D);
+    }
+
+    float * p = part + ((size_t) bx * gridDim.y + split) * (D + 2);
+    for (int j = 0; j < 4; ++j) p[lane * 4 + j] = acc[j];
+    if (lane == 0) { p[D] = m; p[D + 1] = l; }
+}
+
+// out[row][h][d] = the chunks' partials merged in chunk order, each rescaled by exp(max_chunk - max_all)
+__global__ void attention_combine_kernel(const float * __restrict__ part, int H, int D, int splits,
+                                         float * __restrict__ out)
+{
+    const int bx = blockIdx.x;
+    const int row = bx / H, h = bx % H;
+    const float * P0 = part + (size_t) bx * splits * (D + 2);
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float mm = -INFINITY;
+        for (int z = 0; z < splits; ++z) mm = fmaxf(mm, P0[(size_t) z * (D + 2) + D]);
+        float num = 0.f, den = 0.f;
+        for (int z = 0; z < splits; ++z) {
+            const float * P = P0 + (size_t) z * (D + 2);
+            const float mz = P[D];
+            if (mz == -INFINITY) continue;
+            const float w = expf(mz - mm);
+            num += P[d] * w;
+            den += P[D + 1] * w;
+        }
+        out[((size_t) row * H + h) * D + d] = den > 0.f ? num / den : 0.f;
+    }
+}
+
+void attention_block(const half * q, const half * k_cache, const half * v_cache, int np, int ring, const half * k_blk,
+                     const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, float * part,
+                     cudaStream_t s)
+{
+    if (nb <= 0 || H <= 0) return;
+    const int nring = np < ring ? np : ring;
+    int splits = nring / kDfAttnChunk;
+    if (splits < 1) splits = 1;
+    if (splits > kDfAttnSplits) splits = kDfAttnSplits;
+    const int per = (nring + splits - 1) / splits;
+    attention_split_kernel<<<dim3((unsigned) (nb * H), (unsigned) splits), 32, 0, s>>>(
+        q, k_cache, v_cache, np, ring, k_blk, v_blk, H, HKV, D, window, per, part);
+    attention_combine_kernel<<<(unsigned) (nb * H), 128, 0, s>>>(part, H, D, splits, out);
+}
+
 __global__ void add_kernel(float * x, const float * y, size_t n)
 {
     const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
@@ -165,6 +270,230 @@ __global__ void add_kernel(float * x, const float * y, size_t n)
 void add_inplace(float * x, const float * y, size_t n, cudaStream_t s)
 {
     add_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(x, y, n);
+}
+
+__global__ void cast_kernel(const float * x, half * y, size_t n)
+{
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __float2half_rn(x[i]);
+}
+
+void cast_h(const float * x, half * y, size_t n, cudaStream_t s)
+{
+    cast_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(x, y, n);
+}
+
+// Element r of vocabulary row `row` of a [n_vocab][rank] Q8_0 selector table: 34-byte blocks of 32 weights (a 2-byte
+// half scale then 32 int8), decoded as scale * weight exactly as the host's q8_row did.
+__device__ __forceinline__ float sel_at_q8(const uint8_t * t, uint32_t row, int rank, int r)
+{
+    const int row_bytes = (rank / 32) * 34;
+    const uint8_t * b = t + (int64_t) row * row_bytes + (r / 32) * 34;
+    const float d = __half2float(__ushort_as_half(*reinterpret_cast<const uint16_t *>(b)));
+    const int8_t q = *reinterpret_cast<const int8_t *>(b + 2 + (r % 32));
+    return d * (float) q;
+}
+
+// One block per row; 16 selection rounds, each an argmax over the values after the previous pick in (value desc,
+// index asc) order, so the result matches the host's partial_sort with ties to the smaller index.
+__global__ void topk16_big_kernel(const float * __restrict__ x, int len, float * __restrict__ vals,
+                                  uint32_t * __restrict__ idx)
+{
+    __shared__ float sv[8];
+    __shared__ uint32_t si[8];
+    __shared__ float last_v;
+    __shared__ uint32_t last_i;
+    const float * xr = x + (int64_t) blockIdx.x * len;
+    if (threadIdx.x == 0) {
+        last_v = INFINITY;
+        last_i = 0xffffffffu;
+    }
+    __syncthreads();
+    for (int r = 0; r < 16; ++r) {
+        float bv = -INFINITY;
+        uint32_t bi = 0xffffffffu;
+        const float lv = last_v;
+        const uint32_t li = last_i;
+        for (int i = threadIdx.x; i < len; i += blockDim.x) {
+            const float v = xr[i];
+            const bool below = v < lv || (v == lv && (uint32_t) i > li);
+            if (below && (v > bv || (v == bv && (uint32_t) i < bi))) {
+                bv = v;
+                bi = i;
+            }
+        }
+        for (int o = 16; o; o >>= 1) {
+            const float ov = __shfl_xor_sync(0xffffffffu, bv, o);
+            const uint32_t oi = __shfl_xor_sync(0xffffffffu, bi, o);
+            if (ov > bv || (ov == bv && oi < bi)) {
+                bv = ov;
+                bi = oi;
+            }
+        }
+        if (threadIdx.x % 32 == 0) {
+            sv[threadIdx.x / 32] = bv;
+            si[threadIdx.x / 32] = bi;
+        }
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            for (int w = 1; w < 8; ++w)
+                if (sv[w] > bv || (sv[w] == bv && si[w] < bi)) {
+                    bv = sv[w];
+                    bi = si[w];
+                }
+            vals[blockIdx.x * 16 + r] = bv;
+            idx[blockIdx.x * 16 + r] = bi;
+            last_v = bv;
+            last_i = bi;
+        }
+        __syncthreads();
+    }
+}
+
+void topk16_big(const float * x, int len, int rows, float * vals, uint32_t * idx, cudaStream_t s)
+{
+    if (rows > 0) topk16_big_kernel<<<(unsigned) rows, 256, 0, s>>>(x, len, vals, idx);
+}
+
+__global__ void map_ids_kernel(uint32_t * idx, const uint32_t * ids, int n)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) idx[i] = ids[idx[i]];
+}
+
+void map_ids(uint32_t * idx, const uint32_t * ids, int n, cudaStream_t s)
+{
+    if (n > 0) map_ids_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, s>>>(idx, ids, n);
+}
+
+// grid (n-1 positions, 16 predecessors), block = rank threads. score[i][j][k] is the successor row of candidate k at
+// position i dotted with the gated predecessor row of candidate j at position i-1, plus the candidate's logit.
+__global__ void dflash_lattice_kernel(const uint32_t * __restrict__ cand, const float * __restrict__ unary,
+                                      const float * __restrict__ gate, int gs, const uint8_t * __restrict__ next,
+                                      const uint8_t * __restrict__ prev, uint32_t anchor, int rank,
+                                      float * __restrict__ score)
+{
+    __shared__ float red[32];
+    const int i = blockIdx.x + 1, j = blockIdx.y, r = threadIdx.x;
+    const uint32_t p = i == 1 ? anchor : cand[(i - 1) * 16 + j];
+    const float cond = sel_at_q8(prev, p, rank, r) * gate[(int64_t) i * gs + r];
+    for (int k = 0; k < 16; ++k) {
+        float v = sel_at_q8(next, cand[i * 16 + k], rank, r) * cond;
+        for (int o = 16; o; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+        if (r % 32 == 0) red[r / 32] = v;
+        __syncthreads();
+        if (r == 0) {
+            float t = 0.f;
+            for (int w = 0; w < rank / 32; ++w) t += red[w];
+            score[((int64_t) i * 16 + j) * 16 + k] = t + unary[i * 16 + k];
+        }
+        __syncthreads();
+    }
+}
+
+void dflash_lattice(const uint32_t * cand, const float * unary, const float * gate, int gs, const uint8_t * next,
+                    const uint8_t * prev, uint32_t anchor, int n, int rank, float * score, cudaStream_t s)
+{
+    if (n > 1)
+        dflash_lattice_kernel<<<dim3((unsigned) (n - 1), 16), (unsigned) rank, 0, s>>>(cand, unary, gate, gs, next,
+                                                                                        prev, anchor, rank, score);
+}
+
+// Greedy chain through the lattice (thread 0): tok[i-1], i = 1..want, is the first highest-scoring candidate in the
+// row of the previous pick, stopping early on the min-p rule.
+__global__ void dflash_chain_kernel(const uint32_t * __restrict__ idx, const float * __restrict__ score, int want,
+                                    int32_t * __restrict__ tok, int * __restrict__ made, float min_p)
+{
+    if (threadIdx.x || blockIdx.x) return;
+    int pred = 0, n = 0;
+    for (int i = 1; i <= want; ++i) {
+        const float * row = score + ((int64_t) i * 16 + pred) * 16;
+        int b = 0;
+        for (int k = 1; k < 16; ++k)
+            if (row[b] < row[k]) b = k;
+        if (min_p > 0.f) {
+            const float best = row[b];
+            float sum = 0.f;
+            for (int k = 0; k < 16; ++k) sum += expf(row[k] - best);
+            if (1.f / sum < min_p) break;
+        }
+        pred = b;
+        tok[n++] = (int32_t) idx[(int64_t) i * 16 + b];
+    }
+    *made = n;
+}
+
+void dflash_chain(const uint32_t * idx, const float * score, int want, int32_t * tok, int * made, float min_p,
+                  cudaStream_t s)
+{
+    if (want > 0) dflash_chain_kernel<<<1, 32, 0, s>>>(idx, score, want, tok, made, min_p);
+}
+
+// The best-first token tree over the lattice (one thread): a node is (depth d, candidate c, parent row); a child's
+// cumulative log-prob is its parent's plus the log-softmax of the parent's score row over the 16 candidates (depth 1
+// reads the anchor's row 0 — every row of position 1 shares the anchor as predecessor). The frontier takes the highest
+// cumulative log-prob first, so the tree covers the branching hypotheses the greedy chain misses. Writes the verify
+// block: tok[0] = anchor (par -1, dep 0), then up to budget nodes parent-before-child; a node whose cumulative
+// log-prob falls below log(min_prob) ends the tree (at least one draft is always written). `made` receives the node
+// count (the anchor counts). inv_temp scales the score row's softmax (1: the scores are already log-scale).
+__global__ void dflash_tree_kernel(const uint32_t * __restrict__ idx, const float * __restrict__ score, uint32_t anchor,
+                                   int B, int budget, int32_t * __restrict__ tok, int * __restrict__ par,
+                                   int * __restrict__ dep, int * __restrict__ made, float inv_temp, float min_prob)
+{
+    if (threadIdx.x || blockIdx.x) return;
+    constexpr int MAXN = 16, POOL = 256;
+    float nlp[MAXN], plp[POOL];
+    int ncand[MAXN], ndep[MAXN], pd[POOL], pc[POOL], pp[POOL], np = 0, n = 1;
+    tok[0] = (int32_t) anchor, par[0] = -1, dep[0] = 0, nlp[0] = 0.f, ncand[0] = 0, ndep[0] = 0;
+    for (int i = 1; i <= budget && i < MAXN; ++i) dep[i] = -1;
+    auto push = [&](int node) {
+        const int d = ndep[node] + 1;
+        if (d >= B) return;   // the tree is at most B deep (the block's rows)
+        const float * row = score + ((int64_t) d * 16 + (d == 1 ? 0 : ncand[node])) * 16;
+        float mx = row[0];
+        for (int k = 1; k < 16; ++k) mx = fmaxf(mx, row[k]);
+        float z = 0.f;
+        for (int k = 0; k < 16; ++k) z += expf((row[k] - mx) * inv_temp);
+        const float lz = logf(z);
+        for (int k = 0; k < 16 && np < POOL; ++k, ++np) {
+            plp[np] = nlp[node] + (row[k] - mx) * inv_temp - lz;
+            pd[np] = d, pc[np] = k, pp[np] = node;
+        }
+    };
+    push(0);
+    const float log_min = min_prob > 0.f ? logf(min_prob) : -1e30f;
+    while (n < budget + 1 && n < MAXN && np > 0) {
+        int b = -1;
+        for (int i = 0; i < np; ++i)
+            if (b < 0 || plp[i] > plp[b]) b = i;
+        if (n >= 2 && plp[b] < log_min) break;
+        tok[n] = (int32_t) idx[(int64_t) pd[b] * 16 + pc[b]], par[n] = pp[b], dep[n] = pd[b];
+        nlp[n] = plp[b], ncand[n] = pc[b], ndep[n] = pd[b];
+        --np, plp[b] = plp[np], pd[b] = pd[np], pc[b] = pc[np], pp[b] = pp[np];
+        push(n++);
+    }
+    *made = n;
+}
+
+void dflash_tree(const uint32_t * idx, const float * score, uint32_t anchor, int B, int budget, int32_t * tok, int * par,
+                 int * dep, int * made, float inv_temp, float min_prob, cudaStream_t s)
+{
+    dflash_tree_kernel<<<1, 32, 0, s>>>(idx, score, anchor, B, budget, tok, par, dep, made, inv_temp, min_prob);
+}
+
+// out[t][tap*d + c] = half(taps[tap][r0 + t][c])
+__global__ void gather_taps_kernel(const float * __restrict__ taps, half * __restrict__ out, int r0, int T, int nt,
+                                   int d, int tap_rows)
+{
+    const int tap = blockIdx.y, row = blockIdx.x, c = threadIdx.x;
+    const float * src = taps + ((size_t) tap * tap_rows + r0 + row) * d;
+    half * dst = out + ((size_t) row * nt + tap) * d;
+    for (int i = c; i < d; i += blockDim.x) dst[i] = __float2half_rn(src[i]);
+}
+
+void gather_taps(const float * taps, half * out, int r0, int T, int nt, int d, int tap_rows, cudaStream_t s)
+{
+    gather_taps_kernel<<<dim3((unsigned) T, (unsigned) nt), 256, 0, s>>>(taps, out, r0, T, nt, d, tap_rows);
 }
 
 }  // namespace truss::dflash2

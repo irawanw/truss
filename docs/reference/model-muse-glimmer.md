@@ -2,7 +2,7 @@
 
 Added 2026-12-20 as a composition of blocks: no edits to engine/, runtime/, api/ or server/. Dense trellis matrices
 (mul1 codes, the same bytes as an EXL3 pack), Q8_0 embedding and head. Drafter: DFlash2 (`model/dflash2`,
-model-dflash2.md). Not implemented: image input, cross-slot passes, graph decode.
+model-dflash2-block.md). Not implemented: image input, cross-slot passes, graph decode.
 
 ## Numbers
 

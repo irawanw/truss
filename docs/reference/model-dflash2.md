@@ -1,153 +1,126 @@
-# dflash2 — the DFlash2 block-diffusion drafter (Qwen3.8-27B-DFlash2)
+# dflash2 — the DFlash2 block-diffusion drafter (Qwen4-35B-A3B)
 
-`general.architecture = "dflash"` → not registered in TRUSS yet (I17 step 2 adds a sibling of `dense_hybrid/`).
-This page is the file's measured catalog: the tensor list, the hparams, and how the reference graph uses each tensor.
-Read from `/home/green-gpu/models/drafters/Qwen3.8-27B-DFlash2-TQ3.gguf` (copy of
-`/mnt/hdd/ml/tqllm/models/drafters/Qwen3.8-27B-DFlash2-TQ3.gguf`, `cmp` identical) with
-`tk-pack-inspect <file> list` and `tk-pack-inspect <file> meta`, both under `~/bin/job-capped 4G`. No tqLLM code was
-run; its source was read only for the container layout of type 301.
+A sibling of `qwen4exp/`'s MTP head: a second, much smaller model that proposes a whole block of draft tokens in
+one forward, which the target then verifies. `general.architecture = "dflash2"`; the family that loads it decides
+whether a draft block beats the MTP head by tokens per pass (TRACKER, Phase E). This page covers the host-side
+config and weight binding, and — since E4 — the drafter's forward, the target-side taps and the selector walk
+(`kernels.{h,cu}`, `drafter.{h,cu}`); see `model-qwen4exp.md` for the target-side wiring.
 
-Reference: `~/llama-paw-qwen4exp` **61159404b** ("paw: port DFlash2 (conv + top-k selector) from llama.cpp PR
-#27342"): `src/models/dflash.cpp:153` (`build_dflash2_conv`), `:223` (`build_dflash2_selector`),
-`common/speculative.cpp:1177` (the CPU-side lattice walk), `src/llama-arch.cpp:623` (tensor names). A stock
-`Q4_K_M` checkpoint of the same drafter exists at `/mnt/hdd/ml/tqllm/models/drafters/df2_stock_q4km.gguf`
-(81 tensors: 32 F32 / 45 Q4_K / 4 Q6_K, same hparams); llama-paw cannot read the TQ3 file at all (type 301 is
-outside ggml's numbering), so that stock file is the reference-runnable twin — its weights differ by quantization,
-which the acceptance-count comparison in step 2 has to keep in mind.
+Reference checkpoint: `/home/green-gpu/models/drafters/Qwen4-35B-A3B-Dflash2` (RadixArk, BF16, 81 tensors).
+Converted pack: `data/dflash2/qwen4-dflash2-q8.gguf` (0.43 GB) by `tools/tk-pack/qwen4_dflash2.py`
+(`tests-tools.md`). The upstream design notes are `refs/truss-e18-dflash2/` (read-only) and basalt's
+`dflash2.cpp` / `dflash2_attach.py` under `refs/upstream/`.
 
-## File
+## Files
 
-| | |
+| file | what it does |
 |---|---|
-| tensors | 81 |
-| bytes | 774,538,240 = 0.721 GiB = 0.7745 GB |
-| types | **TQ3** 47 tensors (701,952,000 B, 90.6%), **Q4_K** 2 (71,516,160 B, 9.2%), **F32** 32 (1,070,080 B, 0.14%) |
-| shards | 1 |
-| per-block bytes | 130,253,824 = 124.2 MiB, identical for all 5 blocks |
-| top-level bytes | 123,269,120 = 117.6 MiB |
+| `src/model/dflash2/config.h` | the hparams struct + derived dims (`q_dim`, `kv_dim`, `groups`, `conv_dim`) |
+| `src/model/dflash2/config.cc` | `Config::from_gguf`: every hparam from the drafter file's `dflash2.*` (or `dflash.*`) keys, the vocab from `vocab_size` or `tokenizer.ggml.tokens`, the mask id from `tokenizer.ggml.mask_token_id`; all shape validations |
+| `src/model/dflash2/weights.h` | the weight views: `Layer` (14 tensors per drafter layer), `Weights` (fc, norms, selector, 5 layers) |
+| `src/model/dflash2/weights.cc` | `bind`: every tensor through `formats::Binder` (shape-checked, used exactly once); K-quant matrices become Q8_0 at load. `open_pack` opens, binds and checks a file for a target |
+| `src/model/dflash2/target.h` | `Target`: what a drafter needs from its family (embedding rows, head products) |
+| `src/model/dflash2/block_drafter.h` / `block_drafter.cu` | the sibling for non-causal checkpoints (Qwen3.8-27B, Muse Glimmer): model-dflash2-block.md. Config, weights and kernels are shared |
+| `src/model/dflash2/kernels.h` / `kernels.cu` | the drafter's device kernels: q/k/v prepare with NEOX rope and the ring write, the grouped causal conv (both sides), the split-K causal block attention over the wrapping ring, the device selector (top-16, draft-vocab map, lattice scores, the min-p chain, the best-first tree), add/cast |
+| `src/model/dflash2/drafter.h` / `drafter.cu` | the `engine::Drafter` + `engine::Stateful`: the encoder (taps → `fc` → per-layer K/V into the ring), the 8-row block forward, the device selector walk (`draft`: the greedy chain; `draft_tree`: the best-first tree), checkpoint/restore |
+| `tests/unit/dflash2_bind_test.cc` | host test: opens the converted pack, checks every hparam and the codebook row count, prints the catalog; `PASS` |
 
-TQ3 is tqLLM's own id **301**: 128 elements per block, 50 bytes per block (an fp16 scale + 48 B of 3-bit planes;
-`tqllm/src/gguf.hpp:31`, `tqllm/src/gguf.cpp:109`). TQ4 is 300, 128/66 B. `src/formats/gguf.cc` now sizes those two
-ids so the catalog can be read; no TRUSS kernel decodes TQ3 yet, and no existing type's behaviour changed.
+## The file
+
+81 tensors, one shard: 49 Q8_0 (every matrix: `fc`, the four attention projections, gate/up/down, both conv
+projections, `selector_hidden`, and the two selector codebooks) + 32 F32 (the four norms per layer, the two conv
+bases, `enc.output_norm`, `output_norm`). Stored in ggml order — `shape[0]` is the contiguous dimension — with the
+bytes in the checkpoint's torch order (the GGUFWriter reverses the recorded shape, not the data), the same
+convention as the target pack: a matrix `[in, out]` is read `out` rows of `in`, Q8_0 blocks of 32 consecutive `in`
+values row-major over `[out][in/32]`.
+
+The two codebooks (`selector_predecessor.weight`, `selector_successor.weight`, `[256, 248320]`) are the only
+tensors never uploaded: the selector reads them a row at a time on the host, indexed by token id, exactly as the
+reference's `ggml_get_rows` does.
 
 ## hparams (all from the file)
 
-| key (`dflash.` prefix) | value | used for |
-| --- | --- | --- |
+| key (`dflash2.` prefix) | value | used for |
+|---|---|---|
 | `block_count` | 5 | drafter layers |
-| `embedding_length` | 5120 | `d_model` / residual width |
-| `feed_forward_length` | 17408 | `ffn_gate`/`ffn_up`/`ffn_down` |
-| `attention.head_count` / `head_count_kv` | 32 / 8 | GQA (4 query heads per KV head) |
-| `attention.key_length` = `value_length` | 128 | head dim; `n_rot` = 128 (`rope.dimension_count` absent, so llama.cpp defaults it to head_dim; `rope.dimension_sections = [64,0,0,0]` is mrope metadata and is ignored for this arch) |
-| `attention.layer_norm_rms_epsilon` | 1e-6 | every RMSNorm |
-| `attention.causal` | **false** | the noise block attends bidirectionally (DFlash block diffusion) |
-| `attention.sliding_window` / `sliding_window_pattern` | 2048 / `[true × 5]` | every layer is SWA — the drafter's KV cache is per-layer 2048 positions, not 262144 |
-| `context_length` | 262144 | reported only; the run's window is the caller's |
-| `rope.freq_base` | 1e7 | NEOX rope (stock reference) |
-| `block_size` | **8** | noise block: `[last id, mask × 7]` → at most 7 drafts per step |
-| `conv_kernel_size` | **2** | the per-channel conv taps each side mixes |
-| `conv_group_size` | **16** | activation groups: `n_groups = 5120 / 16 = 320` |
-| `selector_rank` | **256** | selector gate width |
-| `selector_top_k` | **16** | 16 candidate ids per position + 16×16 transition scores |
-| `target_layers` | `[6, 20, 34, 48, 62]` | target hidden states fused by `fc` (5 × 5120 = 25600 in) |
+| `embedding_length` | 2048 | `d_model` / residual width |
+| `feed_forward_length` | 6144 | gate/up/down |
+| `attention.head_count` / `head_count_kv` | 16 / 2 | GQA (8 query heads per KV head) |
+| `attention.key_length` / `value_length` | 128 / 128 | head_dim |
+| `rope.dimension_count` | 128 | full-128 NEOX rope, `rope.freq_base` 1e7 |
+| `attention.causal` | true | causal block attention |
+| `attention.sliding_window` | 2048 | the block attends within the whole context window |
+| `block_size` | 8 | anchor + 7 MASK positions per draft block |
+| `conv_kernel_size` / `conv_group_size` | 2 / 16 | grouped causal conv: 128 groups, `conv_dim` 512 |
+| `selector_rank` / `selector_top_k` | 256 / 16 | the lattice walk's hidden size and beam |
+| `target_layers` | [19, 23, 27, 31, 35] | the target's layer *inputs* the encoder fuses |
+| `tokenizer.ggml.mask_token_id` | 248077 | the MASK position id |
 
-The stock twin also carries `rope.dimension_sections = [64, 0, 0, 0]`, but llama.cpp reads
-`rope.dimension_count` for `n_rot`, not the section array; with that key absent `n_rot` is the head dim, **128**.
-The TQ3 file omits both keys, so the same 128 applies.
+`n_vocab` (248320) comes from the token list, which the converter copies from the target pack so the codebook rows
+and the draft head's vocab line up.
 
-## code
+## Taps
 
-`src/model/dflash2/`: `config.h`, `config.cc` (hparams), `weights.h`, `weights.cc` (bindings; K-quants become
-`Q8HostTensor`), `kernels.h`, `kernels.cu` (q/k norm + NEOX rope, conv pair), `drafter.h`,
-`drafter.cu` (encoder, K/V injection, decoder block, selector lattice, state/checkpoints). The target side is
-`src/model/dense_hybrid/model.cu` (`StageModel` implements `dflash2::Target`).
+`target_layers` names the target's layers whose *inputs* the encoder fuses: for each `t`, the tap is the block
+input of layer `t+1` — the target's `mixed` right after that layer's first `hc_->mix` (qwen4exp `model.cu`), not
+the layer's output (Strata §13: the other choice is a training mismatch). The target copies the five `[T][2048]`
+taps into a `[5][T][2048]` buffer only when a DFlash2 drafter is loaded; `fc` (`[10240, 2048]`) maps the
+concatenation to the drafter's width, then `enc.output_norm`.
 
-## tensors (ggml order, `[in, out]`)
+## Per-layer tensor names (prefix `blk.<i>.`)
 
-There is **no** `token_embd` and **no** `output`: the drafter shares the target model's embedding gather and lm head
-(`src/models/dflash.cpp:500`, `:558`) and is always run with the target's context. 6 top-level tensors + 15 per
-block × 5 = 81.
+`attn_norm`, `attn_q_norm` `[128]`, `attn_k_norm` `[128]`, `ffn_norm`, `attn_conv_base` / `ffn_conv_base`
+(`[2048, 2, 2]`, F32, torch order `[side, tap, channel]`), `attn_q` `[2048, 2048]`, `attn_k` / `attn_v`
+`[2048, 256]`, `attn_output` `[2048, 2048]`, `ffn_gate` / `ffn_up` `[2048, 6144]`, `ffn_down` `[6144, 2048]`,
+`attn_conv_proj` / `ffn_conv_proj` `[2048, 512]`. Top level: `fc.weight`, `enc.output_norm.weight`,
+`output_norm.weight`, `selector_hidden.weight` `[2048, 256]`, the two codebooks.
 
-| tensor | type | shape | role |
-| --- | --- | --- | --- |
-| `fc.weight` | TQ3 | `[25600, 5120]` | encoder: 5 target features (5 × 5120) → one 5120 feature row |
-| `enc.output_norm.weight` | F32 | `[5120]` | encoder RMSNorm after `fc`; its output is injected as K/V into all 5 layers |
-| `output_norm.weight` | F32 | `[5120]` | decoder final RMSNorm before the target's head |
-| `selector_hidden.weight` | TQ3 | `[5120, 256]` | selector gate `rank = hidden @ t_embd` |
-| `selector_predecessor.weight` | Q4_K | `[256, 248320]` | `get_rows` by candidate id: predecessor embedding (rank) |
-| `selector_successor.weight` | Q4_K | `[256, 248320]` | `get_rows` by candidate id: successor embedding (rank) |
+## Engine (E4)
 
-Per block `blk.{0..4}.` — attention: `attn_norm [5120] F32`; `attn_q [5120,4096] TQ3`; `attn_k [5120,1024] TQ3`;
-`attn_v [5120,1024] TQ3`; `attn_output [4096,5120] TQ3`; `attn_q_norm [128] F32`; `attn_k_norm [128] F32`;
-`attn_conv_base [5120,2,2] F32`; `attn_conv_proj [5120,1280] TQ3`. FFN: `ffn_norm [5120] F32`;
-`ffn_gate [5120,17408] TQ3`; `ffn_up [5120,17408] TQ3`; `ffn_down [17408,5120] TQ3`; `ffn_conv_base [5120,2,2] F32`;
-`ffn_conv_proj [5120,1280] TQ3`.
+`dflash2::Drafter` is an `engine::Drafter` *and* an `engine::Stateful`, registered on the target's last stage the
+same way the MTP head is (the family's `drafter()` returns it; the stage calls `alloc_slots` after `build`). It
+reaches the target through a small `dflash2::Target` interface the qwen4exp `StageModel` implements: `embed_ids`
+(the raw embedding rows — no hyper-connection expand, the checkpoint trained on gathered rows), `head_raw` (the
+output projection on the already-normed block rows, scoring the draft-vocab subset when one was given) and
+`head_rows`.
 
-`attn_conv_proj`'s 1280 outputs are `n_groups(320) × kernel(2) × side(2)`; `*_conv_base` is `[5120][2][2]`, the
-per-channel part of the same coefficient. Shape order is why the reference views it as
-`[group_size, n_groups, kernel, 1]`.
+**The K/V ring.** Each layer keeps a `[ring][kv_dim]` K and V buffer per slot, `ring = sliding_window` (2048) —
+not the context. Position `p` lives at index `p % ring`, so a rejected draft rolls the ring back by simply not
+advancing `len` (the committed-position count); nothing is copied. Attention for block row `i` (query position
+`np + i`, `np = len`) reads ring indices whose position `p(i) = i + ring·⌊(np−1−i)/ring⌋` is `< np` and within the
+window, plus the block's own K/V for rows `≤ i` (causal). It runs **split-K**: the ring keys are cut into chunks of
+`kDfAttnChunk` (≤ `kDfAttnSplits` chunks per row/head), one warp per (row, head, chunk) reduces its chunk to an
+online-softmax partial `(acc, max, sum)` and a combine kernel merges the partials in chunk order — the causal block
+rows ride the last chunk, so the merge equals the old serial ring-then-block sweep up to float rounding. The whole
+ring is `2·5·n_slots·2048·256·2 B ≈ 10.5 MB` per slot — the flat `[seq_ctx]` ring the reference uses would be
+1.34 GB at a 262144 context.
 
-## the reference graph (what step 2 implements)
+**Encoder** (`encode`, run from `on_commit` for a committed chunk and `on_accept` for the accepted window rows):
+per 256-row tile, gather the five taps (`[5][tap_rows][2048]` device buffer, fixed `tap_rows` stride — E3 wrote a
+`T` stride and the slots overlapped), `fc` → `enc.output_norm`, then per layer `wk`/`wv` and a rope+ring write at
+the absolute position. `len = pos0 + T` after.
 
-Per `src/models/dflash.cpp:430-580`:
+**Block forward** (`run_block`): embed the anchor + 7 MASK ids, then per layer `attn_norm` → conv side 0 →
+q/k/v (rope at `pos + i`, no ring write) → split-K causal block attention over the ring → `wo` → conv side 1 → add;
+`ffn_norm` → conv side 0 → dense FFN → conv side 1 → add. Then `output_norm`, `head_raw`, and `selector_hidden`
+(the gate). The conv base is read in torch order `[side, tap, channel]`; the dynamic conv row is
+`[T][side][tap][group]`, exactly basalt's `dyn_conv2`.
 
-1. **Encoder** (`graph<true>`): `h = rmsnorm_enc(fc(concat(target_hidden[l] for l in target_layers)))`, emitted as
-   `h_nextn` and also injected per layer: `K = wk(h)`, `V = wv(h)`, `K = rmsnorm_k(K)`, rope on K, then copied into
-   every layer's KV cache at the prompt positions. This is how the drafter sees the prompt without re-running it.
-2. **Decoder** (`graph<false>`, token batch): ids `[last, mask × (block_size-1)]` → **the target's** embedding rows.
-   Per layer, residual `x`:
-   - `n = rmsnorm(attn_norm, x)`;
-   - `d = attn_conv_proj(n)` → `n = conv(n, d, attn_conv_base, side 0)` (kernel-2 channelwise mixing, tap 0 is the
-     row itself, tap 1 the previous row; zero-padded at the block start);
-   - `q,k,v` projections; per-head `q_norm`/`k_norm`; NEOX rope; **non-causal** attention over the injected prompt
-     K/V plus the noise block; `attn_output`;
-   - `x = conv(attn_output, d, attn_conv_base, side 1) + x`;
-   - `n = rmsnorm(ffn_norm, x)`; the same conv pair around the SwiGLU FFN (`ffn_conv_base`, side 0 before, side 1
-     after); `x += ffn_out`.
-3. `logits = target_head(rmsnorm(output_norm, x))`.
-4. **Selector** (`build_dflash2_selector`, only when `selector_top_k > 0`): `top_k(logits)` gives candidate ids;
-   `unary` = their logits; `gate = selector_hidden(t_embd)`. For each block position, scores are
-   `successor[cands] · (predecessor[pred] * gate)` + unary, i.e. a `[top_k × top_k]` transition matrix from the
-   predecessor slot. The packed row is `[candidate ids (top_k), transition scores (top_k²), zeros to 5120]`.
-5. **CPU walk** (`common/speculative.cpp:1177`): position 1 starts from the anchor token id; at each step take
-   `argmax(scores[predecessor, :])`, emit `candidate[predecessor]`, and carry the index. If `p_min > 0`, stop when
-   the softmax mass at the argmax falls below it. The block is `[id_last, mask × (block_size-1)]`, so one step drafts
-   at most `block_size - 1 = 7` tokens; DFlash v1 checkpoints have no selector and take the sampling path instead.
+**Selector** (device): for rows `1..B−1` take the top-16 logits (`topk16_big`, ties to the smaller index), map each
+row through the draft vocab to a token id (`map_ids`), score the predecessor/successor lattice (`dflash_lattice`:
+`succ·(pred ⊙ gate) + unary` over the Q8_0 codebook rows, 272 B = 8 blocks of 32, decoded by `sel_at_q8` exactly as
+the host's `q8_row` did), and walk it into draft tokens with the min-p rule (`dflash_chain`). Row 1's predecessor is
+the anchor. The codebooks are uploaded to the device once (rows by token id) in `alloc_slots`.
 
-## open for step 2
+**`draft`**: ids `[next, MASK×7]`, `run_block`, then the device selector for up to `n` tokens — only the draft tokens
+and their count cross back to the host. The target verifies the block, so a wrong drafter only lowers tokens/pass —
+the result is EXACT by construction. `tk-bench-spec` selects it with `TRUSS_DRAFTER=dflash2 TRUSS_DFLASH2=<gguf>`
+(window forced to anchor + 7).
 
-- No TQ3 kernel or host decode exists in TRUSS. The 47 TQ3 matrices need a decode (fp16 scale + 3-bit planes,
-  128/50 B); everything else is F32 or Q4_K, which `globals.cu`/`qk_to_q8` already handle for the dense family.
-- The drafter needs the target's embedding table, lm head and 5 target hidden taps; those are per-layer streams of
-  `dense_hybrid` (layers 6/20/34/48/62), not globals.
-- The TQ3 file lacks the rope section keys; `n_rot` is the head dim **128** (`rope.dimension_sections` is not `n_rot`).
-- Reference draft tokens: llama-paw can run only the `Q4_K_M` stock twin, not this TQ3 file.
-
-## Second target: Muse Glimmer 1.5 (2026-12-20)
-
-`Muse-Glimmer-1.5-30B-assistant`, packed by `tools/tk-pack/muse_dflash2.py`: d 6656, FFN 19,968, block 16, rope base 5e5,
-`target_layers` [2, 14, 26, 38, 50], mask id 201818. What changed in the shared code:
-
-- `dflash.vocab_size` sizes the vocabulary; without it the length of `tokenizer.ggml.tokens` does, as before.
-- The selector tables may be Q8_0 (any rank divisible by 32) or Q4_K (rank 256); any other type throws at load.
-- The taps hold one pass, `[n_tap][max(prompt chunk, verify window)][d_model]`, not the whole context.
-
-Known limit: the top-K merge and the chain walk run on the host.
-
-## Draft round on the GPU
-
-- **Attention** is `attn::gated_gqa_attention` with `GatedGqaShape::block` (no gate): the block's own K/V are written to
-  cache rows `pos .. pos + B - 1` first, which the next commit overwrites.
-- **Cache**: every layer is a 2,048 window, so a slot's K/V is a ring of window + block rows (or the context + block, when
-  that is smaller), and a checkpoint copies only the ring.
-- **Loading**: `open_pack` (weights.h) binds a drafter file and checks vocabulary, width and target layers.
-- **Tests**: `gated_gqa_test`, cases `block` and `block8`.
-- **Products**: Q/K/V in one launch; the context's K/V of all layers in launches of up to `dense::MULTI_MAX` matrices.
-- **Head** and top-K run on rows `1 .. B - 1` only (row 0 is the anchor). `topk_kernel` keeps each 4,096-id chunk's best
-  `selector_top_k` logits; `selector()` merges them on the host and walks the chain.
-- **Confidence**: `draft_confidence()` gives each draft's softmax share among its position's candidates. A family that
-  states `Family::round_cost(rows)` gets each round's width from it (`varlen_pick`, pipeline_slots.cu). Muse states it;
-  without it every draft is verified. `TRUSS_DSPARK_VARLEN=0/1` overrides.
-- **Window**: up to `Family::max_spec_rows()` rows (Muse 16, others 8): up to 15 drafts (`DRAFTS_MAX`).
-- Greedy tokens must equal the plain run's: `~/muse_glimmer_15/scripts/df_bench.sh` prints `same` / `DIFFERENT`.
-- Tried and dropped: Basalt's candidate tree. Replayed on real scores at our round cost it gave -2% to +4%.
+**`draft_tree`** (the tree verify's draft side): the same block forward and lattice (`run_lattice`, shared with
+`draft`), walked instead into the best-first token tree (`dflash_tree`): `tok[0]` = the anchor (`par -1`, `dep 0`),
+then up to `n` nodes parent-before-child; a node's cumulative log-prob is its parent's plus the log-softmax of its
+score row (depth 1 reads the anchor's row 0), the frontier takes the highest cumulative log-prob first, and a node
+below `min_p` ends the tree (at least one draft). The engine's verify path does not consume it yet: the target
+verifies a linear chain, and a tree needs tree-variant target kernels (the GDN state/conv, the DSA indexer/attention
+and the PLE conv all follow the window's row order, not a node's ancestor path) before tree nodes can be verified.

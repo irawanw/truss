@@ -70,6 +70,13 @@ template <> struct Tune<Lfm2> {            // swept 10-15 (TRACKER #164): decode
     using Down = Geom<8, 1, 2, 8>;         // 128 columns: 2x the down items (32 -> 64), 8 k-split warps over F = 1536
     static constexpr int GU_KSPLIT = 1;    // 2 / 4: no gain
 };
+
+template <> struct Tune<Q4Lite> {          // same D_MODEL as Lfm2, smaller F: start from its geometry (sweep later)
+    static constexpr int BLOCKS_PER_SM = 1;
+    using GateUp = Geom<8, 1, 2, 4>;
+    using Down = Geom<8, 1, 2, 8>;
+    static constexpr int GU_KSPLIT = 1;
+};
 // DS41_* (compile definitions): the 10-22 geometry sweep (tk-bench-ds41-slice, 4-row windows); defaults = served
 // 10-22 sweep, 6-layer all-resident slice, 4-row windows (MoE ms/layer): served 1 / 4 tiles 0.505; 2 blocks per SM
 // 0.482; GateUp 8 tiles 0.450; both 0.431 (-15%, step -6.9%); 16 tiles 0.432; Down 4 x 2 0.506, 16 tiles 0.450 but
@@ -299,9 +306,11 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
     const Codec codec(lane);
     const bool lane_loads = codec.loads(lane);
 
-    const uint32_t * bp = B32 + (size_t) (k_off + ks0) * slice_stride + group * WNT * Codec::TILE_WORDS + lane;
-    auto ld_b = [&] (int i, int l) -> uint32_t {
-        return lane_loads ? __ldcs(bp + (size_t) i * slice_stride + l * Codec::VEC_WORDS) : 0u;
+    using Word = typename Codec::Word;
+    const uint32_t * bp = B32 + (size_t) (k_off + ks0) * slice_stride + group * WNT * Codec::TILE_WORDS
+                        + lane * Codec::LANE_WORDS;
+    auto ld_b = [&] (int i, int l) -> Word {
+        return lane_loads ? codec_ldcs<Codec>(bp + (size_t) i * slice_stride + l * Codec::VEC_WORDS) : Word{};
     };
     // activations were written by other blocks in this launch: read through L2 (L1 is not coherent). They ride in
     // the same ring as the trellis words.
@@ -312,7 +321,7 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
         lo = *(const half2 *) &vlo;
         hi = *(const half2 *) &vhi;
     };
-    uint32_t pf[PF][LOADS];
+    Word pf[PF][LOADS];
     half2 pa[PF][2];
     #pragma unroll
     for (int d = 0; d < PF; ++d)
@@ -338,7 +347,7 @@ __device__ __forceinline__ void gemv_item(const half * __restrict__ A, int a_str
         for (int d = 0; d < PF; ++d) {
             const int i = ib + d;
             if (i >= myn) break;
-            uint32_t bw[LOADS];
+            Word bw[LOADS];
             #pragma unroll
             for (int l = 0; l < LOADS; ++l) bw[l] = pf[d][l];
             const half2 act_lo = pa[d][0], act_hi = pa[d][1];
@@ -404,6 +413,10 @@ __device__ __forceinline__ void gemv_dispatch(int2 meta, const ProjView & P, con
         case 2: gemv_item<Mul1<2>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 3: gemv_item<Mul1<3>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 4: gemv_item<Mul1<4>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 5: gemv_item<Mul1Wide<5>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 6: gemv_item<Mul1Wide<6>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 7: gemv_item<Mul1Wide<7>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
+        case 8: gemv_item<Mul1Wide<8>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 25: gemv_item<Mul1Frac<2>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         case 35: gemv_item<Mul1Frac<3>, G>(A, a_stride, rows, B32, C, k_off, k_slices, size_n, grp, red, ready); break;
         default: break;   // unsupported rate: the pack loader rejects it before a kernel runs
@@ -661,6 +674,10 @@ template size_t workspace_bytes<Lfm2>();
 template void workspace_init<Lfm2>(void *, cudaStream_t);
 template void window<Lfm2>(const Weights &, const float *, const int *, const float *, int, float *, void *,
                            cudaStream_t, TraceEvent *);
+template size_t workspace_bytes<Q4Lite>();
+template void workspace_init<Q4Lite>(void *, cudaStream_t);
+template void window<Q4Lite>(const Weights &, const float *, const int *, const float *, int, float *, void *,
+                             cudaStream_t, TraceEvent *);
 template size_t workspace_bytes<DsV41>();
 template void workspace_init<DsV41>(void *, cudaStream_t);
 template void window<DsV41>(const Weights &, const float *, const int *, const float *, int, float *, void *,

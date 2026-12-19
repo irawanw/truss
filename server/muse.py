@@ -39,6 +39,7 @@ class MuseChat:
     sampling = dict(temperature=1.0, top_p=0.95, top_k=64, min_p=0.0)   # the model's generation_config.json
     efforts = {"none": "low", "minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh",
                "max": "xhigh"}
+    image_spans = False   # no image input
     think_tag = False   # the reasoning is a message, not a block the prompt opens: no </think> to ban or to feed
     turn_token = START
     stop_tokens = (EOT, END_TEXT)

@@ -113,12 +113,15 @@ class FairGate:
 class Slot:
     """One sequence in the engine, as the server sees it: the tokens it holds, where its checkpoint is, whether a
     request owns it, and when it was last used (the tie-break when a prompt matches neither). `pos` is the engine's
-    own position, recorded by Engine.call after every call, so it is never read off the wrong slot. `img` / `ck_img`:
-    the image the sequence / checkpoint holds (ImageIn.span), None for text."""
-    __slots__ = ("idx", "cached", "ck_tokens", "img", "ck_img", "busy", "last_used", "taken", "pos", "reading")
+    own position, recorded by Engine.call after every call, so it is never read off the wrong slot. `images` /
+    `ck_images`: the image spans (row0, n, digest) in `cached` / `ck_tokens` - DS41's (server/vision_ds41.py) or
+    Flash-Next's one image (ImageIn.span) - whose ids alone (all the placeholder) do not say which image the engine
+    holds (server/vision_ds41.py reusable)."""
+    __slots__ = ("idx", "cached", "ck_tokens", "busy", "last_used", "taken", "pos", "images", "ck_images",
+                 "reading")
 
     def __init__(self, idx: int):
         self.idx, self.cached, self.ck_tokens = idx, [], []
-        self.img = self.ck_img = None
+        self.images, self.ck_images = [], []
         self.busy, self.last_used, self.taken, self.pos = False, 0.0, 0.0, 0
         self.reading = False   # True while this sequence is reading a prompt (server/batch.py keeps rounds away)

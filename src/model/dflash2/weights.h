@@ -1,5 +1,5 @@
 // The DFlash2 drafter's weight views: its own file, every matrix through blocks::Linear (Q8 after a one-time
-// K-quant decode, or plain fp32), the two selector lookups left as the file's Q4_K rows (read on the host).
+// K-quant decode, or plain fp32), the two selector lookups left as the file's rows (Q8_0 or Q4_K).
 #pragma once
 #include "formats/gguf.h"
 #include "model/dense_hybrid/globals.cuh"
@@ -22,7 +22,7 @@ struct Weights {
     std::vector<std::unique_ptr<dense_hybrid::Q8HostTensor>> q8;   // keeps the converted matrices alive
     const gguf::Tensor * fc = nullptr, * enc_norm = nullptr, * out_norm = nullptr;
     const gguf::Tensor * selector_hidden = nullptr;
-    const gguf::Tensor * selector_prev = nullptr, * selector_next = nullptr;   // host Q4_K rows
+    const gguf::Tensor * selector_prev = nullptr, * selector_next = nullptr;   // the file's rows, by token id
     std::vector<Layer> layers;
 };
 

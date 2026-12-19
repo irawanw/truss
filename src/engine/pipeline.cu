@@ -109,6 +109,11 @@ void Pipeline::run(const int32_t * tokens, int T, const LayerHook & hook, const 
     seq_pos_[slot] += T;
 }
 
+void Pipeline::reserve_kv(int upto)
+{
+    each_stage([&](Stage & m) { m.kv_reserve(upto, false); });
+}
+
 void Pipeline::run_prompt(const int32_t * tokens, int n, int step, const std::function<void(int)> & done)
 {
     prompt(active_, tokens, n, step, nullptr, nullptr, done);

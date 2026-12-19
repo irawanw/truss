@@ -47,8 +47,9 @@ Weights bind(const gguf::File & f, const Config & c)
         L.q_norm = b.need(p + "attn_q_norm.weight", { c.head_dim });
         L.k_norm = b.need(p + "attn_k_norm.weight", { c.head_dim });
         L.ffn_norm = b.need(p + "ffn_norm.weight", { d });
-        L.attn_conv_base = b.need(p + "attn_conv_base", { d, c.conv_kernel, 2 });
-        L.ffn_conv_base = b.need(p + "ffn_conv_base", { d, c.conv_kernel, 2 });
+        const std::string ext = f.find(p + "attn_conv_base.weight") ? ".weight" : "";   // the converters differ
+        L.attn_conv_base = b.need(p + "attn_conv_base" + ext, { d, c.conv_kernel, 2 });
+        L.ffn_conv_base = b.need(p + "ffn_conv_base" + ext, { d, c.conv_kernel, 2 });
         L.wq = mat(b, p + "attn_q", { d, c.q_dim() }, w);
         L.wk = mat(b, p + "attn_k", { d, c.kv_dim() }, w);
         L.wv = mat(b, p + "attn_v", { d, c.kv_dim() }, w);

@@ -673,4 +673,7 @@ void f32_gemv_multi(const float * const * W, const int * out, float * const * y,
     TRUSS_CUDA(cudaGetLastError());
 }
 
+// X3.2: a stream's split workspace made now (a stream first used inside a CUDA-graph capture cannot cudaMalloc)
+void reserve_split_ws(cudaStream_t stream) { (void) split_ws(stream); }
+
 }  // namespace truss::dense

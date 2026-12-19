@@ -1,4 +1,4 @@
-// The DFlash2 drafter's hparams, all from its own file's `dflash.*` keys (docs/reference/model-dflash2.md).
+// The DFlash2 drafter's hparams, all from its own file's `dflash.*` or `dflash2.*` keys (docs/reference/model-dflash2.md).
 #pragma once
 #include "formats/gguf.h"
 

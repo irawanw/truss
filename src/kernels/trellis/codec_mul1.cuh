@@ -1,5 +1,5 @@
 // Trellis codec "mul1" (PAW X3 / exllamav3 EXL3 tiles, integer rates K = 1, 2, 3, 4; half-integer rates
-// K = KA + 0.5 in Mul1Frac, exllamav3 v1.5.1 "frac" tiles, formats/trellis_k.h).
+// K = KA + 0.5 in Mul1Frac, exllamav3 v1.5.1 "frac" tiles; integer rates K = 5..8 in Mul1Wide, formats/trellis_k.h).
 //
 // Tile: 16x16 weights, 256 16-bit trellis states shifted K bits per weight, stored as 8*K uint32. Weight value =
 // mul1 codebook of its state: bytesum(state * 0x83DCD12D) mapped to fp16 by one hfma2.
@@ -11,15 +11,19 @@
 //       static constexpr int TILE_WORDS;     // uint32 words per tile
 //       static constexpr int VEC_WORDS;      // words one warp-wide load covers: lane l loads word l if l < VEC_WORDS
 //       static constexpr int TILES_PER_VEC;  // tiles in one such load
+//       using Word;                          // what one lane loads: uint32_t, or uint2 (Mul1Wide, 2 words a lane)
+//       static constexpr int LANE_WORDS;     // uint32 words in a Word: lane l loads words l * LANE_WORDS ...
 //       __device__ explicit Codec(int lane); // per-lane constants, built once per kernel
 //       __device__ bool loads(int lane) const;
 //       // decode tile `sub` of the load whose word this lane holds in `w`; warp-synchronous (all 32 lanes)
-//       __device__ void tile(uint32_t w, int sub, FragB & f0, FragB & f1) const;
+//       __device__ void tile(Word w, int sub, FragB & f0, FragB & f1) const;
 //       // the same tile as raw codes r with weight = r * RAW_SCALE + RAW_BIAS (before tile's fp16 rounding): a GEMV
 //       // sums r * x in fp32 and applies the two constants once per output (dense/gemv_window.cu)
 //       static constexpr float RAW_SCALE, RAW_BIAS;
-//       __device__ void tile_raw(uint32_t w, int sub, FragB & f0, FragB & f1) const;
+//       __device__ void tile_raw(Word w, int sub, FragB & f0, FragB & f1) const;
 //   };
+// Kernels load a lane's Word with codec_ldcs / codec_ldg (below) at base + lane * LANE_WORDS; for the uint32_t
+// codecs that is the plain one-word load, so their code is unchanged.
 #pragma once
 #include "mma.cuh"
 
@@ -154,8 +158,10 @@ __device__ __forceinline__ void states8_k3(uint32_t a, uint32_t b, int s2, FragB
 
 template <int K>
 struct Mul1 {
-    static_assert(K >= 1 && K <= 4, "mul1: integer rates 1..4 (fractional rates not implemented)");
+    static_assert(K >= 1 && K <= 4, "mul1: integer rates 1..4 (5..8: Mul1Wide; fractional: Mul1Frac)");
     static constexpr const char * NAME = "mul1";
+    using Word = uint32_t;
+    static constexpr int LANE_WORDS = 1;
     static constexpr int TILE_WORDS = 8 * K;
     static constexpr int TILES_PER_VEC = K == 1 ? 4 : K == 2 ? 2 : 1;
     static constexpr int VEC_WORDS = TILE_WORDS * TILES_PER_VEC;
@@ -240,6 +246,8 @@ template <int KA>
 struct Mul1Frac {
     static_assert(KA >= 1 && KA <= 4, "mul1 frac: KA 1..4");
     static constexpr const char * NAME = "mul1-frac";
+    using Word = uint32_t;
+    static constexpr int LANE_WORDS = 1;
     static constexpr int TILE_WORDS = 8 * KA + 4;
     static constexpr int TILES_PER_VEC = 1;
     static constexpr int VEC_WORDS = TILE_WORDS;
@@ -290,5 +298,69 @@ struct Mul1Frac {
         }
     }
 };
+
+// Integer rates K = 5..8 (PAW X3.1 K6 / K8 packs, 12-09): a tile is 8 K = 40..64 uint32 words, more than one word a
+// lane, so lane l loads the pair (2 l, 2 l + 1) as a uint2 (lanes >= 4 K load nothing). Ring bits are numbered as in
+// Mul1Frac (word p >> 5, MSB first); weight j = 8 lane + m has the 16-bit window ending at ring bit (j + 1) K. A
+// lane's 8 windows span 7 K + 16 <= 72 bits from S = (8 lane + 1) K - 16, so the four words from S's word hold
+// them: three pair shuffles (6 shfl) per tile, then one funnel shift per weight.
+template <int K>
+struct Mul1Wide {
+    static_assert(K >= 5 && K <= 8, "mul1 wide: integer rates 5..8");
+    static constexpr const char * NAME = "mul1-wide";
+    static constexpr int TILE_WORDS = 8 * K;
+    static constexpr int TILES_PER_VEC = 1;
+    static constexpr int VEC_WORDS = TILE_WORDS;
+    using Word = uint2;
+    static constexpr int LANE_WORDS = 2;
+
+    int lane, p0 = 0, p1 = 0, p2 = 0, o = 0;
+    bool odd = false;
+
+    __device__ explicit Mul1Wide(int lane_) : lane(lane_)
+    {
+        constexpr int R = 32 * TILE_WORDS, HP = TILE_WORDS / 2;
+        const int S = (((8 * lane + 1) * K - 16) % R + R) % R;   // ring bit of window 0's first (MSB) bit
+        const int i0 = S >> 5;
+        o = S & 31;
+        odd = i0 & 1;
+        p0 = i0 >> 1;
+        p1 = (p0 + 1) % HP;
+        p2 = (p0 + 2) % HP;
+    }
+
+    __device__ bool loads(int l) const { return l < TILE_WORDS / 2; }
+
+    __device__ __forceinline__ void tile(uint2 w, int, FragB & f0, FragB & f1) const
+    {
+        const uint32_t x0 = __shfl_sync(0xffffffffu, w.x, p0), y0 = __shfl_sync(0xffffffffu, w.y, p0);
+        const uint32_t x1 = __shfl_sync(0xffffffffu, w.x, p1), y1 = __shfl_sync(0xffffffffu, w.y, p1);
+        const uint32_t x2 = __shfl_sync(0xffffffffu, w.x, p2);
+        // words i0 .. i0 + 3 of the ring, as u3 (most significant, word i0) .. u0
+        const uint32_t u3 = odd ? y0 : x0, u2 = odd ? x1 : y0, u1 = odd ? y1 : x1, u0 = odd ? x2 : y1;
+        uint32_t s[8];
+#pragma unroll
+        for (int m = 0; m < 8; ++m) {
+            const int sh = 128 - (o + 16 + m * K);   // LSB of the window in the 128-bit u3:u2:u1:u0
+            const int q = sh >> 5;
+            const uint32_t lo = q == 0 ? u0 : q == 1 ? u1 : q == 2 ? u2 : u3;
+            const uint32_t hi = q == 0 ? u1 : q == 1 ? u2 : q == 2 ? u3 : 0u;
+            s[m] = mul1_detail::fshift(lo, hi, sh & 31) & 0xffff;
+        }
+        mul1_detail::codebook8(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], f0, f1);
+    }
+};
+
+// A lane's Word at p (streaming / read-only cache loads).
+template <class Codec>
+__device__ __forceinline__ typename Codec::Word codec_ldcs(const uint32_t * p)
+{
+    return __ldcs(reinterpret_cast<const typename Codec::Word *>(p));
+}
+template <class Codec>
+__device__ __forceinline__ typename Codec::Word codec_ldg(const uint32_t * p)
+{
+    return __ldg(reinterpret_cast<const typename Codec::Word *>(p));
+}
 
 }  // namespace truss

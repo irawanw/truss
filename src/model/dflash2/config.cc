@@ -26,7 +26,8 @@ Config Config::from_gguf(const gguf::File & f)
 {
     Config c;
     c.arch = f.get_string("general.architecture");
-    if (c.arch != "dflash") throw std::runtime_error("dflash2 config: architecture is " + c.arch + ", not dflash");
+    if (c.arch != "dflash" && c.arch != "dflash2")
+        throw std::runtime_error("dflash2 config: architecture is " + c.arch + ", not dflash or dflash2");
     const Keys k{ c.arch + ".", f };
 
     c.n_layer = k.i("block_count");

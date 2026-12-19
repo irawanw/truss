@@ -8,6 +8,7 @@
 // usage: tk-parity-kl <model.gguf> <base.logits> [chunks=8] [first chunk=0] [q8|fp16] [step=0] [usage|-] [cpu dir|-]
 //   step > 0: the first half of each chunk as one prompt, then the scored half in runs of `step` tokens (<= 32: the
 //   decode path, with expert fetch, the ring and the CPU tier); usage / cpu dir as engine::Options.
+// TRUSS_EXPERT_OVERLAY=<experts.gguf>: read that overlay over the model first, as truss_c does.
 // TRUSS_KL_MAKE_BASE=<tokens.i32> writes <base.logits> from this engine's own log probs instead (a self-reference:
 // chunk ch = tokens [ch * n_ctx, (ch + 1) * n_ctx), n_ctx from TRUSS_KL_CTX, default 2048).
 #include "core/cuda_check.h"
@@ -82,6 +83,7 @@ int main(int argc, char ** argv)
     }
     try {
         const char * make = std::getenv("TRUSS_KL_MAKE_BASE");
+        const char * overlay = std::getenv("TRUSS_EXPERT_OVERLAY");   // the PAW K4 experts, as the C API reads them
         std::ifstream in;
         std::ofstream out;
         char magic[8];
@@ -95,7 +97,11 @@ int main(int argc, char ** argv)
             n_ctx = std::getenv("TRUSS_KL_CTX") ? std::atoi(std::getenv("TRUSS_KL_CTX")) : 2048;
             n_chunk = std::min<int>(tokens.size() / n_ctx, argc > 3 ? std::atoi(argv[3]) : 8);
             tokens.resize((size_t) n_chunk * n_ctx);
-            n_vocab = engine::open_family(*gguf::File::open(argv[1]), {})->n_vocab();
+            {
+                const auto f = gguf::File::open(argv[1]);
+                if (overlay) f->overlay_list(overlay);
+                n_vocab = engine::open_family(*f, {})->n_vocab();
+            }
             out.open(argv[2], std::ios::binary);
             out.write("_logits_", 8);
             out.write((char *) &n_ctx, 4), out.write((char *) &n_vocab, 4), out.write((char *) &n_chunk, 4);
@@ -117,6 +123,7 @@ int main(int argc, char ** argv)
         std::printf("base: n_ctx %d, n_vocab %d, %d chunks in file, scoring %d\n", n_ctx, n_vocab, n_chunk, chunks);
 
         const auto file = gguf::File::open(argv[1]);
+        if (overlay) file->overlay_list(overlay);   // a comma list adds more files
         const auto fam = engine::open_family(*file, {});
         // exllamav3 pads the head to a multiple of 128: the base rows keep their stride (nv), the padded tail is not scored
         const int pad = n_vocab - fam->n_vocab();
