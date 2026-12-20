@@ -103,7 +103,7 @@ __global__ void td_out(List L)
 
 // Shared memory of one gemv block: the A stage (n rows, padded stride) or the k-split reduction, whichever is larger,
 // then one float per row (sum_k x, the codec's bias term).
-// The reduce needs 8*NB rows (its row is 8h + q2), not TD_MAX_N, so n<=8 uses half the shared memory it used to.
+// The reduce holds red_rows(n) rows per warp: n rounded up to whole halves of 8, which can be fewer than 8 * NB.
 __host__ __device__ constexpr int a_stride(int k_slices) { return k_slices * 8 + 4; }
 __host__ __device__ constexpr int red_rows(int n) { return (n + 7) / 8 * 8; }
 inline size_t sx_word(int n, int k_slices, bool direct)   // where the n row sums of A start, in words
@@ -246,13 +246,15 @@ __device__ __forceinline__ void td_item(const List & L, int item)
 #pragma unroll
         for (int t = 0; t < G::WNT; ++t)
 #pragma unroll
-            for (int h = 0; h < NB; ++h)
+            for (int h = 0; h < NB; ++h) {
+                if (8 * h >= nr) break;   // 17..24 rows: the fourth half has no rows and no place in red
 #pragma unroll
                 for (int f = 0; f < 2; ++f) {
                     const int col = t * 16 + f * 8 + g;
                     red[((size_t) warp * nr + 8 * h + q2 + 0) * G::COLS + col] = acc[t][h][f].x;
                     red[((size_t) warp * nr + 8 * h + q2 + 1) * G::COLS + col] = acc[t][h][f].y;
                 }
+            }
     }
     __syncthreads();
     float * out = P.P + (size_t) kp * L.n * P.rows + group * G::COLS;

@@ -120,7 +120,7 @@ ported llama-paw's `paw-x3.cu` (MIT, exllamav3 lineage). The MIT notice of the o
 
 | what | where |
 |---|---|
-| `trellis_dense_test` | real PAW-27B-X3.1 matrices (K3.5 and K3): the decode path vs an fp64 reference, the columns 1..16 bit-identical to n = 1, the prompt path vs the decode path |
+| `trellis_dense_test` | real PAW-27B-X3.1 matrices (K3.5 and K3): the decode path vs an fp64 reference, every call width n = 1..32 bit-identical to n = 1 with nothing written past row n, the prompt path vs the decode path |
 | `tk-bench-trellis-dense` | the same 9 shape groups as tqLLM's `x3_window_bench`, graph-timed at n = 1/4/8/16, for a same-session A/B against tqLLM's X3_STATUS "Phase T1/T2" numbers |
 
 Both tools use `cudaGraphInstantiateWithFlags`: the legacy three-argument `cudaGraphInstantiate` segfaults in libcuda

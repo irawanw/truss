@@ -8,11 +8,16 @@ from fastapi import HTTPException
 from server.chat import Chat
 from server.batch import Batcher
 from server.vision import Tower
-from server.truss_ctypes import Model
+from server.truss_ctypes import Model, TrussError
 from server.engine_debug import EngineDebug
 from server.generate import EngineGenerate
 from server.seq import FairGate, Slot, lcp, prefix_len
 from server.words import WORD_REPEAT, filler_seqs, word_classes
+
+
+# errors after which a CUDA context answers no further call (CUDA's own texts)
+GPU_LOST = ("illegal memory access", "illegal address", "illegal instruction", "misaligned address",
+            "invalid program counter", "unspecified launch failure", "uncorrectable ECC", "device is lost")
 
 
 class Engine(EngineGenerate, EngineDebug):
@@ -153,16 +158,23 @@ class Engine(EngineGenerate, EngineDebug):
                 self.log(f"truss: option {name} = {value}")
             except Exception as e:   # a bad name or value must not fail the request it lands in
                 self.log(f"truss: option {name} = {value} refused: {e}")
-        if self.engine_slots:
-            out = getattr(self.model, fn.__name__ + "_s")(slot.idx, *args)
-            slot.pos = self.model.position_s(slot.idx)
-            return out
         try:
+            if self.engine_slots:
+                out = getattr(self.model, fn.__name__ + "_s")(slot.idx, *args)
+                slot.pos = self.model.position_s(slot.idx)
+                return out
             with self.lock:
                 self.model.select(slot.idx)
                 out = fn(*args)
                 slot.pos = self.model.position
                 return out
+        except TrussError as e:
+            if any(x in str(e) for x in GPU_LOST):   # no later call can work: exit, the supervisor (pm2) restarts us
+                self.log(f"truss serve: the GPU context is lost, exiting: {e}")
+                t = threading.Timer(2.0, os._exit, (1,))   # time to send this request its error
+                t.daemon = True
+                t.start()
+            raise
         except TimeoutError as e:
             raise HTTPException(503, str(e))
 

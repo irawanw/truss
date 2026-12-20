@@ -169,17 +169,22 @@ int main(int argc, char ** argv)
         TRUSS_CUDA(cudaMemcpy(y1.data(), dy, out * sizeof(float), cudaMemcpyDeviceToHost));
         check(rel_err(y1, ref) < 5e-3, (name + ": decode n=1 vs fp64").c_str(), rel_err(y1, ref), 5e-3);
 
-        // the columns 1..32 bit-identical to n = 1 (32 crosses into the NB=4 path)
-        std::vector<float> y32(32 * out);
-        TRUSS_CUDA(cudaMemset(dy, 0xff, (size_t) 32 * out * sizeof(float)));
-        lin.lin(w, dx, 32, dy);
-        TRUSS_CUDA(cudaStreamSynchronize(s));
-        TRUSS_CUDA(cudaMemcpy(y32.data(), dy, 32 * out * sizeof(float), cudaMemcpyDeviceToHost));
-        bool same = true;
-        for (int t = 0; t < 32; ++t)
-            for (int o = 0; o < out; ++o)
-                if (memcmp(&y32[(size_t) t * out + o], &y1[o], sizeof(float)) != 0) same = false;
-        check(same, (name + ": columns 1..32 bit-identical to n=1").c_str(), same ? 0 : 1, 0);
+        // every call width n = 1..32 (each batch-half count and every partly filled half): all n columns bit-identical
+        // to n = 1, nothing written past them
+        std::vector<float> yn(32 * out);
+        int bad_n = 0;
+        for (int n = 1; n <= 32; ++n) {
+            TRUSS_CUDA(cudaMemset(dy, 0xff, (size_t) 32 * out * sizeof(float)));
+            lin.lin(w, dx, n, dy);
+            TRUSS_CUDA(cudaStreamSynchronize(s));
+            TRUSS_CUDA(cudaMemcpy(yn.data(), dy, 32 * out * sizeof(float), cudaMemcpyDeviceToHost));
+            bool same = true;
+            for (int t = 0; t < n; ++t) same = same && !memcmp(&yn[(size_t) t * out], y1.data(), out * sizeof(float));
+            const unsigned char * rest = reinterpret_cast<const unsigned char *>(yn.data() + (size_t) n * out);
+            for (size_t b = 0; b < (size_t) (32 - n) * out * sizeof(float); ++b) same = same && rest[b] == 0xff;
+            if (!same) printf("    n = %d differs\n", n), ++bad_n;
+        }
+        check(bad_n == 0, (name + ": every n in 1..32 bit-identical to n=1").c_str(), bad_n, 0);
 
         // the prompt path: 64 rows (reconstruct + GEMM; above the window's 32)
         const int rows = 64;

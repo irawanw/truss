@@ -246,7 +246,8 @@ script sends a background warm-up request once `/health` answers.
 **Context full.** A prompt of n_ctx tokens or more gets llama-server's 400 before any response starts
 (`exceed_context_size_error`, "the request exceeds the available context size, try increasing it", with
 `n_prompt_tokens` and `n_ctx`); omp matches that message and compacts. An engine error after the stream started is
-sent as an SSE `{"error": ...}` event and the stream ends with `[DONE]`. Before, the engine's
+sent as an SSE `{"error": ...}` event and the stream ends with `[DONE]`. When the error means the CUDA context is lost
+(`GPU_LOST` in `server/engine.py`), the server exits 2 s later, so that pm2 starts a working one. Before, the engine's
 `exceeds n_ctx` error was raised inside the started stream (ASGI "response already started"): omp saw a dead stream,
 retried, and 46 requests failed this way. With `stream_options.include_usage` the stream ends with a usage chunk
 (`choices: []`, prompt/completion/total tokens) as OpenAI and llama-server send; omp sizes its context bar and
