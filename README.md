@@ -130,7 +130,8 @@ below. TRUSS puts them into one engine, changes them to fit its formats and layo
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the files with ported code and their licenses. Thank you to
 everyone below.
 
-- **[tqLLM](https://github.com/turbo-tan/tqllm)** (David Y. Tan, turbo-tan, Apache-2.0): the dense trellis GEMV, the
+- **[tqLLM](https://github.com/turbo-tan/tqllm)** by David Y. Tan (turbo-tan, [@coffeecup2020](https://x.com/coffeecup2020),
+  [tqllm.com](https://tqllm.com); Copyright 2026 David Y. Tan, Apache-2.0): the dense trellis GEMV, the
   trellis reconstruct (fp16 and int8) and the int8 prompt GEMM are ports of its kernels; also the exact-attention rule for
   drafts and the retrieval-draft idea.
 - **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart and contributors, Apache-2.0): the plain8 GEMM and

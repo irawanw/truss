@@ -28,6 +28,28 @@ tok/s** prefill on 7K-44K token prompts in a coding agent. The full 262,144-toke
 
 _If this model is useful to you, support the work by following [@nawariokra](https://x.com/nawariokra) on X, or buy me a coffee on [Ko-fi](https://ko-fi.com/lackonendes)._
 
+## Demos
+
+Three web pages written by Muse Glimmer 1.5 30B, running the 4.0 bpw pack on TRUSS with one RTX 3090 and a coding agent.
+
+**Pagoda garden (voxels)**
+
+<video controls muted playsinline preload="metadata" width="100%" src="https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/pagoda_muse_glimmer.mp4"></video>
+
+[Open the video](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/pagoda_muse_glimmer.mp4)
+
+**Eiffel Tower at night (voxels)**
+
+<video controls muted playsinline preload="metadata" width="100%" src="https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/eiffel_muse_glimmer.mp4"></video>
+
+[Open the video](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/eiffel_muse_glimmer.mp4)
+
+**Rocket launch**
+
+<video controls muted playsinline preload="metadata" width="100%" src="https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/rocket_muse_glimmer.mp4"></video>
+
+[Open the video](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF/resolve/main/assets/rocket_muse_glimmer.mp4)
+
 ## Files
 
 One pack plus, optionally, the drafter. The same drafter works with every pack.
@@ -98,7 +120,8 @@ troubleshooting: [SERVING.md](SERVING.md).
 TRUSS's kernels are ported from, or built on, the open engines below; the repo's
 [THIRD_PARTY_NOTICES.md](https://github.com/irawanw/truss/blob/main/THIRD_PARTY_NOTICES.md) lists the files and licenses.
 
-- **[tqLLM](https://github.com/turbo-tan/tqllm)** (David Y. Tan, turbo-tan, Apache-2.0): the dense trellis GEMV, the
+- **[tqLLM](https://github.com/turbo-tan/tqllm)** by David Y. Tan (turbo-tan, [@coffeecup2020](https://x.com/coffeecup2020),
+  [tqllm.com](https://tqllm.com); Copyright 2026 David Y. Tan, Apache-2.0): the dense trellis GEMV, the
   trellis reconstruct (fp16 and int8) and the int8 prompt GEMM are ports of its kernels; also the exact-attention rule for
   drafts and the retrieval-draft idea.
 - **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart and contributors, Apache-2.0): the plain8 GEMM and

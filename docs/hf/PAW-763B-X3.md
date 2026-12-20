@@ -97,7 +97,8 @@ their licenses.
   ([arXiv 2406.11235](https://arxiv.org/abs/2406.11235)): the trellis weight codec behind "X3".
 - **[DeepInfer](https://github.com/deepseek-ai/DeepInfer)** (DeepSeek, Apache-2.0): the reference for the model's
   architecture, e.g. YaRN only on the compressed layers.
-- **[tqLLM](https://github.com/turbo-tan/tqllm)** (David Y. Tan, turbo-tan, Apache-2.0): the dense trellis GEMV and
+- **[tqLLM](https://github.com/turbo-tan/tqllm)** by David Y. Tan (turbo-tan, [@coffeecup2020](https://x.com/coffeecup2020),
+  [tqllm.com](https://tqllm.com); Copyright 2026 David Y. Tan, Apache-2.0): the dense trellis GEMV and
   reconstruct kernels in TRUSS are ports of its kernels; also the retrieval-draft idea.
 - **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart and contributors, Apache-2.0): TRUSS has ports of its
   GEMM, routing and prefill kernels; also exact DSpark speculation and pipelined prompt reading.
