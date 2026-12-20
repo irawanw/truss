@@ -1,7 +1,8 @@
 # TRUSS (trellis-kernel)
 
-Our own inference engine for **trellis-quantized MoE models on one or two RTX 3090s** (Ampere, sm_86), served through
-an OpenAI-compatible API. Two models run on it today:
+An inference engine, built on kernels ported from other open engines ([credits](#credits)), for **trellis-quantized MoE models on one or two RTX 3090s** (Ampere, sm_86), served through
+an OpenAI-compatible API. It also runs dense models: **[PAW-30B-X3.2](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF)**
+(Muse Glimmer 1.5 30B, one RTX 3090, 262,144 tokens of context). The mixture-of-experts models:
 **[PAW-763B-X3.1](https://huggingface.co/lackonendes/PAW-763B-X3.1)** (DeepSeek-V4.1-Flash-1017, 763B parameters, all 384
 experts, image input, two RTX 3090s) and **[PAW-125B-FLASH-NEXT-X3.1](https://huggingface.co/lackonendes/PAW-125B-FLASH-NEXT-X3.1)** (Qwen3.8 Flash-Next, 125B).
 
@@ -9,6 +10,21 @@ _If this model is useful to you, support the work by following [@nawariokra](htt
 
 <a href="https://ko-fi.com/F4P3296XP7"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="32"></a>
 
+
+## PAW-30B-X3.2: Muse Glimmer 1.5 30B on one RTX 3090 (2026-12-20)
+
+**[lackonendes/PAW-30B-X3.2-GGUF](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF)**: four packs of
+Muse-Glimmer-1.5-30B (text only) plus its DFlash2 drafter. One card, 275 W power limit, 262,144 tokens of context in 22.4 GB.
+
+| pack | size | KL vs BF16, WikiText-2 (fp16 / int8 prefill) | plain decode | with the drafter: reasoning / chat / code |
+|---|---:|---:|---:|---:|
+| 4.0 bpw | 15.46 GB | 0.0105 / 0.0134 | 40.4 tok/s | 145.5 / 103.3 / 100.8 tok/s |
+| 3.5 bpw | 13.89 GB | 0.0208 / 0.0237 | 39.1 tok/s | 141.3 / 117.3 / 99.4 tok/s |
+| 3.0 bpw | 12.31 GB | 0.0421 / 0.0450 | 42.1 tok/s | 163.5 / 115.1 / 85.0 tok/s |
+| 2.5 bpw | 10.74 GB | 0.0821 / 0.0849 | 41.4 tok/s | 148.7 / 114.3 / 116.2 tok/s |
+
+Prefill is 1,430-1,590 tok/s on 7K-44K token agent prompts. How to run it: [docs/SERVING-MUSE.md](docs/SERVING-MUSE.md);
+model card: [docs/hf/PAW-30B-X3.2.md](docs/hf/PAW-30B-X3.2.md).
 
 ## PAW-763B-X3.1: all 384 experts and image input (2026-10-25)
 
@@ -109,39 +125,38 @@ Tests and benchmarks: [docs/reference/tests-tools.md](docs/reference/tests-tools
 
 ## Credits
 
-TRUSS is an independent, from-scratch implementation (no shared code, no fork), but these projects shaped how it's
-built. Thank you to everyone below; their work is what we measured against and learned from.
+TRUSS's kernels are not original work: they are ported from, or built on, the kernels and designs of the open engines
+below. TRUSS puts them into one engine, changes them to fit its formats and layouts, and tunes them for the RTX 3090.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the files with ported code and their licenses. Thank you to
+everyone below.
 
-- **[Strata](https://github.com/Niko1221/Strata)** (Niko1221, MIT) is where the serving architecture comes
-  from. Running a 125B MoE on one consumer GPU means most experts can't live in VRAM, and Strata's answer —
-  keep the hot experts on the GPU, compute the rest on the CPU from RAM, hand off between them through a
-  flag in pinned memory instead of a blocking copy, and recover the lost speed with speculative decoding —
-  is the shape TRUSS's engine follows and the bar its benchmarks are measured against. The specific
-  techniques (CPU-resident experts, the async doorbell handoff, adaptive/usage-ranked residency, an int8 KV
-  layout, accepting speculative drafts row-by-row) were studied from Strata's engine and reimplemented here
-  independently, not copied: see `docs/06-truss.md` and `docs/reference/` for what each piece does in TRUSS
-  and how it differs. **[mmnga/Strata](https://github.com/mmnga/Strata)**'s DeepSeek port was our cross-check for the
-  DeepSeek-V4.1 tensor names and metadata keys, and **[PolyStrata](https://github.com/VecSzn/PolyStrata)** (VecSzn)
-  for the tensor-core attention pattern.
-- **[ExLlamaV3](https://github.com/turboderp-org/exllamav3)** (turboderp, MIT) is where the weight codec
-  comes from. Its EXL3 format (a QTIP-style trellis/Viterbi quantizer) is the basis for the X3 / X3.1
-  codec that compresses this model's experts to 2-3 bits/weight on GPU; TRUSS's decode kernels and its
-  encoder's refit/drift step port that design (`docs/reference/kernels-trellis-moe.md`,
-  `docs/reference/formats-core.md`). The underlying method is **QTIP**
-  ([arXiv 2406.11235](https://arxiv.org/abs/2406.11235)).
-- **[DeepInfer](https://github.com/deepseek-ai/DeepInfer)** (DeepSeek, Apache-2.0): the reference for the
-  DeepSeek-V4.1 architecture details (YaRN only on the compressed layers; its lazy hyper-connection post step is on our plan).
-- **[tqLLM](https://github.com/turbo-tan/tqllm)** (turbo-tan, Apache-2.0): the trellis GEMV kernel family that
-  reaches Q8 speed, and the retrieval-draft and trellis-to-int8 prefill ideas on our plan.
-- **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart): exact DSpark speculation, the q4 draft head, and
-  pipelined prompt reading.
-- **[Maya](https://github.com/mw00/project-maya)** (mw00): large prompt chunks, experts borrowing VRAM during prompts,
-  and the long-prompt skip that our tail prefill is compared with.
+- **[tqLLM](https://github.com/turbo-tan/tqllm)** (David Y. Tan, turbo-tan, Apache-2.0): the dense trellis GEMV, the
+  trellis reconstruct (fp16 and int8) and the int8 prompt GEMM are ports of its kernels; also the exact-attention rule for
+  drafts and the retrieval-draft idea.
+- **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart and contributors, Apache-2.0): the plain8 GEMM and
+  GEMV, expert planning and top-k routing, and parts of the sparse-attention and gated-delta prefill kernels are ports of
+  its kernels; also exact DSpark speculation, the q4 draft head and pipelined prompt reading.
+- **[ExLlamaV3](https://github.com/turboderp-org/exllamav3)** (turboderp, MIT) and the **QTIP** paper
+  ([arXiv 2406.11235](https://arxiv.org/abs/2406.11235)): the EXL3 trellis codec behind X3 / X3.1 / X3.2, its decode
+  primitives and its encoder.
+- **[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp)** (the ggml authors, MIT): the GGUF format, the Q8_0 and
+  K-quant layouts, and the CUDA backend our first trellis kernels were written in.
+- **[Basalt](https://github.com/jesdga95/basalt)** (Jesús Gulfo, MIT): the Muse Glimmer tool-call parser is a port; also a
+  reference for the DFlash2 block drafter.
+- **[Strata](https://github.com/Niko1221/Strata)** (Niko1221 and contributors, MIT): the serving design: hot experts on
+  the GPU, the rest on the CPU, the doorbell handoff in pinned memory, usage-ranked residency, the int8 KV layout and
+  accepting drafts row by row.
+- **[mmnga/Strata](https://github.com/mmnga/Strata)** (MIT): the DeepSeek-V4.1 tensor names and metadata keys.
+- **[PolyStrata](https://github.com/VecSzn/PolyStrata)** (VecSzn): the tensor-core attention pattern.
+- **[Maya](https://github.com/mw00/project-maya)** (mw00, MIT): large prompt chunks, experts borrowing VRAM during
+  prompts, and the long-prompt skip.
+- **[DeepInfer](https://github.com/deepseek-ai/DeepInfer)** (DeepSeek, Apache-2.0): the DeepSeek-V4.1 architecture details.
 - **[sybil-solutions/dsv41-flash-offload](https://github.com/sybil-solutions/dsv41-flash-offload)** (MIT): staged-DMA
   prefill and FP16 GEMM for experts with many rows.
-- **[dsx](https://github.com/lxe/dsx)** (lxe): deferring low-rank CPU experts by one layer.
-- **[Xolotl](https://github.com/Indras-Mirror/Xolotl)** (Indras-Mirror): moving the draft model off the card during long
-  prompts, and learning experts per conversation (ideas we studied).
+- **[dsx](https://github.com/lxe/dsx)** (lxe, MIT): deferring low-rank CPU experts by one layer, and reading the coldest
+  experts from disk with O_DIRECT.
+- **[Xolotl](https://github.com/Indras-Mirror/Xolotl)** (Indras-Mirror, MIT): moving the draft model off the card during
+  long prompts, and learning experts per conversation.
 - **[DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017)** (DeepSeek, MIT): the
   model itself.
 

@@ -13,11 +13,14 @@ tags:
 
 # PAW-763B-X3
 
-_If this model is useful to you, support the work by following [@nawariokra](https://x.com/nawariokra) on X._
+_If this model is useful to you, support the work by following [@nawariokra](https://x.com/nawariokra) on X, or buy me a coffee on [Ko-fi](https://ko-fi.com/lackonendes)._
+
+<a href="https://ko-fi.com/F4P3296XP7"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="32"></a>
+
 
 **[`deepseek-ai/DeepSeek-V4.1-Flash-1017`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) (763B parameters,
-counting its n-gram tables) on two 24 GB GPUs plus CPU, with the full 262,144-token context.** It runs on our own engine
-[TRUSS](https://github.com/irawanw/truss). Stock llama.cpp cannot read these files.
+counting its n-gram tables) on two 24 GB GPUs plus CPU, with the full 262,144-token context.** It runs on the
+[TRUSS](https://github.com/irawanw/truss) engine. Stock llama.cpp cannot read these files.
 
 | | |
 |---|---|
@@ -82,8 +85,10 @@ top-p 1.0, min-p 0.05.
 
 ## Credits
 
-TRUSS and this pack stand on other people's open work. TRUSS is its own implementation, but these projects gave us the
-ideas and the numbers to beat:
+TRUSS and this pack stand on other people's open work. TRUSS's kernels are not original
+work: they are ported from, or built on, the kernels and designs of the open engines below. The TRUSS repo's
+[THIRD_PARTY_NOTICES.md](https://github.com/irawanw/truss/blob/main/THIRD_PARTY_NOTICES.md) lists the ported files and
+their licenses.
 
 - **[Strata](https://github.com/Niko1221/Strata)** (Niko1221, MIT): the serving design: hot experts on the GPU, the rest
   on the CPU, a doorbell handoff in pinned memory, speculative decoding; and
@@ -92,8 +97,13 @@ ideas and the numbers to beat:
   ([arXiv 2406.11235](https://arxiv.org/abs/2406.11235)): the trellis weight codec behind "X3".
 - **[DeepInfer](https://github.com/deepseek-ai/DeepInfer)** (DeepSeek, Apache-2.0): the reference for the model's
   architecture, e.g. YaRN only on the compressed layers.
-- **[tqLLM](https://github.com/turbo-tan/tqllm)** (turbo-tan, Apache-2.0): trellis GEMV kernel and retrieval-draft ideas.
-- **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart): exact DSpark speculation and pipelined prompt reading.
+- **[tqLLM](https://github.com/turbo-tan/tqllm)** (David Y. Tan, turbo-tan, Apache-2.0): the dense trellis GEMV and
+  reconstruct kernels in TRUSS are ports of its kernels; also the retrieval-draft idea.
+- **[TensorFold](https://github.com/ashhart/TensorFold)** (ashhart and contributors, Apache-2.0): TRUSS has ports of its
+  GEMM, routing and prefill kernels; also exact DSpark speculation and pipelined prompt reading.
+- **[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp)** (the ggml authors, MIT): the GGUF format, the quant block
+  layouts, and the CUDA backend our first trellis kernels were written in.
+- **[Basalt](https://github.com/jesdga95/basalt)** (Jesús Gulfo, MIT): a reply parser in the TRUSS server is a port.
 - **[Maya](https://github.com/mw00/project-maya)** (mw00): large prompt chunks, experts borrowing VRAM during prompts,
   the long-prompt skip we compare our tail prefill with.
 - **[sybil-solutions/dsv41-flash-offload](https://github.com/sybil-solutions/dsv41-flash-offload)** (MIT): staged-DMA

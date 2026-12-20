@@ -1,6 +1,6 @@
 # TRUSS reference: every file, what it does, how to change it
 
-TRUSS is our own inference engine for trellis-quantized (PAW X3 / EXL3-style) MoE models on one RTX 3090. Target
+TRUSS is an inference engine, built on kernels ported from other open engines (the README's Credits), for trellis-quantized (PAW X3 / EXL3-style) MoE models on one RTX 3090. Target
 model today: **Qwen3.8 Flash-Next PAW X3.1** (`qwen4exp` architecture, 48 layers, 512 experts). This folder is the
 map of the code: for every source file it says what the file computes, its API (argument shapes and units), data
 layouts, numerics, invariants, which test proves it, what can be tuned (with the measured number behind each

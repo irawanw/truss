@@ -1,8 +1,9 @@
-# TRUSS: our own engine, one GPU, trellis on the hot path
+# TRUSS: one engine, one GPU, trellis on the hot path
 
 Written 2026-09-29. Numbers marked *(est.)* are arithmetic, not measurements.
 
-TRUSS is our own inference engine (own code base, no ggml runtime). Target models, in order:
+TRUSS is an inference engine with its own code base and no ggml runtime; its kernels are ported from or built on other
+open engines (README.md, Credits). Target models, in order:
 1. **Qwen3.8 Flash-Next PAW X3.1** (125B MoE, 48 layers = 36 GDN + 12 DSA attention, 512 experts, top-10) on
    **one 3090**, 256K context, MTP. Hardest case: it needs a cold tier. First and main target.
 2. **PAW X3.1 27B** (dense). All weights resident; exercises dense trellis + spec.
