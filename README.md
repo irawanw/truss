@@ -161,6 +161,11 @@ everyone below.
 - **[DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017)** (DeepSeek, MIT): the
   model itself.
 
+## License
+
+TRUSS is licensed under the [Apache License 2.0](LICENSE). Ported code keeps its authors' copyright and license: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses). Model files have their own licenses.
+
 ## Layout
 
 ```
