@@ -135,8 +135,9 @@ void expert_exact(const TrellisExpert & e, const float * xf, bool act16, double 
 }
 
 // ExpertPool (trellis path) on another expert shape vs fp64: y = sum w * down(swiglu_clamped(gate x, up x)) with
-// the fp16 activations the GPU uses; DeepSeek-V4.1 is 5120 x 2304 with clamp 10 (inputs scaled so it is hit)
-bool pool_shape(int dm, int dff, float limit, int threads, std::mt19937 & g)
+// the fp16 activations the GPU uses; DeepSeek-V4.1 is 5120 x 2304 with clamp 10 (inputs scaled so it is hit).
+// relu > 0: two-matrix experts, down((relu tanh(max(gate x, 0) / relu))^2); clamped then counts values over relu / 2
+bool pool_shape(int dm, int dff, float limit, float relu, int threads, std::mt19937 & g)
 {
     const int n_exp = 2, R = 3;
     std::vector<std::vector<uint32_t>> bufs;
@@ -155,14 +156,15 @@ bool pool_shape(int dm, int dff, float limit, int threads, std::mt19937 & g)
     bufs.reserve(3 * n_exp), sc.reserve(6 * n_exp);
     for (int e = 0; e < n_exp; ++e) {
         const int K = e ? 25 : 2;
-        ex[e].gate = mat(K, dm, dff), ex[e].up = mat(K, dm, dff), ex[e].down = mat(K, dff, dm);
+        ex[e].gate = mat(K, dm, dff), ex[e].down = mat(K, dff, dm);
+        if (relu == 0.f) ex[e].up = mat(K, dm, dff);
     }
     std::vector<float> x((size_t) R * dm), y((size_t) R * dm, 0.f);
     for (auto & v : x) v = 30.f * nd(g);
     std::vector<Slot> slots;
     for (int r = 0; r < R; ++r)
         for (int e = 0; e < n_exp; ++e) slots.push_back({ r, nullptr, 0.3f + 0.2f * e, &ex[e] });
-    ExpertPool pool(threads, dm, dff, limit);
+    ExpertPool pool(threads, dm, dff, limit, relu);
     pool.run(x.data(), R, slots, y.data());
     double num = 0, den = 0;
     long clamped = 0;
@@ -173,9 +175,15 @@ bool pool_shape(int dm, int dff, float limit, int threads, std::mt19937 & g)
             std::vector<double> xd(x.begin() + (size_t) r * dm, x.begin() + (size_t) (r + 1) * dm), gg(dff), uu(dff),
                 o(dm);
             proj_exact(s.t->gate, xd.data(), true, gg.data());
-            proj_exact(s.t->up, xd.data(), true, uu.data());
+            if (relu == 0.f) proj_exact(s.t->up, xd.data(), true, uu.data());
             for (int j = 0; j < dff; ++j) {
                 double a = gg[j], b = uu[j];
+                if (relu > 0) {
+                    clamped += a > relu / 2;
+                    a = a > 0 ? relu * std::tanh(a / relu) : 0.0;
+                    gg[j] = a * a;
+                    continue;
+                }
                 if (limit > 0) {
                     clamped += a > limit || std::fabs(b) > limit;
                     a = std::min(a, (double) limit), b = std::min(std::max(b, -(double) limit), (double) limit);
@@ -193,7 +201,7 @@ bool pool_shape(int dm, int dff, float limit, int threads, std::mt19937 & g)
     const double rel = std::sqrt(num / std::max(den, 1e-300));
     const bool ok = rel < 5e-3;
     std::printf("pool %d x %d clamp %.0f: rel err %.2e vs fp64 (fp16 activations), %ld of %d gate/up pairs clamped  %s\n",
-                dm, dff, limit, rel, clamped, R * n_exp * dff, ok ? "ok" : "FAIL");
+                dm, dff, limit + relu, rel, clamped, R * n_exp * dff, ok ? "ok" : "FAIL");
     return ok;
 }
 
@@ -255,7 +263,8 @@ int main(int argc, char ** argv)
                     truss::formats::k_bits(K), bad, bad ? "FAIL" : "ok");
     }
 
-    ok &= pool_shape(5120, 2304, 10.f, threads, g);   // DeepSeek-V4.1 (moe::DsV41)
+    ok &= pool_shape(5120, 2304, 10.f, 0.f, threads, g);   // DeepSeek-V4.1 (moe::DsV41)
+    ok &= pool_shape(768, 4096, 0.f, 16.f, threads, g);    // NemoChonk Nano (moe::Latent768)
 
     // speed: N experts of random K-bit tiles (the bytes are what matters; values are random)
     const int n_exp = 256;   // 256 x 1.6-6.6 MB > 128 MB L3

@@ -66,6 +66,8 @@ add_library(truss_models STATIC
   src/model/dense_hybrid/weights.cc
   src/model/muse_glimmer/config.cc
   src/model/muse_glimmer/weights.cc
+  src/model/nemochonk/config.cc
+  src/model/nemochonk/weights.cc
   src/model/dflash2/config.cc
   src/model/dflash2/weights.cc)
 target_link_libraries(truss_models PUBLIC truss_formats truss_reference)
@@ -101,6 +103,9 @@ add_library(truss_engine STATIC
   src/blocks/shortconv.cu
   src/blocks/attn_gqa.cu
   src/blocks/attn_gated_gqa.cu
+  src/blocks/attn_shared_kv.cu
+  src/blocks/gdp.cu
+  src/blocks/moe_latent.cu
   src/blocks/attn_ds41.cu
   src/blocks/engram.cu
   src/runtime/cold_keep.cc
@@ -128,6 +133,8 @@ add_library(truss_engine STATIC
   src/model/dense_hybrid/model.cu
   src/model/dense_hybrid/mtp.cu
   src/model/muse_glimmer/model.cu
+  src/model/nemochonk/model.cu
+  src/model/nemochonk/mtp.cu
   src/model/dflash2/kernels.cu
   src/model/dflash2/drafter.cu
   src/model/dflash2/block_drafter.cu
@@ -163,6 +170,7 @@ add_library(truss_kernels STATIC
   src/kernels/moe/inst/moe_prefill_lfm2.cu
   src/kernels/moe/inst/moe_prefill_dsv41.cu
   src/kernels/moe/inst/moe_prefill_dspark.cu
+  src/kernels/moe/inst/moe_prefill_latent768.cu
   src/kernels/moe/inst/moe_prefill_q4lite.cu   # X3.2 build split: one shape instantiation per TU (see moe_prefill.cu bottom)
   src/kernels/dense/int8_gemm.cu
   src/kernels/dense/q8_gemm.cu
@@ -194,6 +202,9 @@ add_library(truss_kernels STATIC
   src/kernels/conv/short_conv.cu
   src/kernels/attn/gqa.cu
   src/kernels/attn/gated_gqa.cu
+  src/kernels/attn/shared_kv.cu
+  src/kernels/gdp/gdp.cu
+  src/kernels/wide/wide_residual.cu
   src/kernels/head/softcap.cu
   src/kernels/ple/ple_prefill.cu
   src/kernels/sampling/argmax.cu
@@ -216,6 +227,9 @@ endif()
 
 add_executable(moe_prefill_test tests/unit/moe_prefill_test.cu)
 target_link_libraries(moe_prefill_test PRIVATE truss_kernels)
+add_executable(moe_prefill_latent_test tests/unit/moe_prefill_test.cu)
+target_compile_definitions(moe_prefill_latent_test PRIVATE TRUSS_TEST_SHAPE=Latent768)
+target_link_libraries(moe_prefill_latent_test PRIVATE truss_kernels)
 
 add_executable(cpu_expert_test tests/unit/cpu_expert_test.cc)
 target_compile_options(cpu_expert_test PRIVATE -O2 -mavx2 -mfma -mf16c)
@@ -286,6 +300,8 @@ target_link_libraries(codec_v2one_test PRIVATE truss_encode)
 add_executable(qwen4exp_parity tests/layer/qwen4exp_parity.cu)
 target_include_directories(qwen4exp_parity PRIVATE .)
 target_link_libraries(qwen4exp_parity PRIVATE truss_models truss_kernels)
+add_executable(residual_parity tests/layer/residual_parity.cu)   # any family against saved residuals and logits
+target_link_libraries(residual_parity PRIVATE truss_engine)
 add_executable(ds41_stage_dump tests/layer/ds41_stage_dump.cu)
 target_include_directories(ds41_stage_dump PRIVATE .)
 target_link_libraries(ds41_stage_dump PRIVATE truss_engine)
@@ -391,6 +407,8 @@ target_link_libraries(engine_golden PRIVATE truss)
 # LFM2 ops: dense GQA attention; RMSNorm, short conv, sigmoid router (fp64 references)
 add_executable(gqa_attn_test tests/unit/gqa_attn_test.cu)
 target_link_libraries(gqa_attn_test PRIVATE truss_kernels truss_core)
+add_executable(wide_mixers_test tests/unit/wide_mixers_test.cu)   # wide residual, gated delta product, shared-KV attention vs fp64
+target_link_libraries(wide_mixers_test PRIVATE truss_kernels truss_core)
 add_executable(gated_gqa_test tests/unit/gated_gqa_test.cu)   # Muse Glimmer: gated GQA, ring window, fp64 reference
 target_link_libraries(gated_gqa_test PRIVATE truss_kernels truss_core OpenMP::OpenMP_CXX)
 target_compile_options(gated_gqa_test PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)

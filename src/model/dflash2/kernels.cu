@@ -1,5 +1,7 @@
 #include "model/dflash2/kernels.h"
 
+#include <algorithm>
+
 #include <cstdint>
 
 namespace truss::dflash2 {
@@ -489,6 +491,93 @@ __global__ void gather_taps_kernel(const float * __restrict__ taps, half * __res
     const float * src = taps + ((size_t) tap * tap_rows + r0 + row) * d;
     half * dst = out + ((size_t) row * nt + tap) * d;
     for (int i = c; i < d; i += blockDim.x) dst[i] = __float2half_rn(src[i]);
+}
+
+namespace {
+constexpr int PIECE = 128, HD = 128;   // cells of a piece, head dim (4 values per lane)
+struct WideBlock { int T, pos0, H, HKV, first, pieces, window, ring; };
+
+__global__ void wide_attend_kernel(const half * __restrict__ q, const half * __restrict__ kc, const half * __restrict__ vc,
+                                   WideBlock a, float * __restrict__ pm, float * __restrict__ pl, float * __restrict__ po)
+{
+    const int kv = blockIdx.x, row = blockIdx.y, z = blockIdx.z, lane = threadIdx.x, head = kv * blockDim.y + threadIdx.y;
+    const size_t slot = ((size_t) head * a.T + row) * a.pieces + z;
+    const int at = (a.first + z) * PIECE, lo = a.window ? max(0, a.pos0 + row + 1 - a.window) : 0;
+    const int from = max(lo, at), to = min(a.pos0 + a.T, at + PIECE);
+    if (from >= to) {
+        if (lane == 0) pm[slot] = -INFINITY, pl[slot] = 0.f;
+        return;
+    }
+    const float scale = 1.f / sqrtf((float) HD);
+    float qv[4], acc[4] = {}, top = -INFINITY, mass = 0.f;
+    const half * qp = q + ((size_t) row * a.H + head) * HD + 4 * lane;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) qv[j] = __half2float(qp[j]) * scale;
+    for (int c = from; c < to; c += 4) {
+        float score[4], val[4][4];
+#pragma unroll
+        for (int u = 0; u < 4; ++u) {
+            const bool live = c + u < to;
+            const size_t cell = ((size_t) ((live ? c + u : from) % a.ring) * a.HKV + kv) * HD + 4 * lane;
+            float dot = 0.f;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) dot = fmaf(qv[j], __half2float(kc[cell + j]), dot), val[u][j] = __half2float(vc[cell + j]);
+            dot = warp_sum(dot);
+            score[u] = live ? dot : -INFINITY;
+        }
+        const float peak = fmaxf(fmaxf(top, fmaxf(score[0], score[1])), fmaxf(score[2], score[3]));
+        const float keep = top == -INFINITY ? 0.f : __expf(top - peak);
+        mass *= keep;
+#pragma unroll
+        for (int j = 0; j < 4; ++j) acc[j] *= keep;
+#pragma unroll
+        for (int u = 0; u < 4; ++u) {
+            const float w = score[u] == -INFINITY ? 0.f : __expf(score[u] - peak);
+            mass += w;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) acc[j] = fmaf(w, val[u][j], acc[j]);
+        }
+        top = peak;
+    }
+    if (lane == 0) pm[slot] = top, pl[slot] = mass;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) po[slot * HD + 4 * lane + j] = acc[j];
+}
+
+__global__ void wide_merge_kernel(const float * __restrict__ pm, const float * __restrict__ pl, const float * __restrict__ po,
+                                  WideBlock a, half * __restrict__ out)
+{
+    const int head = blockIdx.x, row = blockIdx.y, lane = threadIdx.x;
+    const size_t base = ((size_t) head * a.T + row) * a.pieces;
+    float top = -INFINITY, acc[4] = {}, mass = 0.f;
+    for (int z = 0; z < a.pieces; ++z) top = fmaxf(top, pm[base + z]);
+    for (int z = 0; z < a.pieces; ++z) {
+        if (pm[base + z] == -INFINITY) continue;
+        const float w = expf(pm[base + z] - top);
+        mass = fmaf(pl[base + z], w, mass);
+#pragma unroll
+        for (int j = 0; j < 4; ++j) acc[j] = fmaf(po[(base + z) * HD + 4 * lane + j], w, acc[j]);
+    }
+    const float inv = mass == 0.f ? 0.f : 1.f / mass;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) out[((size_t) row * a.H + head) * HD + 4 * lane + j] = __float2half_rn(acc[j] * inv);
+}
+}  // namespace
+
+size_t wide_block_attention_bytes(int H, int T, int ring)
+{
+    return (size_t) H * T * (ring / PIECE + 2) * (HD + 2) * sizeof(float);
+}
+
+void wide_block_attention(const half * q16, const half * k_cache, const half * v_cache, int pos0, int T, int H, int HKV,
+                          int window, int ring, half * out16, void * ws, cudaStream_t s)
+{
+    const int first = (window ? std::max(0, pos0 + 1 - window) : 0) / PIECE;
+    const WideBlock a{ T, pos0, H, HKV, first, (pos0 + T - 1) / PIECE - first + 1, window, ring };
+    const size_t n = (size_t) H * T * a.pieces;
+    float * pm = static_cast<float *>(ws), * pl = pm + n, * po = pl + n;
+    wide_attend_kernel<<<dim3(HKV, T, a.pieces), dim3(32, H / HKV), 0, s>>>(q16, k_cache, v_cache, a, pm, pl, po);
+    wide_merge_kernel<<<dim3(H, T), 32, 0, s>>>(pm, pl, po, a, out16);
 }
 
 void gather_taps(const float * taps, half * out, int r0, int T, int nt, int d, int tap_rows, cudaStream_t s)

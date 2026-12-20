@@ -63,8 +63,10 @@ struct Slot {
 class ExpertPool {
 public:
     // the routed-expert shape (trellis path: any multiple-of-128 d_model / d_ff; the q4s path: the Flash-Next shape
-    // only) and its SwiGLU clamp (0: none; DeepSeek-V4: 10)
-    explicit ExpertPool(int threads, int d_model = D_MODEL, int d_ff = D_FF, float swiglu_limit = 0.f);
+    // only) and its SwiGLU clamp (0: none; DeepSeek-V4: 10). relu_clamp > 0: experts of two matrices, TrellisExpert's
+    // gate and down, with h = (c tanh(max(v, 0) / c))^2 between them (trellis path only)
+    explicit ExpertPool(int threads, int d_model = D_MODEL, int d_ff = D_FF, float swiglu_limit = 0.f,
+                        float relu_clamp = 0.f);
     ~ExpertPool();
     ExpertPool(const ExpertPool &) = delete;
     ExpertPool & operator=(const ExpertPool &) = delete;
@@ -123,7 +125,8 @@ private:
     void finish();
 
     const int dm_, dff_;
-    const float limit_;
+    const float limit_, relu_;
+    const int np_, gu_in_, dn_cols_;         // input matrices per expert; inputs / output columns per trellis item
     std::vector<std::thread> workers_;
     std::vector<int> cpus_;
     std::vector<pid_t> tids_;

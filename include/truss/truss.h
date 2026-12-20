@@ -84,6 +84,7 @@ int truss_eval_imgs_argmax_s(truss_model * m, int slot, const int32_t * tokens, 
    decoding token for token. */
 int truss_spec_step(truss_model * m, int32_t next, int32_t * emitted, int * n_emitted, int32_t * new_next);
 int truss_drafts(const truss_model * m);            /* 0: opened without MTP */
+int truss_last_drafts_s(const truss_model * m, int slot);   /* drafts the slot's last round verified; 0 after a plain step */
 
 /* Vision tower, for a multimodal eval. Open on `device`, then forward host pixel_values and receive host f32 rows
    ([truss_vision_rows(gh, gw)][width]); the forward returns that row count.

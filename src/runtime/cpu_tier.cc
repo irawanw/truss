@@ -38,6 +38,7 @@ void MoeExec::load_cpu_tier_trellis(const ExpertStore::HotSet & hot, const std::
                 if (!usage.empty()) mass += usage[(size_t) l * E + e];
                 cpu::TrellisMat m[3];
                 for (int p = 0; p < 3; ++p) {
+                    if (!tab[p]) continue;   // an expert of two matrices has no second input matrix
                     const formats::ExpertTable & T = *tab[p];
                     require((T.k[e] >= 1 && T.k[e] <= 6) || T.k[e] == 25 || T.k[e] == 35,
                             "CPU tier: trellis K out of 1..6, 25, 35");

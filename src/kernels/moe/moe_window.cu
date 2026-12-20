@@ -116,6 +116,13 @@ template <> struct Tune<DSpark> {          // same dims as DsV41, top-3: same ge
     static constexpr int GU_KSPLIT = 1;
 };
 
+template <> struct Tune<Latent768> {
+    static constexpr int BLOCKS_PER_SM = 2;
+    using GateUp = Geom<4, 2, 2, 8>;       // 48 k slices only: 4 k-split warps x 2 groups, 256 columns
+    using Down = Geom<8, 1, 2, 8>;         // 256 k slices, 128 columns: 6 groups over D = 768
+    static constexpr int GU_KSPLIT = 1;
+};
+
 // Compile-time sizes of one shape
 template <class Shape>
 struct Plan {
@@ -125,7 +132,8 @@ struct Plan {
     using DN = typename Tune<Shape>::Down;
     static constexpr int GU_KSPLIT = Tune<Shape>::GU_KSPLIT;   // K parts per gate/up item
     static constexpr int GU_GROUPS = F / GU::BLOCK_COLS;   // column groups per (slot, proj)
-    static constexpr int GU_ITEMS = 2 * GU_GROUPS * GU_KSPLIT;   // GU items per slot
+    static constexpr int NP = IN_PROJS<Shape>;           // gate and up, or up alone
+    static constexpr int GU_ITEMS = NP * GU_GROUPS * GU_KSPLIT;   // GU items per slot
     static constexpr int GU_KSLICES = D / 16 / GU_KSPLIT;   // k slices per GU item
     static constexpr int DN_GROUPS = D / DN::BLOCK_COLS;   // D items per slot
     static constexpr int RED_FLOATS = (GU::WK * GU::BLOCK_COLS > DN::WK * DN::BLOCK_COLS ? GU::WK * GU::BLOCK_COLS
@@ -144,7 +152,7 @@ template <class Shape>
 struct Counters {
     int next_item;
     int exited;
-    int h_done[Plan<Shape>::SLOTS];        // H items done per slot (ready at 2)
+    int h_done[Plan<Shape>::SLOTS];        // H items done per slot (ready at NP)
     int gu_done[Plan<Shape>::SLOTS];       // GU items done per slot
     int mid_done[Plan<Shape>::SLOTS];      // 1 when A_d of the slot is written
     int d_done[Plan<Shape>::DN_GROUPS];    // D items done per column group
@@ -166,8 +174,8 @@ struct Workspace {
         char * p = (char *) base;
         auto take = [&] (size_t n) { char * r = p; p += (n + 255) & ~(size_t) 255; return r; };
         ctr = (Counters<Shape> *) take(sizeof(Counters<Shape>));
-        A_gu = (half *) take(sizeof(half) * 2 * P::SLOTS * MAX_ROWS * P::D);
-        C_gu = (float *) take(sizeof(float) * P::GU_KSPLIT * 2 * P::SLOTS * MAX_ROWS * P::F);
+        A_gu = (half *) take(sizeof(half) * P::NP * P::SLOTS * MAX_ROWS * P::D);
+        C_gu = (float *) take(sizeof(float) * P::GU_KSPLIT * P::NP * P::SLOTS * MAX_ROWS * P::F);
         A_d = (half *) take(sizeof(half) * P::SLOTS * MAX_ROWS * P::F);
         C_d = (float *) take(sizeof(float) * P::SLOTS * MAX_ROWS * P::D);
         bytes = (size_t) (p - (char *) base);
@@ -239,6 +247,7 @@ __device__ __noinline__ void build_route(const int * __restrict__ ids, const flo
     __syncthreads();
     for (int t = threadIdx.x; t < R.n * 3; t += THREADS) {
         const int sl = t / 3, p = t % 3, ex = R.slot[sl].expert;
+        if (!Shape::GATED && p == 1) continue;
         R.meta[sl][p] = make_int2(W.proj[p].meta[2 * ex], W.proj[p].meta[2 * ex + 1]);
     }
     __syncthreads();
@@ -472,23 +481,30 @@ __device__ __noinline__ void run_mid(const Slot & S, const float * __restrict__ 
         const int i = t / HB, c0 = (t % HB) * 128 + lane * 4;
         const size_t off = (size_t) i * F + c0;
         float4 g = __ldcg((const float4 *) (Cg + off));
-        float4 u = __ldcg((const float4 *) (Cu + off));
+        float4 u = Shape::GATED ? __ldcg((const float4 *) (Cu + off)) : make_float4(0.f, 0.f, 0.f, 0.f);
         for (int k = 1; k < Plan<Shape>::GU_KSPLIT; ++k) {
             const float4 g2 = __ldcg((const float4 *) (Cg + k * part_stride + off));
-            const float4 u2 = __ldcg((const float4 *) (Cu + k * part_stride + off));
             g.x += g2.x; g.y += g2.y; g.z += g2.z; g.w += g2.w;
+            if (!Shape::GATED) continue;
+            const float4 u2 = __ldcg((const float4 *) (Cu + k * part_stride + off));
             u.x += u2.x; u.y += u2.y; u.z += u2.z; u.w += u2.w;
         }
         const float4 fg = h4_to_f4(*(const uint2 *) (W.proj[0].svh + (size_t) e * F + c0));
-        const float4 fu = h4_to_f4(*(const uint2 *) (W.proj[1].svh + (size_t) e * F + c0));
         const uint2 sd = *(const uint2 *) (W.proj[2].suh + (size_t) e * F + c0);
         had4x32(g.x, g.y, g.z, g.w, lane);
-        had4x32(u.x, u.y, u.z, u.w, lane);
+        float4 h;
+        if constexpr (Shape::GATED) {
+            const float4 fu = h4_to_f4(*(const uint2 *) (W.proj[1].svh + (size_t) e * F + c0));
+            had4x32(u.x, u.y, u.z, u.w, lane);
+            h = make_float4(swiglu<Shape>(g.x * fg.x, u.x * fu.x), swiglu<Shape>(g.y * fg.y, u.y * fu.y),
+                            swiglu<Shape>(g.z * fg.z, u.z * fu.z), swiglu<Shape>(g.w * fg.w, u.w * fu.w));
+        } else {
+            h = make_float4(clamped_relu_sq<Shape>(g.x * fg.x), clamped_relu_sq<Shape>(g.y * fg.y),
+                            clamped_relu_sq<Shape>(g.z * fg.z), clamped_relu_sq<Shape>(g.w * fg.w));
+        }
         // round to fp16 before the down pre-scale, as the reference feeds fp16 activations into the down GEMV
-        const half2 p01 = __hmul2(__floats2half2_rn(swiglu<Shape>(g.x * fg.x, u.x * fu.x),
-                                                    swiglu<Shape>(g.y * fg.y, u.y * fu.y)), *(const half2 *) &sd.x);
-        const half2 p23 = __hmul2(__floats2half2_rn(swiglu<Shape>(g.z * fg.z, u.z * fu.z),
-                                                    swiglu<Shape>(g.w * fg.w, u.w * fu.w)), *(const half2 *) &sd.y);
+        const half2 p01 = __hmul2(__floats2half2_rn(h.x, h.y), *(const half2 *) &sd.x);
+        const half2 p23 = __hmul2(__floats2half2_rn(h.z, h.w), *(const half2 *) &sd.y);
         float h0 = __low2float(p01), h1 = __high2float(p01), h2 = __low2float(p23), h3 = __high2float(p23);
         had4x32(h0, h1, h2, h3, lane);
         half2 * o = (half2 *) (A_d + off);
@@ -537,8 +553,8 @@ template <class Shape>
 __device__ Item decode_item(int item, int n_slots)
 {
     using P = Plan<Shape>;
-    const int n_h = 2 * n_slots, n_gu = n_slots * P::GU_ITEMS, n_d = n_slots * P::DN_GROUPS;
-    if (item < n_h) return { ITEM_H, item / 2, item % 2, 0, 0 };
+    const int n_h = P::NP * n_slots, n_gu = n_slots * P::GU_ITEMS, n_d = n_slots * P::DN_GROUPS;
+    if (item < n_h) return { ITEM_H, item / P::NP, item % P::NP, 0, 0 };
     item -= n_h;
     if (item < n_gu) {
         const int r = item % P::GU_ITEMS;   // (proj, group, kpart), kpart fastest
@@ -566,7 +582,7 @@ __global__ __launch_bounds__(THREADS, Tune<Shape>::BLOCKS_PER_SM) void window_ke
     __shared__ unsigned long long s_t0, s_ready;
     Counters<Shape> & ctr = *ws.ctr;
     const unsigned long long t_enter = trace ? now_ns() : 0;
-    const size_t gu_part = (size_t) 2 * SLOTS * MAX_ROWS * F;   // floats between K parts of C_gu
+    const size_t gu_part = (size_t) P::NP * SLOTS * MAX_ROWS * F;   // floats between K parts of C_gu
 
     // the first item's atomic is in flight while the block builds its routing table
     int first_item = 0;
@@ -599,7 +615,7 @@ __global__ __launch_bounds__(THREADS, Tune<Shape>::BLOCKS_PER_SM) void window_ke
             float * C = ws.C_gu + it.kpart * gu_part + ((size_t) p * SLOTS + sl) * MAX_ROWS * F;
             gemv_dispatch<typename P::GU>(R.meta[sl][p], W.proj[p], ws.A_gu + ((size_t) p * SLOTS + sl) * MAX_ROWS * D,
                                           D, S.count, C, it.kpart * P::GU_KSLICES, P::GU_KSLICES, F, it.group, red,
-                                          [&] { wait_at_least(&ctr.h_done[sl], 2); mark_ready(); });
+                                          [&] { wait_at_least(&ctr.h_done[sl], P::NP); mark_ready(); });
             if (block_signal(&ctr.gu_done[sl]) == P::GU_ITEMS - 1) {   // last GU item of the slot: mid
                 run_mid<Shape>(S, ws.C_gu + (size_t) sl * MAX_ROWS * F, ws.C_gu + ((size_t) SLOTS + sl) * MAX_ROWS * F,
                                gu_part, W, ws.A_d + (size_t) sl * MAX_ROWS * F);
@@ -682,6 +698,10 @@ template size_t workspace_bytes<DsV41>();
 template void workspace_init<DsV41>(void *, cudaStream_t);
 template void window<DsV41>(const Weights &, const float *, const int *, const float *, int, float *, void *,
                             cudaStream_t, TraceEvent *);
+template size_t workspace_bytes<Latent768>();
+template void workspace_init<Latent768>(void *, cudaStream_t);
+template void window<Latent768>(const Weights &, const float *, const int *, const float *, int, float *, void *,
+                                cudaStream_t, TraceEvent *);
 template size_t workspace_bytes<DSpark>();
 template void workspace_init<DSpark>(void *, cudaStream_t);
 template void window<DSpark>(const Weights &, const float *, const int *, const float *, int, float *, void *,

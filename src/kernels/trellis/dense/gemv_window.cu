@@ -149,13 +149,13 @@ __device__ __forceinline__ void td_item(const List & L, int item)
     // lanes past the vector's words repeat word 0 (no codec shuffles from them): the loads need no predicate
     const size_t slice_stride = (size_t) ntiles * TWORDS;
     const uint32_t * bp = P.B + tile_offset(ks0, group * G::WNT, ntiles, TWORDS) +
-                          (lane < Codec::VEC_WORDS ? lane : 0);
-    uint32_t pf[G::PF][LOADS];
+                          (lane * Codec::LANE_WORDS < Codec::VEC_WORDS ? lane * Codec::LANE_WORDS : 0);
+    typename Codec::Word pf[G::PF][LOADS];
 #pragma unroll
     for (int d = 0; d < G::PF; ++d, bp += slice_stride)
         if (d < myn) {
 #pragma unroll
-            for (int l = 0; l < LOADS; ++l) pf[d][l] = __ldcs(bp + l * Codec::VEC_WORDS);
+            for (int l = 0; l < LOADS; ++l) pf[d][l] = codec_ldcs<Codec>(bp + l * Codec::VEC_WORDS);
         }
     // The item's activations (n rows x its k range) are staged in shared memory once, behind the first weight
     // loads: per-slice L2 reads of A were a stall of the loop. Row stride padded by 4 words so the 8 batch rows of a
@@ -192,7 +192,7 @@ __device__ __forceinline__ void td_item(const List & L, int item)
         for (int d = 0; d < G::PF; ++d) {
             const int i = ib + d;
             if (i >= myn) break;
-            uint32_t bw[LOADS];
+            typename Codec::Word bw[LOADS];
 #pragma unroll
             for (int l = 0; l < LOADS; ++l) bw[l] = pf[d][l];
             uint32_t alo[NB], ahi[NB];
@@ -207,7 +207,7 @@ __device__ __forceinline__ void td_item(const List & L, int item)
             }
             if (i + G::PF < myn) {
 #pragma unroll
-                for (int l = 0; l < LOADS; ++l) pf[d][l] = __ldcs(bp + l * Codec::VEC_WORDS);
+                for (int l = 0; l < LOADS; ++l) pf[d][l] = codec_ldcs<Codec>(bp + l * Codec::VEC_WORDS);
             }
             bp += slice_stride;
 #pragma unroll
@@ -338,6 +338,7 @@ template <class Codec, int NB> void opt_in()
         cudaFuncSetAttribute(td_gemv<Codec, NB>, cudaFuncAttributeMaxDynamicSharedMemorySize, int(most));
     if (rc != cudaSuccess) std::fprintf(stderr, "opt_in NB=%d most=%zu: %s\n", NB, most, cudaGetErrorString(rc));
 }
+template <int K> void opt_in_wide() { opt_in<Mul1Wide<K>, 1>(), opt_in<Mul1Wide<K>, 2>(), opt_in<Mul1Wide<K>, 4>(); }
 template <template <int> class Family> void opt_in_rates()
 {
     opt_in<Family<1>, 1>();
@@ -358,6 +359,7 @@ template <template <int> class Family> void opt_in_rates()
 void prepare()
 {
     opt_in_rates<Mul1>();
+    opt_in_wide<5>(), opt_in_wide<6>(), opt_in_wide<7>(), opt_in_wide<8>();
     opt_in<Mul1Frac<1>, 1>(), opt_in<Mul1Frac<1>, 2>(), opt_in<Mul1Frac<1>, 4>();
     opt_in<Mul1Frac<2>, 1>(), opt_in<Mul1Frac<2>, 2>(), opt_in<Mul1Frac<2>, 4>();
     opt_in<Mul1Frac<3>, 1>(), opt_in<Mul1Frac<3>, 2>(), opt_in<Mul1Frac<3>, 4>();
@@ -371,6 +373,10 @@ void matvec(const List & L, int k, const half * x, cudaStream_t s)
         case 2: matvec_codec<Mul1<2>>(L, x, s); break;
         case 3: matvec_codec<Mul1<3>>(L, x, s); break;
         case 4: matvec_codec<Mul1<4>>(L, x, s); break;
+        case 5: matvec_codec<Mul1Wide<5>>(L, x, s); break;
+        case 6: matvec_codec<Mul1Wide<6>>(L, x, s); break;
+        case 7: matvec_codec<Mul1Wide<7>>(L, x, s); break;
+        case 8: matvec_codec<Mul1Wide<8>>(L, x, s); break;
         case 15: matvec_codec<Mul1Frac<1>>(L, x, s); break;
         case 25: matvec_codec<Mul1Frac<2>>(L, x, s); break;
         case 35: matvec_codec<Mul1Frac<3>>(L, x, s); break;

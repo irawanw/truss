@@ -11,6 +11,20 @@ _If this model is useful to you, support the work by following [@nawariokra](htt
 <a href="https://ko-fi.com/F4P3296XP7"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="32"></a>
 
 
+## PAW-90B-X3.2: NemoChonk Nano 95B-A7B on one RTX 3090 plus RAM (2026-12-20)
+
+**[lackonendes/PAW-90B-X3.2-GGUF](https://huggingface.co/lackonendes/PAW-90B-X3.2-GGUF)** (39.59 GB, 3.12 bpw, text only): Mistral's
+mixture-of-experts model with its own MTP drafter. One card at 275 W, 262,144 tokens of context, about 26 GB of RAM.
+
+| | measured |
+|---|---:|
+| KL vs the original, WikiText-2 | **0.0178** (an EXL3 pack of the same size: 0.0235) |
+| decode, coding agent, MTP | **63 tok/s** (56-80 per reply) |
+| prefill, reads of 7K-90K tokens | **1,050-1,980 tok/s** |
+
+How to run it: [docs/SERVING-NEMOCHONK.md](docs/SERVING-NEMOCHONK.md); model card: [docs/hf/PAW-90B-X3.2.md](docs/hf/PAW-90B-X3.2.md);
+internals: [docs/reference/model-nemochonk.md](docs/reference/model-nemochonk.md).
+
 ## PAW-30B-X3.2: Muse Glimmer 1.5 30B on one RTX 3090 (2026-12-20)
 
 **[lackonendes/PAW-30B-X3.2-GGUF](https://huggingface.co/lackonendes/PAW-30B-X3.2-GGUF)**: four packs of

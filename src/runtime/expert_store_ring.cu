@@ -243,6 +243,7 @@ void ExpertStore::admit(const std::vector<std::pair<int, int>> & le, cudaStream_
         if (touched[l] && layers_[l].meta_dirty)
             for (int p = 0; p < 3; ++p)
             {
+                if (!layers_[l].ring_meta[p]) continue;
                 TRUSS_CUDA(cudaMemcpyAsync(layers_[l].ring_meta[p], layers_[l].ring_meta_host + (size_t) p * 2 * layers_[l].n_expert,
                                            sizeof(int32_t) * 2 * layers_[l].n_expert, cudaMemcpyHostToDevice, copy_));
                 layers_[l].meta_dirty = false;
@@ -367,8 +368,8 @@ bool ExpertStore::fetch(int l, const int * ids, int n, cudaStream_t compute)
     }
     if (Y.meta_dirty)   // the table goes up once here, behind every copy queued so far (1.A)
     {
-        for (int p = 0; p != 3; ++p)
-            TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
+        for (int p = 0; p < 3; ++p)
+            if (Y.ring_meta[p]) TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
         Y.meta_up = true;
@@ -422,7 +423,7 @@ void ExpertStore::claim_issue(Claim & c, size_t upto)
     if (Y.meta_dirty)
     {
         for (int p = 0; p < 3; ++p)
-            TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
+            if (Y.ring_meta[p]) TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
         Y.meta_up = true;   // I7b: unordered until the next fetch() of this layer reports it
@@ -524,7 +525,7 @@ void ExpertStore::prefetch_hint(int l, const int * ids, int n, bool far_only)
     if (Y.meta_dirty)   // one upload for the hinted layer, behind its copies (1.A)
     {
         for (int p = 0; p < 3; ++p)
-            TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
+            if (Y.ring_meta[p]) TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                        sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
         Y.meta_dirty = false;
         Y.meta_up = true;   // I7b: unordered until the next fetch() of this layer reports it

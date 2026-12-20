@@ -70,8 +70,8 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
         }
         for (int e = 0; e < E; ++e) {
             Y.part[0][e] = 0;
-            Y.part[1][e] = proj_bytes(*layers[l][0], e);
-            Y.part[2][e] = Y.part[1][e] + proj_bytes(*layers[l][1], e);
+            Y.part[1][e] = proj_bytes(layers[l][0], e);
+            Y.part[2][e] = Y.part[1][e] + proj_bytes(layers[l][1], e);
             Y.bytes[e] = expert_bytes(layers[l], e);
             if (!Y.far.empty() && Y.far[e]) {   // far: neither on the device nor in the host copy
                 if (hot[l][e]) throw std::invalid_argument("ExpertStore: a far expert is in the hot set");
@@ -169,6 +169,7 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
                 cold_pos += Y.bytes[e];
             }
             for (int p = 0; p < 3; ++p) {
+                if (!layers[l][p]) continue;
                 const formats::ExpertTable & t = *layers[l][p];
                 int32_t * sm = smeta.data() + (size_t) p * 2 * E, * rm = Y.ring_meta_host + (size_t) p * 2 * E;
                 sm[2 * e] = rm[2 * e] = t.k[e];
@@ -193,6 +194,7 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
         constexpr size_t BOUNCE = 16u << 20;   // per worker, O_DIRECT (TRUSS_LOAD_DIRECT=0: off); ~3 MB projections
         auto copy_part = [&](int l, int e, uint8_t * dst, void * bounce) {   // expert e of layer l as [gate | up | down]
             for (int p = 0; p < 3; ++p) {
+                if (!layers[l][p]) continue;
                 const formats::ExpertTable & t = *layers[l][p];
                 const uint8_t * from = reinterpret_cast<const uint8_t *>(t.trellis->data) + t.offset[e] * 2;
                 // O_DIRECT (no page cache, which the load's resident peak counted) else a buffered pread: no
@@ -250,7 +252,8 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
                         TRUSS_CUDA(cudaStreamSynchronize(st));
                     }
                     if (layer_left[l].fetch_sub(1) == 1)
-                        for (int p = 0; p < 3; ++p) release_pages(layers[l][p]->trellis);
+                        for (int p = 0; p < 3; ++p)
+                            if (layers[l][p]) release_pages(layers[l][p]->trellis);
                 }
                 if (st) TRUSS_CUDA(cudaStreamSynchronize(st));
             } catch (const std::exception & ex) {
@@ -294,6 +297,7 @@ ExpertStore::ExpertStore(const std::vector<ExpertLayer> & layers, const HotSet &
         const int E = Y.n_expert;
         const std::vector<int32_t> & smeta = smeta_all[l];
         for (int p = 0; p < 3; ++p) {
+            if (!layers[l][p]) continue;
             const formats::ExpertTable & t = *layers[l][p];
             Y.stream_meta[p] = static_cast<int32_t *>(device_alloc(sizeof(int32_t) * 2 * E, device_));
             Y.ring_meta[p] = static_cast<int32_t *>(device_alloc(sizeof(int32_t) * 2 * E, device_));
@@ -347,6 +351,7 @@ moe::Weights ExpertStore::weights(int l) const
     const Layer & Y = layers_.at(l);
     moe::Weights w{};
     for (int p = 0; p < 3; ++p) {
+        if (!Y.ring_meta[p]) continue;
         w.proj[p] = { reinterpret_cast<const uint16_t *>(base_), mode_ == Mode::STREAM ? Y.stream_meta[p] : Y.ring_meta[p],
                       Y.suh[p], Y.svh[p] };
         w.proj[p].shift = SHIFT;
@@ -476,7 +481,7 @@ void ExpertStore::acquire(int l, cudaStream_t compute)
         if (Y.meta_dirty)
         {
             for (int p = 0; p < 3; ++p)
-                TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
+                if (Y.ring_meta[p]) TRUSS_CUDA(cudaMemcpyAsync(Y.ring_meta[p], Y.ring_meta_host + (size_t) p * 2 * Y.n_expert,
                                            sizeof(int32_t) * 2 * Y.n_expert, cudaMemcpyHostToDevice, copy_));
             Y.meta_dirty = false;
             TRUSS_CUDA(cudaEventRecord(copied_[l % 2], copy_));

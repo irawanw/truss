@@ -133,3 +133,6 @@ hidden state normed per stream and scaled by hnorm (`hc::norm`). One block per t
 
 `head::softcap(x, n, mult, cap, stream)`: `x = cap * tanh(x * mult / cap)` in place over a logit buffer (Muse Glimmer:
 mult 0.19611613, cap 20).
+
+- `ffn::relu_squared` (`kernels/ffn/ffn_ops.cuh`): y = (c tanh(max(x, 0) / c))^2, fp16 out.
+- `norm::layer` (`kernels/norm/rms_norm.cuh`): LayerNorm of rows with weight and bias.

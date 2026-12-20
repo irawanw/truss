@@ -16,4 +16,7 @@ void add_rms(float * x, const float * a, const float * w, int T, int d, float ep
 // per head: x [T][H][D] in place (fp32), w [D] shared by the heads (q / k layer norms). D <= 256, D % 32 == 0.
 void rms_heads(float * x, const float * w, int T, int H, int D, float eps, cudaStream_t stream);
 
+// LayerNorm of rows: y = w * (x - mean) / sqrt(var + eps) + b. x, y [T][d] (may be the same), w, b [d].
+void layer(const float * x, const float * w, const float * b, int T, int d, float eps, float * y, cudaStream_t stream);
+
 }  // namespace truss::norm

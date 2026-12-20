@@ -138,3 +138,12 @@ accumulation; worst token ≤ 2e-2; prefix invariance; timing).
 
 **Change it.** A new shape: `Shape` struct + instantiations. Faster: the GEMM loop is tensor-bound at large T;
 `prep` and `combine` are separate kernels (~12% of the op) and could be fused (TRACKER #42 notes).
+
+## Rates 5..8 and experts of two matrices
+
+`Mul1Wide` (`codec_mul1.cuh`) decodes K5..K8; the dense kernels (`trellis/dense/gemv_window.cu`, `reconstruct.cu`) take them
+for single matrices, the routed-expert kernels stay at K <= 4. Test: `trellis_dense_test` on real K5 and K7 matrices
+(<= 4.1e-4 against fp64; 1..32 rows bit-identical).
+
+`moe::Latent768 { 768, 4096, 10 }` has experts of two matrices: the prompt path for the first one is `moe_prefill_up.cuh`, the
+instance `inst/moe_prefill_latent768.cu`. Test: `moe_prefill_latent_test`; CPU tier: `cpu_trellis_test`.

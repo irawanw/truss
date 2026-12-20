@@ -53,6 +53,7 @@ struct truss_model {
     // tokens asked, truss_progress). The device buffers above and below are shared: they are only used while the
     // engine holds its last stage for one slot (Forward::prompt's after(), Forward::round's pick()).
     std::vector<uint64_t> counter;
+    std::vector<int> last_drafts;            // per slot: drafts the last speculative round verified (0: a plain step)
     std::unique_ptr<std::atomic<int>[]> prog_done, prog_total;
     // truss_select(): the slot of the calls without one. Another thread reads it (the legacy wrappers of a server
     // running slots) while truss_select writes it (review H2).
@@ -156,6 +157,7 @@ inline void eval(truss_model & m, int slot, const int32_t * tokens, int n, const
     int step = n <= fetch_max ? std::min(m.max_chunk, engine::Pipeline::fetch_rows()) : m.max_chunk;
     if (step_max > 0) step = std::min(step, std::max(4, step_max / 4 * 4));   // a smaller chunk (truss_eval_step_s)
     m.prog_done[slot] = 0, m.prog_total[slot] = n;
+    m.last_drafts[slot] = 0;
     if (n == 1 && !img && graph_decode(m, slot)) {   // X3.2: the captured step, then after() on the same stream
         m.gstep->launch(m.fwd->position(slot), tokens[0], m.logits);
         after();

@@ -48,6 +48,9 @@ class FakeModel:
         self.check(sp)   # the fed tokens count
         return 1000 + self.position
 
+    def last_drafts_s(self, slot):
+        return self.drafts
+
     def spec_step_sampled(self, nxt, sp):
         self.check(sp)   # before nxt
         emitted = [nxt, 2000 + self.position, 2001 + self.position]

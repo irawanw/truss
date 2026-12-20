@@ -85,6 +85,31 @@ __global__ void rms_heads_kernel(float * __restrict__ x, const float * __restric
     for (int i = 0; i < PER; ++i) v[lane + 32 * i] = a[i] * r * w[lane + 32 * i];
 }
 
+__device__ __forceinline__ float block_sum(float s, float * part)
+{
+    for (int o = 16; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
+    if ((threadIdx.x & 31) == 0) part[threadIdx.x / 32] = s;
+    __syncthreads();
+    float tot = 0.f;
+    for (int i = 0; i < (int) blockDim.x / 32; ++i) tot += part[i];
+    __syncthreads();
+    return tot;
+}
+
+__global__ void __launch_bounds__(THREADS) layer_kernel(const float * x, const float * __restrict__ w,
+                                                        const float * __restrict__ b, int d, float eps, float * y)
+{
+    __shared__ float part[THREADS / 32];
+    const size_t at = (size_t) blockIdx.x * d;
+    float s = 0.f;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) s += x[at + i];
+    const float mean = block_sum(s, part) / d;
+    s = 0.f;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) s += (x[at + i] - mean) * (x[at + i] - mean);
+    const float r = rsqrtf(block_sum(s, part) / d + eps);
+    for (int i = threadIdx.x; i < d; i += blockDim.x) y[at + i] = (x[at + i] - mean) * r * w[i] + b[i];
+}
+
 }  // namespace
 
 void rms(const float * x, const float * w, int T, int d, float eps, float * y32, half * y16, cudaStream_t stream)
@@ -116,6 +141,13 @@ void rms_heads(float * x, const float * w, int T, int H, int D, float eps, cudaS
     case 8: rms_heads_kernel<8><<<blocks, 256, 0, stream>>>(x, w, n, D, eps); break;
     default: throw std::invalid_argument("norm::rms_heads: D / 32 must be 1, 2, 4 or 8");
     }
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+void layer(const float * x, const float * w, const float * b, int T, int d, float eps, float * y, cudaStream_t stream)
+{
+    if (T <= 0) return;
+    layer_kernel<<<T, d < THREADS ? 128 : THREADS, 0, stream>>>(x, w, b, d, eps, y);
     TRUSS_CUDA(cudaGetLastError());
 }
 

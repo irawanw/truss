@@ -5,6 +5,7 @@
 #include "model/dense_hybrid/model.h"
 #include "model/lfm2moe/model.h"
 #include "model/muse_glimmer/model.h"
+#include "model/nemochonk/model.h"
 #include "model/qwen4exp/model.h"
 
 #include <stdexcept>
@@ -31,6 +32,7 @@ std::unique_ptr<Family> open_family(const gguf::File & f, const DrafterFiles & d
     if (arch == "deepseek41") return std::make_unique<deepseek41::Family>(f, d);
     if (arch == "paw-dense") return std::make_unique<dense_hybrid::Family>(f, d);   // PAW-27B-X3.1
     if (arch == "muse-glimmer") return std::make_unique<muse_glimmer::Family>(f, d);
+    if (arch == "nemochonk") return std::make_unique<nemochonk::Family>(f, d);
     throw std::runtime_error("unsupported architecture " + arch);
 }
 

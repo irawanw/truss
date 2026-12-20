@@ -53,7 +53,8 @@ def make_app(engine: Engine) -> FastAPI:
         def get(key, default, cast):
             v = body.get(key)
             return cast(default if v is None else v)
-        p = dict(max_tokens=int(body.get("max_tokens") or body.get("max_completion_tokens") or engine.model.n_ctx),
+        p = dict(max_tokens=engine.model.n_ctx if getattr(engine, "no_output_cap", False) else
+                 int(body.get("max_tokens") or body.get("max_completion_tokens") or engine.model.n_ctx),
                  temperature=get("temperature", dflt["temperature"], float), top_p=get("top_p", dflt["top_p"], float),
                  top_k=get("top_k", dflt["top_k"], int), min_p=get("min_p", dflt["min_p"], float), seed=body.get("seed"),
                  presence_penalty=get("presence_penalty", 0.0, float),
@@ -410,6 +411,8 @@ def main():
     ap.add_argument("--cpu-threads", type=int, default=12)
     ap.add_argument("--batch-slots", action="store_true", help="one engine pass per decode round, a row of every ready "
                     "sequence (server/batch.py); off: every request steps its own slot, exactly as before")
+    ap.add_argument("--no-output-cap", action="store_true", help="ignore the requests' max_tokens: a reply may fill the "
+                    "context (agents send a cap that cuts long reasoning)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--name", default="flash-next-truss")
@@ -419,6 +422,7 @@ def main():
     a = ap.parse_args()
     preflight(a)
     engine = Engine(a)
+    engine.no_output_cap = a.no_output_cap
     print(f"truss: model loaded, n_ctx {engine.model.n_ctx}, listening on {a.host}:{a.port}", flush=True)
     uvicorn.run(make_app(engine), host=a.host, port=a.port, log_level="warning")
 

@@ -1,6 +1,6 @@
 // truss::moe::prefill: correctness vs moe::window (tested against llama-paw, moe_window_test) run 8 tokens at a
 // time on the same random trellis weights and routing, and timing per layer.
-// Shape: Flash-Next layer. Env: TRUSS_KFIX (0 = mixed 1..4 per expert), TRUSS_REPS.
+// Shape: Flash-Next layer (moe_prefill_test) or TRUSS_TEST_SHAPE (moe_prefill_latent_test: ungated experts). Env: TRUSS_KFIX (0 = mixed 1..4 per expert), TRUSS_REPS.
 // usage: moe_prefill_test [n_tokens ...]
 #include "core/cuda_check.h"
 #include "formats/trellis_k.h"
@@ -15,7 +15,10 @@
 #include <vector>
 
 using namespace truss;
-using Shape = moe::FlashNext;
+#ifndef TRUSS_TEST_SHAPE
+#define TRUSS_TEST_SHAPE FlashNext
+#endif
+using Shape = moe::TRUSS_TEST_SHAPE;
 
 namespace {
 
@@ -39,6 +42,10 @@ struct RandomLayer {
         W.n_expert = n_expert;
         std::uniform_real_distribution<float> mag(0.25f, 1.0f);
         for (int p = 0; p < 3; ++p) {
+            if (p == 1 && !Shape::GATED) {
+                W.proj[p] = {};
+                continue;
+            }
             const int in = p == 2 ? Shape::D_FF : Shape::D_MODEL, out = p == 2 ? Shape::D_MODEL : Shape::D_FF;
             const int64_t ntiles = (in / 16) * (out / 16);
             std::vector<int32_t> meta(2 * n_expert);
@@ -161,7 +168,7 @@ int run_case(int T, const RandomLayer & L, std::mt19937 & rng)
     float ms;
     cudaEventElapsedTime(&ms, e0, e1);
     ms /= reps;
-    const double flop = 2.0 * T * TOPK * 3.0 * D * Shape::D_FF;
+    const double flop = 2.0 * T * TOPK * (moe::IN_PROJS<Shape> + 1.0) * D * Shape::D_FF;
     std::printf("T=%-5d rel %.2e worst token %.2e nonfinite %lld, first T/2 rows alone differ in %lld values, skip %lld %s | "
                 "%.2f ms/layer, %.1f TFLOPS, %.1f us/token/layer\n",
                 T, rel, worst, (long long) nonfinite, (long long) prefix_diff, (long long) skip_diff, ok ? "PASS" : "FAIL", ms, flop / (ms * 1e-3) / 1e12,

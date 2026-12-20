@@ -4,6 +4,12 @@
 #include "engine/limits.h"
 
 #include <algorithm>
+#include <cstdlib>
+
+// Every kernel is loaded when CUDA starts. By default CUDA loads one at its first launch, which may wait for the running
+// kernels: a doorbell pass has one spinning on the GPU until its experts land, and a first launch then froze both (Nano,
+// 12-20). CUDA reads the variable when the first call starts it, hence before main(); a value already set is kept.
+__attribute__((constructor)) static void load_kernels_at_start() { setenv("CUDA_MODULE_LOADING", "EAGER", 0); }
 
 namespace truss::engine {
 
@@ -95,16 +101,15 @@ Stage::Stage(const Family & fam, int n_ctx, int max_chunk, const Options & o, co
         std::vector<float> usage;   // this stage's rows of [layer][expert] (and the drafter's when given)
         if (!o_.expert_usage.empty()) {
             require(o_.expert_usage.size() >= (size_t) fam.n_layer() * E, "expert_usage has fewer layers than the model");
-            usage.assign(o_.expert_usage.begin() + (size_t) lb_ * E, o_.expert_usage.begin() + (size_t) le_ * E);
-            const size_t want = ml.size() * (size_t) E;
-            if (usage.size() < want && o_.expert_usage.size() >= (size_t) (fam.n_layer() + 1) * E)
-                usage.insert(usage.end(), o_.expert_usage.begin() + (size_t) fam.n_layer() * E,
-                             o_.expert_usage.begin() + (size_t) (fam.n_layer() + 1) * E);
-            if (usage.size() < want) {
+            // a store layer's row: its model layer's
+            const size_t rows = o_.expert_usage.size() / E;
+            const float top = *std::max_element(o_.expert_usage.begin(), o_.expert_usage.end());
+            for (size_t i = 0; i < ml.size(); ++i) {
+                const size_t l = ml[i].model_layer;
+                if (l < rows) usage.insert(usage.end(), o_.expert_usage.begin() + l * E, o_.expert_usage.begin() + (l + 1) * E);
                 // no drafter profile: the drafter runs once per draft (3-4 times per verify pass), so its experts
                 // rank above every layer's (all resident when they fit; TRACKER #58)
-                const float top = *std::max_element(usage.begin(), usage.end());
-                usage.insert(usage.end(), want - usage.size(), 4.f * top + 1.f);
+                else usage.insert(usage.end(), E, 4.f * top + 1.f);
             }
         }
         runtime::MoeOptions mo = o_.moe;

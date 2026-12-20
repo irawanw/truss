@@ -94,3 +94,16 @@ moe_kernels.h) and router outputs, never a model.
 Behaviour is the old Forward's, documented per option in `options.h` and runtime-api-server.md (ExpertStore,
 doorbell, CPU tier). Known quirk kept for exactness: the idle-link admission's per-pass decay fires on model layer 0
 only, so on a layer split's last stage it never decays (admission is off by default).
+
+## Blocks of the wide-residual MoE family
+
+| file | block | state |
+|---|---|---|
+| `blocks/gdp.h`, `gdp.cu` | `Gdp`: projections, conv, recurrence, out projection | recurrent state (two buffers with verify windows: accepting a whole window is a flip) and conv rows; `accept(n < T)` replays the n rows |
+| `blocks/attn_shared_kv.h`, `attn_shared_kv.cu` | `AttnSharedKv`: 16 heads over one K/V head, indexed past `top_k` rows | K, V and index keys by position; a rejected row is rewritten |
+| `blocks/ffn_relu2.h` | `Relu2Ffn`: down(f(up x)), f the squared ReLU with a soft ceiling | none |
+| `blocks/moe_latent.h`, `moe_latent.cu` | `LatentMoe`: routed experts between a down and an up projection, plus a shared `Relu2Ffn`; routing rows and FFN rows are separate inputs | none |
+
+**Experts of two matrices.** `ExpertLayer` is gate, up, down; an expert of two matrices is `{ up, nullptr, down }`, and every
+loop over the three skips the nullptr. The shape says `GATED = false` with `RELU_CLAMP`; `MoeKernels::relu_clamp` carries it
+to the CPU tier.

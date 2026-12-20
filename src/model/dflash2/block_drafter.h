@@ -67,9 +67,10 @@ private:
 
     std::vector<Slot> s_;
     int n_slots_ = 0;
-    int cap_ = 0;            // K/V rows of a slot: a ring of window + block, or the context + block
+    std::vector<int> cap_;        // [layer] K/V rows of a slot: a ring of window + block, or the context + block
+    std::vector<size_t> kv_at_;   // [layer] first row of the layer's caches; the last entry: rows of one slot
     int tap_rows_ = 0;       // rows of the largest pass (prompt chunk or verify window)
-    half * kv_ = nullptr;   // [2][n_layer][n_slots][cap][kv_dim]: K then V
+    half * kv_ = nullptr;   // [2][n_slots][kv_at_.back()][kv_dim]: K then V
     float * taps_ = nullptr;   // [n_tap][tap_rows][d_model], the current pass only
 
     // encoder tiles
@@ -85,7 +86,8 @@ private:
     float * dyn_ = nullptr;       // [B][conv_dim]
     float * q_ = nullptr, * k_ = nullptr, * v_ = nullptr;   // [B][q_dim] / [B][kv_dim]
     half * q16_ = nullptr, * attn16_ = nullptr;   // [B][q_dim]
-    attn::GatedGqaShape att_{};   // the block's attention: every row sees the window before it and the whole block
+    std::vector<attn::GatedGqaShape> att_;   // [layer] every row sees the window before it and the whole block
+    bool wide_att_ = false;       // H / HKV does not divide 128 (Nano: 3): wide_block_attention instead
     char * att_ws_ = nullptr;
     size_t att_ws_bytes_ = 0;
     float * proj_ = nullptr, * conv_out_ = nullptr;   // [B][d]

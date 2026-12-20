@@ -30,6 +30,7 @@ void ExpertStore::init_far(const std::vector<ExpertLayer> & layers, const Sizes 
         for (int e = 0; e < layers_[l].n_expert; ++e)
             if (is_far(l, e)) {
                 for (int p = 0; p < 3; ++p) {
+                    if (!layers[l][p]) continue;
                     const formats::ExpertTable & t = *layers[l][p];
                     spans[(size_t) l * E_max + e][p] = { reinterpret_cast<const uint8_t *>(t.trellis->data) + t.offset[e] * 2,
                                                          proj_bytes(t, e) };

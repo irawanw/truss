@@ -59,6 +59,9 @@ class Engine(EngineGenerate, EngineDebug):
         elif arch == "muse-glimmer":
             from server.muse import MuseChat
             self.dialect = MuseChat(self.chat)
+        elif arch == "nemochonk":
+            from server.mistral5 import Mistral5Chat
+            self.dialect = Mistral5Chat(self.chat)
         stops = self.dialect.stop_tokens if self.dialect else ("<|im_end|>", "<|endoftext|>")
         self.stop_ids = {i for i in (self.model.meta_int("tokenizer.ggml.eos_token_id"),
                                      *(self.chat.token_id(t) for t in stops)) if i is not None and i >= 0}

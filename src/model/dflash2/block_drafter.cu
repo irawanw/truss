@@ -130,9 +130,18 @@ void BlockDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int
 {
     n_slots_ = n_slots;
     // a block writes its own K/V past the context before it attends; with a window the cache is a ring of both
-    const int ring = (c_.sliding_window + c_.block_size + 63) / 64 * 64;
-    cap_ = c_.sliding_window && ring < seq_ctx ? ring : seq_ctx + c_.block_size;
-    att_ = { c_.n_head, c_.n_head_kv, c_.head_dim, c_.rms_eps, 1.f, 0.f, c_.sliding_window, true };
+    wide_att_ = 128 % (c_.n_head / c_.n_head_kv) != 0;
+    if (wide_att_ && c_.head_dim != 128) throw std::runtime_error("dflash2: this attention needs head dim 128");
+    kv_at_.assign(1, 0);
+    att_ws_bytes_ = 0;
+    for (int l = 0; l < c_.n_layer; ++l) {
+        const int w = c_.window(l), ring = (w + c_.block_size + 63) / 64 * 64;
+        cap_.push_back(w && ring < seq_ctx ? ring : seq_ctx + c_.block_size);
+        att_.push_back({ c_.n_head, c_.n_head_kv, c_.head_dim, c_.rms_eps, 1.f, 0.f, w, true });
+        kv_at_.push_back(kv_at_.back() + cap_[l]);
+        att_ws_bytes_ = std::max(att_ws_bytes_, wide_att_ ? wide_block_attention_bytes(c_.n_head, c_.block_size, cap_[l])
+                                                          : attn::gated_gqa_workspace_bytes(att_[l], c_.block_size, cap_[l]));
+    }
     tap_rows_ = std::max(st.max_rows(), spec_rows);
     for (const gguf::Tensor * t : { w_.selector_prev, w_.selector_next })
         if (t->type != gguf::Type::Q8_0 && (t->type != gguf::Type::Q4_K || c_.selector_rank != 256))
@@ -143,7 +152,7 @@ void BlockDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int
         v.assign(p, p + t->bytes);
     };
     load(w_.selector_prev, prev_rows_), load(w_.selector_next, next_rows_);
-    const size_t kv_n = (size_t) 2 * c_.n_layer * n_slots * cap_ * c_.kv_dim();
+    const size_t kv_n = (size_t) 2 * n_slots * kv_at_.back() * c_.kv_dim();
     kv_ = engine::dmalloc<half>(kv_n, false);
     const int nt = (int) c_.target_layers.size();
     taps_ = engine::dmalloc<float>((size_t) nt * tap_rows_ * c_.d_model, false);
@@ -162,7 +171,6 @@ void BlockDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int
     k_ = engine::dmalloc<float>((size_t) B * c_.kv_dim(), false);
     v_ = engine::dmalloc<float>((size_t) B * c_.kv_dim(), false);
     q16_ = engine::dmalloc<half>((size_t) B * c_.q_dim(), false);
-    att_ws_bytes_ = attn::gated_gqa_workspace_bytes(att_, B, cap_);
     att_ws_ = engine::dmalloc<char>(att_ws_bytes_, false);
     attn16_ = engine::dmalloc<half>((size_t) B * c_.q_dim(), false);
     proj_ = engine::dmalloc<float>((size_t) B * c_.d_model, false);
@@ -190,14 +198,12 @@ void BlockDrafter::alloc_slots(engine::Stage & st, int n_slots, int seq_ctx, int
 
 half * BlockDrafter::k_cache(int slot, int l) const
 {
-    const size_t stride = (size_t) cap_ * c_.kv_dim();
-    return kv_ + (((size_t) l * n_slots_ + slot) * stride);
+    return kv_ + (slot * kv_at_.back() + kv_at_[l]) * c_.kv_dim();
 }
 
 half * BlockDrafter::v_cache(int slot, int l) const
 {
-    const size_t stride = (size_t) cap_ * c_.kv_dim();
-    return kv_ + ((size_t) c_.n_layer * n_slots_ + (size_t) l * n_slots_ + slot) * stride;
+    return k_cache(slot, l) + n_slots_ * kv_at_.back() * c_.kv_dim();
 }
 
 void BlockDrafter::reset(engine::Stage &, int slot)
@@ -246,7 +252,7 @@ void BlockDrafter::encode(engine::Stage & st, int slot, int pos0, int T, int tap
         for (int l = 0; l < c_.n_layer; ++l) {
             const Layer & L = w_.layers[l];
             qkv_prepare(nullptr, k_of(l), v_of(l), nullptr, lin.f32(L.k_norm), nullptr, nullptr, nullptr, k_cache(slot, l),
-                        v_cache(slot, l), pos0 + r0, cap_, cnt, c_.n_head, c_.n_head_kv, c_.head_dim, c_.rope_dims,
+                        v_cache(slot, l), pos0 + r0, cap_[l], cnt, c_.n_head, c_.n_head_kv, c_.head_dim, c_.rope(l),
                         c_.rope_base, pos0 + r0, c_.rms_eps, st.gpu().s);
         }
     }
@@ -281,9 +287,11 @@ void BlockDrafter::run_block(engine::Stage & st, int slot, int pos, const int32_
         lin.lin_multi({ { L.wq, q_ }, { L.wk, k_ }, { L.wv, v_ } }, lin.quant_for({ L.wq, L.wk, L.wv }, n2_, B, d), B);
         // the block's own K/V go to the cache rows the next commit overwrites, so one attention reads one array
         half * const kc = k_cache(slot, l), * const vc = v_cache(slot, l);
-        qkv_prepare(q_, k_, v_, lin.f32(L.q_norm), lin.f32(L.k_norm), q16_, nullptr, nullptr, kc, vc, pos, cap_, B,
-                    c_.n_head, c_.n_head_kv, c_.head_dim, c_.rope_dims, c_.rope_base, pos, c_.rms_eps, g.s);
-        attn::gated_gqa_attention(att_, q16_, nullptr, kc, vc, pos, B, cap_, attn16_, att_ws_, att_ws_bytes_, g.s);
+        qkv_prepare(q_, k_, v_, lin.f32(L.q_norm), lin.f32(L.k_norm), q16_, nullptr, nullptr, kc, vc, pos, cap_[l], B,
+                    c_.n_head, c_.n_head_kv, c_.head_dim, c_.rope(l), c_.rope_base, pos, c_.rms_eps, g.s);
+        if (wide_att_)
+            wide_block_attention(q16_, kc, vc, pos, B, c_.n_head, c_.n_head_kv, c_.window(l), cap_[l], attn16_, att_ws_, g.s);
+        else attn::gated_gqa_attention(att_[l], q16_, nullptr, kc, vc, pos, B, cap_[l], attn16_, att_ws_, att_ws_bytes_, g.s);
         lin.lin(L.wo, attn16_, B, proj_);
         conv_apply_f(proj_, dyn_, lin.f32(L.attn_conv_base), 1, B, d, c_.conv_kernel, c_.groups(), conv_out_, g.s);
         add_inplace(x_, conv_out_, (size_t) B * d, g.s);
@@ -361,7 +369,7 @@ int BlockDrafter::draft(engine::Stage & st, int slot, int32_t next, int pos, int
 void BlockDrafter::ck_buffers(int slot, std::vector<std::pair<float *, size_t>> & out)
 {
     for (int l = 0; l < c_.n_layer; ++l) {
-        const size_t n = (size_t) cap_ * c_.kv_dim();   // half elements; the checkpoint counts floats
+        const size_t n = (size_t) cap_[l] * c_.kv_dim();   // half elements; the checkpoint counts floats
         out.push_back({ (float *) k_cache(slot, l), n / 2 });
         out.push_back({ (float *) v_cache(slot, l), n / 2 });
     }

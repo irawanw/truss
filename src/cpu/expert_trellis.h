@@ -33,7 +33,7 @@ struct TrellisMat {
 };
 
 struct TrellisExpert {
-    TrellisMat gate, up, down;
+    TrellisMat gate, up, down;   // an expert of two matrices: gate (its input matrix) and down
 };
 
 // floats of a prepared activation block for R rows of a projection with `in` inputs (the most any K needs): K <= 4

@@ -314,7 +314,7 @@ class EngineGenerate:
                                               else self.call(slot, self.model.spec_step_sampled, nxt, sp))
                         rounds.append((len(slot.cached) - n_prompt, list(emitted), after))   # stop diagnosis
                         slot.cached += emitted
-                        drafted += max(0, len(emitted) - 1)
+                        drafted += self.model.last_drafts_s(slot.idx)
                         accepted += len(emitted) - 1
                         pending, nxt = emitted, after
                         n_rounds += 1

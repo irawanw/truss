@@ -57,6 +57,9 @@ int publish_ctas(int n_x);
 // g, u [n] -> mid16 [n]; limit > 0: gate clamped to <= limit and up to [-limit, limit] first (DeepSeek-V4)
 void swiglu(const float * g, const float * u, int n, half * mid16, cudaStream_t stream, float limit = 0.f);
 
+// x [n] -> y16 [n] = (clamp tanh(max(x, 0) / clamp))^2, the squared ReLU with a soft ceiling (clamp > 0)
+void relu_squared(const float * x, int64_t n, float clamp, half * y16, cudaStream_t stream);
+
 // out [T][d] = routed + y * sigmoid(gate [T])
 void shared_add(const float * routed, const float * y, const float * gate, int T, int d, float * out,
                 cudaStream_t stream);

@@ -33,6 +33,14 @@ void attention_block(const half * q, const half * k_cache, const half * v_cache,
                      const half * v_blk, int nb, int H, int HKV, int D, int window, float * out, float * part,
                      cudaStream_t s);
 
+// The noise block's attention for any H / HKV (head dim 128): row t of T sees the cells (pos0 + t - window, pos0 + T)
+// (window 0: [0, pos0 + T)), the whole block included; cell p is cache row p % ring. The cells are cut at multiples of
+// 128, one CTA per (KV head, row, piece) with a warp per query head; merge() joins the pieces' online softmaxes.
+// Port of TensorFold's nc_df2_attend / nc_df2_attend_merge (Apache-2.0, THIRD_PARTY_NOTICES.md), fp16 for bf16.
+size_t wide_block_attention_bytes(int H, int T, int ring);
+void wide_block_attention(const half * q16, const half * k_cache, const half * v_cache, int pos0, int T, int H, int HKV,
+                          int window, int ring, half * out16, void * ws, cudaStream_t s);
+
 // the encoder's input: out[t][tap * d + c] = half(taps[tap][r0 + t][c]); taps has a fixed stride of tap_rows rows
 void gather_taps(const float * taps, half * out, int r0, int T, int nt, int d, int tap_rows, cudaStream_t s);
 

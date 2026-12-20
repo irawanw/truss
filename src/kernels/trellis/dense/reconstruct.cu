@@ -41,7 +41,8 @@ void reconstruct_had_kernel(half * __restrict__ g_unpacked, const uint16_t * __r
     const int nb = blockIdx.x;      // the row block (128 rows)
     const int n = row0 / 16 + nb * 8;   // the first row tile of the block (the matrix's, not the chunk's)
 
-    __shared__ __align__(16) uint32_t s_packed[8][8][32];   // the tile's words (28 for K3.5, 32 for K4)
+    constexpr int PACK = words <= 32 ? 32 : words;
+    __shared__ __align__(16) uint32_t s_packed[8][8][PACK];   // the tile's words (28 for K3.5, 32 for K4, 56 for K7)
     __shared__ half2 stile[128 * 64];
 
     auto tix = [&](int R, int q, int p) { return R * 64 + (q ^ ((R >> 2) & 31)) * 2 + p; };
@@ -60,7 +61,8 @@ void reconstruct_had_kernel(half * __restrict__ g_unpacked, const uint16_t * __r
     for (int jj = 0; jj < 8 * 8 / (TD_RH_THREADS / 32); ++jj) {
         const int j = (warp_id / 8) * (8 / (TD_RH_THREADS / 256)) + jj;
         const int wn = warp_id % 8;
-        const uint32_t w = s_packed[j][wn][lane_id];   // the lane's word of the tile
+        const int at = lane_id * Codec::LANE_WORDS;   // the lane's word (or pair) of the tile
+        const auto w = *reinterpret_cast<const typename Codec::Word *>(&s_packed[j][wn][at < PACK ? at : 0]);
         FragB f0, f1;
         const Codec codec(lane_id);
         codec.tile(w, 0, f0, f1);
@@ -210,6 +212,10 @@ void reconstruct_rows(half * W, int ld, const uint16_t * T, const half * suh, co
         case 2: reconstruct_rows_codec<Mul1<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         case 3: reconstruct_rows_codec<Mul1<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         case 4: reconstruct_rows_codec<Mul1<4>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 5: reconstruct_rows_codec<Mul1Wide<5>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 6: reconstruct_rows_codec<Mul1Wide<6>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 7: reconstruct_rows_codec<Mul1Wide<7>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
+        case 8: reconstruct_rows_codec<Mul1Wide<8>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         case 15: reconstruct_rows_codec<Mul1Frac<1>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         case 25: reconstruct_rows_codec<Mul1Frac<2>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;
         case 35: reconstruct_rows_codec<Mul1Frac<3>>(W, ld, T, suh, svh, rows, cols, row0, row_tiles, row_scale, stream); break;

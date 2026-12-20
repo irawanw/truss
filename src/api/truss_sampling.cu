@@ -243,6 +243,7 @@ int truss_spec_step_sampled_s(truss_model * m, int slot, int32_t next, const tru
                 float * qf = m->q_full[slot];
                 const uint64_t c0 = ctr;
                 const int keep = m->fwd->round(slot, next, nd, win, m->logits, engine::Drafter::Sampling{ &p, c0, qf }, [&](int nw) {
+                    m->last_drafts[slot] = nw;
                     ctr = c0 + nd;
                     penalize_rows(*m, *sp, win, nw + 1, nw + 1);
                     ban_rows(*m, *sp, win, nw + 1, nw + 1);
@@ -265,6 +266,7 @@ int truss_spec_step_sampled_s(truss_model * m, int slot, int32_t next, const tru
                 return 0;
             }
             const int keep = m->fwd->round(slot, next, nd, win, m->logits, engine::Drafter::Sampling{}, [&](int nw) {
+                m->last_drafts[slot] = nw;
                 penalize_rows(*m, *sp, win, nw + 1, nw + 1);
                 ban_rows(*m, *sp, win, nw + 1, nw + 1);
                 word_rows(*m, *sp, win, nw + 1, nw + 1);
@@ -310,6 +312,7 @@ int truss_spec_step_s(truss_model * m, int slot, int32_t next, int32_t * emitted
             int32_t win[WINDOW_ROWS];
             const int V = m->n_vocab;
             const int keep = m->fwd->round(slot, next, nd, win, m->logits, engine::Drafter::Sampling{}, [&](int nw) {
+                m->last_drafts[slot] = nw;
                 for (int r = 0; r <= nw; ++r)
                     sampling::argmax(m->logits + (size_t) r * V, V, m->spec_next + r, m->fwd->stream());
                 TRUSS_CUDA(cudaMemcpyAsync(m->spec_host, m->spec_next, sizeof(int) * (nw + 1), cudaMemcpyDeviceToHost,

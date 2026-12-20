@@ -12,7 +12,7 @@ import struct
 
 import numpy as np
 
-from muse_glimmer import ALIGN, F32, Q8_0, Safetensors, gs, kv, q8_0
+from exl3_gguf import ALIGN, F32, Q8_0, Safetensors, gs, kv, q8_0
 
 TOP = {"fc.weight": "fc.weight", "hidden_norm.weight": "enc.output_norm.weight", "norm.weight": "output_norm.weight",
        "candidate_selector.hidden_projection.weight": "selector_hidden.weight",
@@ -40,6 +40,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--drafter", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--name", default="Muse-Glimmer-1.5-30B-assistant")
+    ap.add_argument("--global-window", type=int, default=16384, help="window of full_attention layers beside sliding ones")
     a = ap.parse_args()
     c = json.load(open(os.path.join(a.drafter, "config.json")))
     d, src = c["dflash_config"], Safetensors(a.drafter)
@@ -50,7 +52,7 @@ def main():
         raise SystemExit(f"tensor names differ: {sorted(set(names) ^ set(src.at))[:6]}")
 
     A = "dflash."
-    num = [("general.architecture", "dflash"), ("general.name", "Muse-Glimmer-1.5-30B-assistant"),
+    num = [("general.architecture", "dflash"), ("general.name", a.name),
            (A + "block_count", c["num_hidden_layers"]), (A + "embedding_length", c["hidden_size"]),
            (A + "feed_forward_length", c["intermediate_size"]), (A + "context_length", c["max_position_embeddings"]),
            (A + "vocab_size", c["vocab_size"]), (A + "attention.head_count", c["num_attention_heads"]),
@@ -64,6 +66,11 @@ def main():
     # the checkpoint names the layers whose output is read; the key counts layer inputs
     meta = [kv(k, v) for k, v in num] + [ints(A + "target_layers", [l + 1 for l in d["target_layer_ids"]]),
                                          flag(A + "attention.causal", c["is_causal"])]
+    wide = [l for l, t in enumerate(c.get("layer_types", [])) if t == "full_attention"]
+    if wide and len(wide) < c["num_hidden_layers"]:   # mixed windows
+        meta += [ints(A + "global_layers", wide), kv(A + "global_window", a.global_window)]
+    if c.get("no_rope_layers"):
+        meta.append(ints(A + "no_rope_layers", c["no_rope_layers"]))
     out = []
     for s, t in names.items():
         shape = src.at[s][1]

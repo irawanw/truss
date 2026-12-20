@@ -34,7 +34,7 @@ truss serve: prompt 7853 tokens = 7634 reused + 219 read in 396 ms (552.5 tok/s)
 ```
 
 `read` is the prefill speed of the tokens that were not cached (a few hundred tokens always look slow), `generated` the
-decode speed. `drafts accepted N of N` counts accepted drafts only, so it is not an acceptance rate.
+decode speed. `drafts accepted A of D`: D drafts were verified and A of them kept.
 
 ## Troubleshooting
 

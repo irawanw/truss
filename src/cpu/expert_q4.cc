@@ -35,15 +35,15 @@ constexpr int SPIN_US_DEF = 20000;
 // Phase 2 (the end of the call): item = 128 output columns, for every slot: down's partials summed in block order,
 // output transform, weighted add into y in slot order (was serial in the caller: 13 us per expert, 20% of a call).
 constexpr int TR_GU_IN_DEF = 256, TR_DN_COLS_DEF = 640, TR_DN_IN = 128, TR_OUT_COLS = 128;
-int tr_gu_in()
+int tr_gu_in(int d_ff)   // a wide hidden layer halves the inputs per item (an item's work is inputs x d_ff)
 {
-    static const int v = getenv("TRUSS_CPU_TR_GU_IN") ? atoi(getenv("TRUSS_CPU_TR_GU_IN")) : TR_GU_IN_DEF;
-    return v;
+    static const int v = getenv("TRUSS_CPU_TR_GU_IN") ? atoi(getenv("TRUSS_CPU_TR_GU_IN")) : 0;
+    return v ? v : d_ff > 2560 ? TR_GU_IN_DEF / 2 : TR_GU_IN_DEF;
 }
-int tr_dn_cols()
+int tr_dn_cols(int d_model)   // all columns when the default does not divide them
 {
-    static const int v = getenv("TRUSS_CPU_TR_DN_COLS") ? atoi(getenv("TRUSS_CPU_TR_DN_COLS")) : TR_DN_COLS_DEF;
-    return v;
+    static const int v = getenv("TRUSS_CPU_TR_DN_COLS") ? atoi(getenv("TRUSS_CPU_TR_DN_COLS")) : 0;
+    return v ? v : d_model % TR_DN_COLS_DEF ? d_model : TR_DN_COLS_DEF;
 }
 int gu_chunk()
 {
@@ -173,8 +173,9 @@ static std::vector<int> physical_cores()
     return out;
 }
 
-ExpertPool::ExpertPool(int threads, int d_model, int d_ff, float swiglu_limit)
-    : dm_(d_model), dff_(d_ff), limit_(swiglu_limit)
+ExpertPool::ExpertPool(int threads, int d_model, int d_ff, float swiglu_limit, float relu_clamp)
+    : dm_(d_model), dff_(d_ff), limit_(swiglu_limit), relu_(relu_clamp), np_(relu_clamp > 0.f ? 1 : 2),
+      gu_in_(tr_gu_in(d_ff)), dn_cols_(tr_dn_cols(d_model))
 {
     // Pinning (TRUSS_CPU_PIN=1): worker i on its own physical core, skipping core 0 (the driver thread's), as Strata
     // does. Off by default: the renters' threads float over every core, and pinning measured ~40% slower at loadavg
@@ -244,7 +245,7 @@ void ExpertPool::start(const float * x, int T, const std::vector<Slot> & slots, 
         }
         slot_g_[i] = g, slot_k_[i] = k;
     }
-    if (!trellis_ && !slots_.empty() && (dm_ != D_MODEL || dff_ != D_FF || limit_ != 0.f))   // an empty call has no path
+    if (!trellis_ && !slots_.empty() && (dm_ != D_MODEL || dff_ != D_FF || limit_ != 0.f || relu_ > 0.f))   // an empty call has no path
         throw std::invalid_argument("cpu::ExpertPool: the q4s path exists for the Flash-Next shape only");
     if (!trellis_) {
         xq_.resize((size_t) T * D_MODEL);
@@ -260,14 +261,14 @@ void ExpertPool::start(const float * x, int T, const std::vector<Slot> & slots, 
     if (hd_.size() < G * MAX_ROWS * D_FF / BLOCK) hd_.resize(G * MAX_ROWS * D_FF / BLOCK);
     if (out_.size() < G * MAX_ROWS * D_MODEL) out_.resize(G * MAX_ROWS * D_MODEL);
     if (trellis_) {   // 0: gate/up partials per input block, 1: down partials per (h block, column range)
-        if (dm_ % tr_gu_in() || tr_gu_in() % 128 || dm_ % tr_dn_cols() || tr_dn_cols() % 128)
+        if (dm_ % gu_in_ || gu_in_ % 128 || dm_ % dn_cols_ || dn_cols_ % 128)
             throw std::invalid_argument("cpu::ExpertPool: TRUSS_CPU_TR_GU_IN / TR_DN_COLS");
-        const size_t nbg = dm_ / tr_gu_in(), nbd = dff_ / TR_DN_IN;
-        if (pg_.size() < G * 2 * nbg * MAX_ROWS * dff_) pg_.resize(G * 2 * nbg * MAX_ROWS * dff_);
+        const size_t nbg = dm_ / gu_in_, nbd = dff_ / TR_DN_IN;
+        if (pg_.size() < G * np_ * nbg * MAX_ROWS * dff_) pg_.resize(G * np_ * nbg * MAX_ROWS * dff_);
         if (pd_.size() < G * nbd * MAX_ROWS * dm_) pd_.resize(G * nbd * MAX_ROWS * dm_);
         n_phases_ = 3;
-        phase_items_[0] = (int) (G * 2 * nbg);
-        phase_items_[1] = (int) (G * nbd * (dm_ / tr_dn_cols()));
+        phase_items_[0] = (int) (G * np_ * nbg);
+        phase_items_[1] = (int) (G * nbd * (dm_ / dn_cols_));
         phase_items_[2] = dm_ / TR_OUT_COLS;
     } else {
         n_phases_ = 2;
@@ -311,7 +312,7 @@ void ExpertPool::item_trellis(int i, int phase)
 {
     const auto t0 = std::chrono::steady_clock::now();
     thread_local std::vector<float> P;   // the item's prepared rows
-    const int nbg = dm_ / tr_gu_in(), nbd = dff_ / TR_DN_IN;
+    const int nbg = dm_ / gu_in_, nbd = dff_ / TR_DN_IN;
     if (phase == 2) {
         const int c0 = i * TR_OUT_COLS;
         for (int t = 0; t < T_; ++t) std::fill(y_ + (size_t) t * dm_ + c0, y_ + (size_t) t * dm_ + c0 + TR_OUT_COLS, 0.f);
@@ -331,30 +332,37 @@ void ExpertPool::item_trellis(int i, int phase)
         }
         hq_us_ += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     } else if (phase == 0) {
-        const int per = 2 * nbg, gi = i / per, r = i % per, up = r >= nbg, b = r % nbg, IN = tr_gu_in();
+        const int per = np_ * nbg, gi = i / per, r = i % per, up = r >= nbg, b = r % nbg, IN = gu_in_;
         const Group & gr = groups_[gi];
         const int R = (int) gr.rows.size();
         const TrellisMat W = trellis_inputs(up ? gr.t->up : gr.t->gate, b * IN, (b + 1) * IN);
         const size_t step = (size_t) trellis_prep_floats(IN, 1);
         if (P.size() < step * MAX_ROWS) P.resize(step * MAX_ROWS);
         for (int k = 0; k < R; ++k) trellis_prep(W, x_ + (size_t) gr.rows[k] * dm_ + b * IN, dm_, 1, &P[k * step]);
-        trellis_gemv_raw(W, P.data(), R, 0, dff_, &pg_[(((size_t) gi * 2 + up) * nbg + b) * MAX_ROWS * dff_], dff_);
+        trellis_gemv_raw(W, P.data(), R, 0, dff_, &pg_[(((size_t) gi * np_ + up) * nbg + b) * MAX_ROWS * dff_], dff_);
         gate_us_ += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     } else {
-        const int ncr = dm_ / tr_dn_cols(), per = nbd * ncr, gi = i / per, b = (i % per) / ncr, cr = (i % per) % ncr;
+        const int ncr = dm_ / dn_cols_, per = nbd * ncr, gi = i / per, b = (i % per) / ncr, cr = (i % per) % ncr;
         const Group & gr = groups_[gi];
         const int R = (int) gr.rows.size(), j0 = b * TR_DN_IN;
         alignas(32) float g[MAX_ROWS][TR_DN_IN], u[MAX_ROWS][TR_DN_IN], h[MAX_ROWS][TR_DN_IN];
         for (int k = 0; k < R; ++k) {
-            for (int up = 0; up < 2; ++up) {
+            for (int up = 0; up < np_; ++up) {
                 float * a = up ? u[k] : g[k];
                 std::fill(a, a + TR_DN_IN, 0.f);
                 for (int bb = 0; bb < nbg; ++bb) {   // block order
-                    const float * p = &pg_[((((size_t) gi * 2 + up) * nbg + bb) * MAX_ROWS + k) * dff_ + j0];
+                    const float * p = &pg_[((((size_t) gi * np_ + up) * nbg + bb) * MAX_ROWS + k) * dff_ + j0];
                     for (int j = 0; j < TR_DN_IN; j += 8)
                         _mm256_store_ps(a + j, _mm256_add_ps(_mm256_load_ps(a + j), _mm256_loadu_ps(p + j)));
                 }
                 trellis_out(up ? gr.t->up : gr.t->gate, a, 1, TR_DN_IN, j0, j0 + TR_DN_IN, a, TR_DN_IN);
+            }
+            if (np_ == 1) {
+                for (int j = 0; j < TR_DN_IN; ++j) {
+                    const float r = g[k][j] > 0.f ? relu_ * std::tanh(g[k][j] / relu_) : 0.f;
+                    h[k][j] = r * r;
+                }
+                continue;
             }
             for (int j = 0; j < TR_DN_IN; ++j) {
                 float a = g[k][j], b = u[k][j];
@@ -366,8 +374,8 @@ void ExpertPool::item_trellis(int i, int phase)
         const size_t step = (size_t) trellis_prep_floats(TR_DN_IN, 1);
         if (P.size() < step * MAX_ROWS) P.resize(step * MAX_ROWS);
         for (int k = 0; k < R; ++k) trellis_prep(W, h[k], TR_DN_IN, 1, &P[k * step]);
-        const int c0 = cr * tr_dn_cols();
-        trellis_gemv_raw(W, P.data(), R, c0, c0 + tr_dn_cols(), &pd_[((size_t) gi * nbd + b) * MAX_ROWS * dm_ + c0], dm_);
+        const int c0 = cr * dn_cols_;
+        trellis_gemv_raw(W, P.data(), R, c0, c0 + dn_cols_, &pd_[((size_t) gi * nbd + b) * MAX_ROWS * dm_ + c0], dm_);
         down_us_ += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     }
     const long long ius = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();

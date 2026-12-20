@@ -146,3 +146,23 @@ cache on the tensor cores and combines them.
 - **Block view** (`block = true`): every row also sees the later rows of its own pass. The DFlash2 block uses it, without a gate.
 
 Test: `gated_gqa_test` against an fp64 reference, and windows of up to 16 rows bit-equal to single rows.
+
+## Gated delta product: `kernels/gdp/gdp.cuh`, `gdp.cu` (block: `blocks/gdp.cu`)
+
+A linear-attention state `[H][128][64]` per slot. `conv_silu` runs the causal depthwise conv over q, k, v in place and keeps
+the last `conv - 1` raw rows; `recurrence` decays the state, applies R Householder-like updates per row and reads it with q,
+then gates and normalizes each head. Ported from tqLLM, with the head axis before the Householder axis. fp32 state, fp16
+output. A row's result does not depend on T, so a verify window equals single steps. Test: `wide_mixers_test`.
+
+## Wide residual: `kernels/wide/wide_residual.cuh`, `wide_residual.cu`
+
+Three residual streams per row, mixed by learned scalars. `init` copies the embedding into each; `step` is one launch for
+the write of a sub-block's output and up to two normalized reads (fp32 and / or fp16 out). Ported from tqLLM. `d % 4 == 0`,
+`d <= 8192`. Test: `wide_mixers_test`.
+
+## Shared-KV attention: `kernels/attn/shared_kv.cuh`, `shared_kv.cu` (block: `blocks/attn_shared_kv.cu`)
+
+16 query heads of 256 over one K/V head, no positions. `index_scores` rates every visible row for a query row (4 heads of
+128, relu, learned head weights); `ds41::select_topk` picks; `shared_kv_attention` runs over all visible rows or the picked
+ones. Ported from tqLLM, on fp16 caches. Up to 32 rows (`EXACT_ROWS`) the key split is fixed, so a row's bits do not depend
+on T. Test: `wide_mixers_test` (dense, indexed, and rows that see fewer than top_k rows).

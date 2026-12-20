@@ -331,14 +331,13 @@ struct Mul1Wide {
 
     __device__ bool loads(int l) const { return l < TILE_WORDS / 2; }
 
-    __device__ __forceinline__ void tile(uint2 w, int, FragB & f0, FragB & f1) const
+    __device__ __forceinline__ void states(uint2 w, uint32_t (&s)[8]) const
     {
         const uint32_t x0 = __shfl_sync(0xffffffffu, w.x, p0), y0 = __shfl_sync(0xffffffffu, w.y, p0);
         const uint32_t x1 = __shfl_sync(0xffffffffu, w.x, p1), y1 = __shfl_sync(0xffffffffu, w.y, p1);
         const uint32_t x2 = __shfl_sync(0xffffffffu, w.x, p2);
         // words i0 .. i0 + 3 of the ring, as u3 (most significant, word i0) .. u0
         const uint32_t u3 = odd ? y0 : x0, u2 = odd ? x1 : y0, u1 = odd ? y1 : x1, u0 = odd ? x2 : y1;
-        uint32_t s[8];
 #pragma unroll
         for (int m = 0; m < 8; ++m) {
             const int sh = 128 - (o + 16 + m * K);   // LSB of the window in the 128-bit u3:u2:u1:u0
@@ -347,7 +346,23 @@ struct Mul1Wide {
             const uint32_t hi = q == 0 ? u1 : q == 1 ? u2 : q == 2 ? u3 : 0u;
             s[m] = mul1_detail::fshift(lo, hi, sh & 31) & 0xffff;
         }
+    }
+
+    __device__ __forceinline__ void tile(uint2 w, int, FragB & f0, FragB & f1) const
+    {
+        uint32_t s[8];
+        states(w, s);
         mul1_detail::codebook8(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], f0, f1);
+    }
+
+    static constexpr float RAW_SCALE = mul1_detail::RAW_SCALE, RAW_BIAS = mul1_detail::RAW_BIAS;
+
+    __device__ __forceinline__ void tile_raw(uint2 w, int, FragB & f0, FragB & f1) const
+    {
+        uint32_t s[8];
+        states(w, s);
+        f0[0] = mul1_detail::raw2(s[0], s[1]), f0[1] = mul1_detail::raw2(s[2], s[3]);
+        f1[0] = mul1_detail::raw2(s[4], s[5]), f1[1] = mul1_detail::raw2(s[6], s[7]);
     }
 };
 

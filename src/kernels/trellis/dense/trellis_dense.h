@@ -20,7 +20,7 @@ struct Matrix {
     const uint16_t * B = nullptr;   // the trellis words (tile-major: k tile major, row tile minor)
     const half * suh = nullptr;     // [in]  the input-side scales
     const half * svh = nullptr;     // [out] the output-side scales
-    int k = 0;                      // the rate code (formats/trellis_k.h): 1..4, 15/25/35
+    int k = 0;                      // the rate code (formats/trellis_k.h): 1..8, 15/25/35
     int in = 0, out = 0;
 };
 

@@ -53,6 +53,11 @@ Config Config::from_gguf(const gguf::File & f)
     c.causal = k.has("attention.causal") ? k.b("attention.causal") : true;
     c.sliding_window = k.has("attention.sliding_window") ? k.i("attention.sliding_window") : 0;
 
+    if (k.has("global_window")) c.global_window = k.i("global_window");
+    for (auto [key, out] : { std::pair{ "global_layers", &c.global_layers }, { "no_rope_layers", &c.no_rope_layers } })
+        if (k.has(key))
+            for (int64_t l : f.get_ints(k.p + key)) out->push_back((int) l);
+
     c.block_size = k.i("block_size");
     c.conv_kernel = k.i("conv_kernel_size");
     c.conv_group = k.i("conv_group_size");
@@ -65,7 +70,9 @@ Config Config::from_gguf(const gguf::File & f)
     if (c.n_head % c.n_head_kv) throw std::runtime_error("dflash2 config: head_count not divisible by head_count_kv");
     if (c.conv_group <= 0 || c.d_model % c.conv_group)
         throw std::runtime_error("dflash2 config: embedding_length not divisible by conv_group_size");
-    if (c.conv_kernel != 2) throw std::runtime_error("dflash2 config: only conv_kernel_size 2 is implemented");
+    if (c.conv_kernel < 1) throw std::runtime_error("dflash2 config: conv_kernel_size under 1");
+    if (c.causal && (!c.global_layers.empty() || !c.no_rope_layers.empty()))
+        throw std::runtime_error("dflash2 config: per-layer windows and rope need the block drafter");
     if (c.block_size < 2) throw std::runtime_error("dflash2 config: block_size under 2");
     if (c.selector_top_k <= 0 || c.selector_rank <= 0) throw std::runtime_error("dflash2 config: selector shape");
     if (c.selector_top_k * (c.selector_top_k + 1) > c.d_model)

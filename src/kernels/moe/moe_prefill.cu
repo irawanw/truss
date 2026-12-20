@@ -6,6 +6,7 @@
 //   gate_up   item (expert, 64-row block, 128 D_FF columns): gate and up GEMMs, then the mid step as the epilogue:
 //             A_d = H128(silu(H128(C_g) * svh_g) * H128(C_u) * svh_u * suh_d)   (its 128 columns = one H block)
 //   down      item (expert, 64-row block, 256 D_MODEL columns): C_d = w * H128(A_d . W_d) * svh_d, fp16
+//             ungated shapes run `up` (moe_prefill_up.cuh) instead of gate_up: 256 D_FF columns, one matrix
 //   combine   out[t] = sum over s in routing order of C_d[pair_pos[t, s]]
 // A pair with expert id < 0 is skipped (pair_pos -1, adds nothing): the caller computes it elsewhere (CPU tier).
 // Deterministic: stable routing, fixed summation orders, no float atomics.
@@ -355,7 +356,7 @@ __global__ __launch_bounds__(THREADS) void prep_kernel(Weights W, const float * 
     if (e < 0) return;
     const float4 v = *(const float4 *) (x + (size_t) t * D + c0);
     const half2 x01 = __floats2half2_rn(v.x, v.y), x23 = __floats2half2_rn(v.z, v.w);
-    for (int p = 0; p < 2; ++p) {
+    for (int p = 0; p < IN_PROJS<Shape>; ++p) {
         // fp16 pre-scale by suh, fp32 Hadamard, fp16 (as moe_window's H step and the reference)
         const uint2 sc = *(const uint2 *) (W.proj[p].suh + (size_t) e * D + c0);
         const half2 p01 = __hmul2(x01, *(const half2 *) &sc.x), p23 = __hmul2(x23, *(const half2 *) &sc.y);
@@ -685,6 +686,8 @@ __global__ __launch_bounds__(THREADS) void down_w3_kernel(Weights W, const half 
     }
 }
 
+#include "moe_prefill_up.cuh"
+
 // out[t][c] = sum over s (routing order) of C_d[pair_pos[t * TOPK + s]][c]; one thread per 4 columns
 template <class Shape>
 __global__ void combine_kernel(const half * __restrict__ C_d, const int * __restrict__ pair_pos, int n_tokens,
@@ -947,8 +950,8 @@ struct PrefillWorkspace {
         rank = (int *) take(sizeof(int) * pairs);
         // X3.2 S6.2c: with expert groups the per-pair GEMM buffers are sized by the largest group
         // in a cache carved in prefill() (exact-fit), so the arena carries only the plan buffers.
-        const bool grouped = [] { const char * e = std::getenv("TRUSS_MOE_EXPERT_GROUPS"); return e && std::atoi(e) > 1; }();
-        A_gu = (half *) take(grouped ? 0 : sizeof(half) * 2 * pairs * Shape::D_MODEL);
+        const bool grouped = Shape::GATED && [] { const char * e = std::getenv("TRUSS_MOE_EXPERT_GROUPS"); return e && std::atoi(e) > 1; }();
+        A_gu = (half *) take(grouped ? 0 : sizeof(half) * IN_PROJS<Shape> * pairs * Shape::D_MODEL);
         A_d = (half *) take(grouped ? 0 : sizeof(half) * pairs * Shape::D_FF);
         C_d = (half *) take(grouped ? 0 : sizeof(half) * pairs * Shape::D_MODEL);
         bytes = (size_t) (p - (char *) base);
@@ -997,12 +1000,14 @@ void prefill(const Weights & W, const float * x, const int * ids, const float * 
         TRUSS_CUDA(cudaMemcpy(eoff.data(), w.e_off, sizeof(int) * (E + 1), cudaMemcpyDeviceToHost));
         rec.insert(rec.end(), eoff.begin(), eoff.end());
         for (int p = 0; p < 3; ++p) {
+            if (!W.proj[p].meta) continue;   // an ungated shape has no gate table
             TRUSS_CUDA(cudaMemcpy(meta.data(), W.proj[p].meta, sizeof(int) * 2 * E, cudaMemcpyDeviceToHost));
             for (int e = 0; e < E; ++e) rec.push_back(meta[2 * e]);
         }
         std::fwrite(rec.data(), sizeof(int), rec.size(), df);
         std::fflush(df);
     }
+    if constexpr (Shape::GATED) {
     // X3.2 S6.2c: expert-group pieces (see kernels above). Plan runs once for the whole pass;
     // prep/gate_up/down run per group over that group's pairs; combine accumulates in fixed group
     // order. Cuts are balanced by pair count from e_off (one small readback per layer-call);
@@ -1064,11 +1069,13 @@ void prefill(const Weights & W, const float * x, const int * ids, const float * 
         TRUSS_CUDA(cudaGetLastError());
         return;
     }
+    }
     const int max_rb = (pairs + BM - 1) / BM + E;   // sum over experts of ceil(rows / BM)
     const size_t proj_stride = (size_t) max_tokens * Shape::TOPK * Shape::D_MODEL;
     const int prep_tasks = n_tokens * (Shape::D_MODEL / 128) * Shape::TOPK;
     prep_kernel<Shape><<<(prep_tasks + WARPS - 1) / WARPS, THREADS, 0, stream>>>(W, x, ids, w.pair_pos, n_tokens,
                                                                                   w.A_gu, proj_stride);
+    if constexpr (Shape::GATED) {
     // X3.2 P-B: TRUSS_MOE_W3=1 selects the w3-structure kernels (weights cp.async-staged to smem, decoded from
     // smem; bit-identical output). Default: the original global-decode kernels.
     static const bool use_w3 = [] { const char * e = std::getenv("TRUSS_MOE_W3"); return e && e[0] == '1'; }();
@@ -1113,6 +1120,12 @@ void prefill(const Weights & W, const float * x, const int * ids, const float * 
         down_kernel<Shape><<<max_rb * (Shape::D_MODEL / (4 * WNT * 16)), THREADS, 0, stream>>>(
             W, w.A_d, w.e_off, w.rb_off, w.pair_w, w.C_d);
     }
+    } else {
+        up_kernel<Shape><<<max_rb * (Shape::D_FF / (4 * WNT * 16)), THREADS, 0, stream>>>(W, w.A_gu, w.e_off, w.rb_off,
+                                                                                           w.A_d);
+        down_kernel<Shape><<<max_rb * (Shape::D_MODEL / (4 * WNT * 16)), THREADS, 0, stream>>>(
+            W, w.A_d, w.e_off, w.rb_off, w.pair_w, w.C_d);
+    }
     const int n4 = n_tokens * (Shape::D_MODEL / 4);
     combine_kernel<Shape><<<(n4 + 255) / 256, 256, 0, stream>>>(w.C_d, w.pair_pos, n_tokens, out);
     TRUSS_CUDA(cudaGetLastError());
@@ -1143,6 +1156,11 @@ template void prefill<DsV41>(const Weights &, const float *, const int *, const 
 template size_t prefill_workspace_bytes<DSpark>(int);
 template void prefill<DSpark>(const Weights &, const float *, const int *, const float *, int, float *, void *, int,
                               cudaStream_t);
+#endif
+#if TRUSS_MOE_PREFILL_SHAPE < 0 || TRUSS_MOE_PREFILL_SHAPE == 5
+template size_t prefill_workspace_bytes<Latent768>(int);
+template void prefill<Latent768>(const Weights &, const float *, const int *, const float *, int, float *, void *, int,
+                                 cudaStream_t);
 #endif
 #if TRUSS_MOE_PREFILL_SHAPE < 0 || TRUSS_MOE_PREFILL_SHAPE == 4
 template size_t prefill_workspace_bytes<Q4Lite>(int);

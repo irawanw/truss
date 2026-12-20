@@ -39,16 +39,18 @@ inline size_t align_up(size_t x, size_t a = ALIGN) { return (x + a - 1) / a * a;
 
 // trellis projections are 16*K words per 16x16 tile, so a whole projection is a multiple of 32 bytes
 inline size_t proj_bytes(const formats::ExpertTable & t, int e) { return (size_t) t.words(e) * 2; }
+inline size_t proj_bytes(const formats::ExpertTable * t, int e) { return t ? proj_bytes(*t, e) : 0; }
 
 inline size_t expert_bytes(const ExpertLayer & L, int e)
 {
-    return proj_bytes(*L[0], e) + proj_bytes(*L[1], e) + proj_bytes(*L[2], e);
+    return proj_bytes(L[0], e) + proj_bytes(L[1], e) + proj_bytes(L[2], e);
 }
 
 inline size_t fixed_bytes(const ExpertLayer & L)   // scales + stream and ring meta tables
 {
     size_t b = 0;
     for (int p = 0; p < 3; ++p) {
+        if (!L[p]) continue;
         const formats::ExpertTable & t = *L[p];
         b += (size_t) t.n_expert * (t.in + t.out) * 2 + (size_t) t.n_expert * 2 * sizeof(int32_t) * 2;
     }
@@ -87,6 +89,7 @@ inline bool cold_keep_ids(const std::vector<ExpertLayer> & layers, const ExpertS
     };
     for (size_t l = 0; l < layers.size(); ++l)
         for (int p = 0; p < 3; ++p) {
+            if (!layers[l][p]) continue;
             uint64_t file = 0, off = 0;
             if (!gguf::span_ident(layers[l][p]->trellis->data, file, off)) return false;
             mix(file), mix(off), mix((uint64_t) layers[l][p]->n_expert);

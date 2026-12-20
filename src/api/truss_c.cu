@@ -115,6 +115,7 @@ truss_model * truss_open_params(const char * gguf_path, const truss_params * p)
             const int ns = m->fwd->slots();
             if (m->spec_sample && ns != n_slots) throw std::logic_error("TRUSS_SLOTS: slot count mismatch");
             m->counter.assign(ns, 0);
+            m->last_drafts.assign(ns, 0);
             m->prog_done.reset(new std::atomic<int>[ns]);
             m->prog_total.reset(new std::atomic<int>[ns]);
             for (int i = 0; i < ns; ++i) m->prog_done[i] = 0, m->prog_total[i] = 0;
@@ -416,6 +417,7 @@ int truss_spec_xstep(truss_model * m, const int32_t * next, const int * slots, i
                 n_emitted[i] = keep;
                 new_next[i] = nx[off[i] + a];
                 nacc[slots[i]] = keep;
+                m->last_drafts[slots[i]] = nd[i];
             }
             m->fwd->xaccept(nacc.data());
             return 0;
@@ -424,6 +426,10 @@ int truss_spec_xstep(truss_model * m, const int32_t * next, const int * slots, i
 }
 
 int truss_drafts(const truss_model * m) { return m->drafts; }
+int truss_last_drafts_s(const truss_model * m, int slot)
+{
+    return slot >= 0 && slot < (int) m->last_drafts.size() ? m->last_drafts[slot] : 0;
+}
 
 int truss_set_option(truss_model * m, const char * name, double value)
 {

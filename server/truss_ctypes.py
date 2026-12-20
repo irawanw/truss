@@ -155,6 +155,7 @@ class Model:
         # The track-U trace hooks bind when present: a library without them still serves, and the two wrappers
         # below no-op. Binding them eagerly turns a stale .so into "the served server will not start".
         for name, (res, args) in {
+            "truss_last_drafts_s": (c_int, [p, c_int]),
             "truss_round_trace_dump": (None, []),
             "truss_round_trace_mark": (None, [c_int]),
             "truss_set_option": (c_int, [p, ctypes.c_char_p, ctypes.c_double]),
@@ -504,6 +505,11 @@ class Model:
         self._check(self._lib.truss_eval_sample_s(self._m, slot, arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
                                                   len(arr), ctypes.byref(sp), ctypes.byref(out)))
         return out.value
+
+    def last_drafts_s(self, slot: int) -> int:
+        """Drafts the slot's last speculative round verified (0 after a plain step)."""
+        fn = getattr(self._lib, "truss_last_drafts_s", None)   # an older library still serves, without the count
+        return fn(self._m, slot) if fn else 0
 
     def spec_step_s(self, slot: int, nxt: int):
         n, new, em = ctypes.c_int(), ctypes.c_int32(), (ctypes.c_int32 * (self.drafts + 1))()

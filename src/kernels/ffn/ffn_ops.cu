@@ -155,6 +155,14 @@ __global__ void swiglu_clamp_kernel(const float * g, const float * u, int n, flo
     mid16[i] = __float2half(a * sigmoid(a) * b);
 }
 
+__global__ void relu_squared_kernel(const float * __restrict__ x, int64_t n, float clamp, half * __restrict__ y16)
+{
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float v = clamp * tanhf(fmaxf(x[i], 0.f) / clamp);
+    y16[i] = __float2half(v * v);
+}
+
 __global__ void scaled_add_kernel(const float * routed, float scale, const float * y, int64_t n, float * out)
 {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
@@ -244,6 +252,13 @@ void swiglu(const float * g, const float * u, int n, half * mid16, cudaStream_t 
 {
     if (limit > 0.f) swiglu_clamp_kernel<<<grid(n), THREADS, 0, stream>>>(g, u, n, limit, mid16);
     else swiglu_kernel<<<grid(n), THREADS, 0, stream>>>(g, u, n, mid16);
+    TRUSS_CUDA(cudaGetLastError());
+}
+
+void relu_squared(const float * x, int64_t n, float clamp, half * y16, cudaStream_t stream)
+{
+    if (n <= 0) return;
+    relu_squared_kernel<<<grid(n), THREADS, 0, stream>>>(x, n, clamp, y16);
     TRUSS_CUDA(cudaGetLastError());
 }
 

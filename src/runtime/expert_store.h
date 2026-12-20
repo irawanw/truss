@@ -43,7 +43,8 @@
 
 namespace truss::runtime {
 
-using ExpertLayer = std::array<const formats::ExpertTable *, 3>;   // gate, up, down of one layer
+// gate, up, down of one layer; experts of two matrices: up, nullptr, down (every loop over the three skips a nullptr)
+using ExpertLayer = std::array<const formats::ExpertTable *, 3>;
 
 class ExpertStore {
 public:

@@ -152,3 +152,10 @@ Known limit: the top-K merge and the chain walk run on the host.
 - **Window**: up to `Family::max_spec_rows()` rows (Muse 16, others 8): up to 15 drafts (`DRAFTS_MAX`).
 - Greedy tokens must equal the plain run's: `~/muse_glimmer_15/scripts/df_bench.sh` prints `same` / `DIFFERENT`.
 - Tried and dropped: Basalt's candidate tree. Replayed on real scores at our round cost it gave -2% to +4%.
+
+## Third target: NemoChonk Nano (2026-12-20)
+
+Optional keys, written by `muse_dflash2.py` when the checkpoint mixes layer types: `dflash.global_layers` and
+`dflash.global_window` (those layers' window; the others use `attention.sliding_window`), `dflash.no_rope_layers`. Every
+layer has its own cache length. 24 query heads on 8 KV heads do not fit `gated_gqa` (H / HKV must divide 128), so this
+drafter runs `wide_block_attention` (kernels.h). Any `conv_kernel_size` is accepted.
